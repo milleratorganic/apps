@@ -1,6 +1,6 @@
 /* Schlagkartei – einfache Offline-PWA. Daten nur lokal in IndexedDB. */
 'use strict';
-const VERSION = '1.1.0';
+const VERSION = '1.1.1';
 const BACKUP_DAYS = 14;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -106,7 +106,7 @@ function dialog(title, bodyHTML, buttons) {
   return new Promise(res => {
     $('dlgTitle').textContent = title;
     $('dlgBody').innerHTML = bodyHTML;
-    const bb = $('dlgBtns'); bb.innerHTML = '';
+    const bb = $('dlgBtns'); bb.innerHTML = ''; bb.classList.toggle('stack', buttons.length > 2);
     buttons.forEach(b => {
       const el = document.createElement('button'); el.type = 'button';
       el.textContent = b.label; el.className = b.cls || 'ghost';
@@ -707,6 +707,10 @@ async function start() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   resetForm(); fillDatalists(); checkBackup(); show('erfassen');
 }
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  const hadSW = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSW && !editingId && !$('e-measure').value) location.reload(); });
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}
 window.SK = {S, buildPDF, areaHa, fieldDistance, applyPosition, parseShapeZip, csv, crsFromPrj, locate};
 start();

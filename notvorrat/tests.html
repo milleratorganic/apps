@@ -1,0 +1,66 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Notvorrat – Tests</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<main>
+<p><a class="back" href="index.html">‹ Zur App</a></p>
+<h1>Automatische Tests</h1>
+<p id="summary" role="status" aria-live="polite">Läuft …</p>
+<ol id="out" class="list card"></ol>
+</main>
+<script src="core.js"></script>
+<script src="tests.js"></script>
+<script src="app.js"></script>
+<script>
+(function () {
+  'use strict';
+  var results = CoreTestResults.results.slice();
+  function add(name, ok, err) { results.push({ name: name, ok: ok, err: err }); }
+
+  // Speicher-Tests (nur Browser): Atomarität der IndexedDB-Transaktionen
+  var dbName = 'notvorrat-test-' + Date.now(), S = NVStore;
+  var op = function (id, qty) { return { id: id, ts: 1, device: 'T', type: 'stock.in', data: { iid: 'i', qty: qty } }; };
+  S.open(dbName).then(function () { return S.addOps([op('a', 1), op('b', 2)], { deviceId: 'T' }); })
+  .then(function () { return S.allOps(); })
+  .then(function (o) { add('S1 IndexedDB speichert Buchungen', o.length === 2, 'Anzahl ' + o.length); })
+  .then(function () { // ungültiger Datensatz mitten im Ersetzen => alles oder nichts
+    return S.replaceAll([op('c', 3), { kaputt: true }], { deviceId: 'NEU' }).then(function () { return 'kein Fehler'; }, function () { return 'abgebrochen'; });
+  })
+  .then(function (r) { return Promise.all([S.allOps(), S.getMeta()]).then(function (x) {
+    var ids = x[0].map(function (o) { return o.id; }).sort().join(',');
+    add('S2 Abgebrochener Import (Ersetzen) ändert nichts', r === 'abgebrochen' && ids === 'a,b' && x[1].deviceId === 'T', r + ' / ' + ids + ' / ' + x[1].deviceId);
+  }); })
+  .then(function () {
+    return S.addOps([op('d', 4), { id: null }]).then(function () { return 'kein Fehler'; }, function () { return 'abgebrochen'; });
+  })
+  .then(function (r) { return S.allOps().then(function (o) {
+    add('S3 Abgebrochenes Zusammenführen ändert nichts', r === 'abgebrochen' && o.length === 2, r + ' / ' + o.length);
+  }); })
+  .then(function () { return S.replaceAll([op('x', 9)], { deviceId: 'NEU' }).then(function () { return Promise.all([S.allOps(), S.getMeta()]); }); })
+  .then(function (x) { add('S4 Wiederherstellen ersetzt Journal und Geräte-ID atomar', x[0].length === 1 && x[0][0].id === 'x' && x[1].deviceId === 'NEU'); })
+  .catch(function (e) { add('Speicher-Tests', false, String(e)); })
+  .then(function () {
+    if (S.db) S.db.close();
+    indexedDB.deleteDatabase(dbName);
+    var out = document.getElementById('out'), pass = 0;
+    results.forEach(function (r) {
+      if (r.ok) pass++;
+      var li = document.createElement('li'); li.className = 'row';
+      li.innerHTML = '<span aria-hidden="true">' + (r.ok ? '✔' : '✘') + '</span>';
+      var s = document.createElement('span'); s.className = 'grow';
+      s.textContent = (r.ok ? 'Bestanden: ' : 'FEHLER: ') + r.name + (r.ok || !r.err ? '' : ' – ' + r.err);
+      li.appendChild(s); out.appendChild(li);
+    });
+    var fail = results.length - pass;
+    document.getElementById('summary').textContent = pass + ' bestanden, ' + fail + ' fehlgeschlagen';
+    document.body.setAttribute('data-done', fail ? 'fail' : 'pass');
+  });
+})();
+</script>
+</body>
+</html>

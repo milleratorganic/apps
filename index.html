@@ -30,15 +30,25 @@
   <!-- ERFASSEN -->
   <section id="v-erfassen" class="view">
     <form id="entryForm" autocomplete="off" novalidate>
-      <div id="gpsState" class="note">Standort wird ermittelt …</div>
+      <div class="seg" id="modeSeg"><button type="button" data-m="single" class="on">Ein Schlag</button><button type="button" data-m="multi">Alle Schläge einer Kultur</button></div>
       <label>Datum<input type="date" id="e-date" required></label>
-      <label>Schlag
-        <select id="e-field" required></select>
-      </label>
-      <button type="button" id="e-locate" class="ghost">Standort neu bestimmen</button>
+      <div id="singleBox">
+        <div id="gpsState" class="note">Standort wird ermittelt …</div>
+        <label>Schlag
+          <select id="e-field" required></select>
+        </label>
+        <button type="button" id="e-locate" class="ghost">Standort neu bestimmen</button>
+      </div>
+      <div id="multiBox" hidden>
+        <label>Kultur<select id="m-kultur"></select></label>
+        <div id="m-fields" class="checks"></div>
+        <p id="m-sum" class="note"></p>
+      </div>
       <label>Arbeitsmaßnahme<input id="e-measure" list="dl-measure" required placeholder="z. B. Striegeln"></label>
-      <label>Kultur<input id="e-kultur" list="dl-kultur" placeholder="z. B. Winterweizen"></label>
-      <label>Bearbeitete Fläche (ha)<input id="e-area" inputmode="decimal" placeholder="0,00"></label>
+      <div id="singleBox2">
+        <label>Kultur<input id="e-kultur" list="dl-kultur" placeholder="z. B. Winterweizen"></label>
+        <label>Bearbeitete Fläche (ha)<input id="e-area" inputmode="decimal" placeholder="0,00"></label>
+      </div>
       <fieldset>
         <legend>Betriebsmittel</legend>
         <div id="items"></div>
@@ -75,6 +85,15 @@
       <button type="button" id="csvBtn" class="small">CSV</button>
     </div>
     <ul id="entryList" class="cards"></ul>
+  </section>
+
+  <!-- LAGER -->
+  <section id="v-lager" class="view" hidden>
+    <div class="row wrap">
+      <button type="button" id="l-in" class="primary">+ Zugang buchen</button>
+    </div>
+    <p class="note">Bestand = Zugänge − Ausbuchungen aus der Kartei ± Inventur. Tippen für Details, Bioland-Nachweis und FiBL-Suche.</p>
+    <ul id="stockList" class="cards"></ul>
   </section>
 
   <!-- SCHLÄGE -->
@@ -120,6 +139,7 @@
 <nav id="tabs">
   <button data-v="erfassen" class="on">Erfassen</button>
   <button data-v="kartei">Kartei</button>
+  <button data-v="lager">Lager</button>
   <button data-v="schlaege">Schläge</button>
   <button data-v="daten">Daten</button>
 </nav>
@@ -143,6 +163,7 @@
     <label class="full">Mittel<input class="i-name" list="dl-mittel" placeholder="Saatgut, Dünger, PSM …"></label>
     <label>Menge je ha<input class="i-rate" inputmode="decimal" placeholder="0"></label>
     <label>Einheit<input class="i-unit" list="dl-unit" placeholder="kg"></label>
+    <label class="full">Gesamtmenge<input class="i-tot" inputmode="decimal" placeholder="wird berechnet"></label>
     <div class="i-total"></div>
     <button type="button" class="i-del small ghost" aria-label="Betriebsmittel entfernen">Entfernen</button>
   </div>

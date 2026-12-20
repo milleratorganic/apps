@@ -1,6 +1,6 @@
 /* Schlagkartei – einfache Offline-PWA. Daten nur lokal in IndexedDB. */
 'use strict';
-const VERSION = '1.1.1';
+const VERSION = '1.2.0';
 const BACKUP_DAYS = 14;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -15,12 +15,18 @@ const round = (n, d) => Math.round(n * 10 ** d) / 10 ** d;
 let dbh;
 function openDB() {
   return new Promise((res, rej) => {
-    const r = indexedDB.open('schlagkartei', 1);
-    r.onupgradeneeded = () => {
+    const r = indexedDB.open('schlagkartei', 2);
+    r.onupgradeneeded = ev => {
       const d = r.result;
-      d.createObjectStore('fields', {keyPath: 'id'});
-      d.createObjectStore('entries', {keyPath: 'id'});
-      d.createObjectStore('meta', {keyPath: 'key'});
+      if (ev.oldVersion < 1) {
+        d.createObjectStore('fields', {keyPath: 'id'});
+        d.createObjectStore('entries', {keyPath: 'id'});
+        d.createObjectStore('meta', {keyPath: 'key'});
+      }
+      if (ev.oldVersion < 2) {
+        d.createObjectStore('stock', {keyPath: 'id'});
+        d.createObjectStore('mittel', {keyPath: 'id'});
+      }
     };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
@@ -38,17 +44,16 @@ function tx(store, mode, fn) {
 const dbAll = s => tx(s, 'readonly', o => o.getAll());
 const dbPut = (s, v) => tx(s, 'readwrite', o => o.put(v));
 const dbDel = (s, id) => tx(s, 'readwrite', o => o.delete(id));
-function dbReplaceAll(fields, entries, meta) {
+function dbReplaceAll(data) {
+  const names = ['fields', 'entries', 'meta', 'stock', 'mittel'];
   return new Promise((res, rej) => {
-    const t = dbh.transaction(['fields', 'entries', 'meta'], 'readwrite');
-    const f = t.objectStore('fields'), e = t.objectStore('entries'), m = t.objectStore('meta');
-    f.clear(); e.clear(); m.clear();
-    fields.forEach(x => f.put(x)); entries.forEach(x => e.put(x)); meta.forEach(x => m.put(x));
+    const t = dbh.transaction(names, 'readwrite');
+    names.forEach(n => { const o = t.objectStore(n); o.clear(); (data[n] || []).forEach(x => o.put(x)); });
     t.oncomplete = res; t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
   });
 }
 
-const S = {fields: [], entries: [], meta: {}};
+const S = {fields: [], entries: [], meta: {}, stock: [], mittel: []};
 async function setMeta(key, value) { S.meta[key] = value; await dbPut('meta', {key, value}); }
 async function markChanged() { if (!S.meta.changedAt || S.meta.changedAt <= (S.meta.lastBackup || 0)) await setMeta('changedAt', Date.now()); }
 
@@ -134,7 +139,7 @@ async function saveFile(blob, name) {
 }
 
 /* ---------- Navigation ---------- */
-const TITLES = {erfassen: 'Maßnahme erfassen', kartei: 'Schlagkartei', schlaege: 'Schläge', daten: 'Daten'};
+const TITLES = {erfassen: 'Maßnahme erfassen', kartei: 'Schlagkartei', lager: 'Betriebsmittellager', schlaege: 'Schläge', daten: 'Daten'};
 let current = 'erfassen';
 function show(v) {
   current = v;
@@ -144,6 +149,8 @@ function show(v) {
   window.scrollTo(0, 0);
   if (v === 'erfassen' && !editingId) locate();
   if (v === 'kartei') renderList();
+  if (v === 'lager') renderStock();
+  if (v === 'erfassen' && entryMode === 'multi' && !editingId) fillMulti();
   if (v === 'schlaege') { initMap(); setTimeout(() => map.invalidateSize(), 50); renderFields(); }
   if (v === 'daten') renderDaten();
 }
@@ -158,22 +165,24 @@ const DEF_UNITS = ['kg', 'dt', 't', 'l', 'm³', 'Stk'];
 function uniq(arr) { const m = new Map(); arr.forEach(x => { const t = String(x || '').trim(); if (t && !m.has(t.toLowerCase())) m.set(t.toLowerCase(), t); }); return [...m.values()].sort((a, b) => a.localeCompare(b, 'de')); }
 const usedKulturen = () => uniq([...S.fields.map(f => f.kultur), ...S.entries.map(e => e.kultur)]);
 const usedMittel = () => uniq(S.entries.flatMap(e => (e.items || []).map(i => i.name)));
+const allMittel = () => uniq([...usedMittel(), ...S.stock.map(s => s.name), ...S.mittel.map(m => m.name)]);
 function fillDatalists() {
   const opt = a => a.map(x => '<option value="' + esc(x) + '">').join('');
   $('dl-measure').innerHTML = opt(uniq([...S.entries.map(e => e.measure), ...DEF_MEASURES]));
   $('dl-kultur').innerHTML = opt(usedKulturen());
-  $('dl-mittel').innerHTML = opt(usedMittel());
-  $('dl-unit').innerHTML = opt(uniq([...S.entries.flatMap(e => (e.items || []).map(i => i.unit)), ...DEF_UNITS]));
+  $('dl-mittel').innerHTML = opt(allMittel());
+  $('dl-unit').innerHTML = opt(uniq([...S.entries.flatMap(e => (e.items || []).map(i => i.unit)), ...S.stock.map(s => s.unit), ...DEF_UNITS]));
 }
 function lastUnitFor(name) {
   const n = name.trim().toLowerCase(); if (!n) return '';
   const es = S.entries.slice().sort((a, b) => (b.updated || 0) - (a.updated || 0));
   for (const e of es) for (const i of e.items || []) if (i.name.toLowerCase() === n && i.unit) return i.unit;
+  for (const x of S.stock.slice().reverse()) if (x.name.toLowerCase() === n && x.unit) return x.unit;
   return '';
 }
 
 /* ---------- Erfassen ---------- */
-let editingId = null, gpsPos = null, presetField = null, areaTouched = false, kulturTouched = false;
+let editingId = null, gpsPos = null, presetField = null, areaTouched = false, kulturTouched = false, entryMode = 'single';
 function fillFieldSelect(sortedWithDist, selectedId) {
   const sel = $('e-field');
   const list = sortedWithDist || sortFields(S.fields).map(f => ({f, d: null}));
@@ -190,6 +199,7 @@ function sortedByDistance(lonlat) {
 }
 /** GPS einmalig abfragen (keine Hintergrund-Ortung). */
 function locate(fresh) {
+  if (entryMode !== 'single') return;
   const keep = $('e-field').value || presetField;
   fillFieldSelect(null, keep);
   if (!S.fields.length) { $('gpsState').textContent = 'Noch keine Schläge angelegt. Unter „Schläge“ einzeichnen oder importieren.'; return; }
@@ -200,7 +210,7 @@ function locate(fresh) {
     {enableHighAccuracy: true, timeout: 15000, maximumAge: fresh ? 0 : 10000});
 }
 function applyPosition(lonlat, acc) {
-  if (editingId || current !== 'erfassen') return;
+  if (editingId || current !== 'erfassen' || entryMode !== 'single') return;
   gpsPos = lonlat;
   const list = sortedByDistance(lonlat);
   const inside = list.find(x => x.d === 0);
@@ -223,80 +233,292 @@ $('e-area').oninput = () => { areaTouched = true; updateTotals(); };
 $('e-kultur').oninput = () => { kulturTouched = true; };
 $('e-locate').onclick = () => { presetField = null; locate(true); };
 
+/* Sammelbuchung: alle Schläge einer Kultur */
+function setEntryMode(m) {
+  entryMode = m;
+  document.querySelectorAll('#modeSeg button').forEach(b => b.classList.toggle('on', b.dataset.m === m));
+  $('singleBox').hidden = $('singleBox2').hidden = m !== 'single';
+  $('multiBox').hidden = m !== 'multi';
+  if (m === 'multi') fillMulti(); else locate();
+  updateTotals();
+}
+document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => setEntryMode(b.dataset.m));
+function fillMulti() {
+  const ks = uniq(S.fields.map(f => f.kultur)), keep = $('m-kultur').value;
+  $('m-kultur').innerHTML = '<option value="">– Kultur wählen –</option>' + ks.map(k => '<option>' + esc(k) + '</option>').join('');
+  if (ks.some(k => k === keep)) $('m-kultur').value = keep;
+  renderMultiFields();
+}
+function renderMultiFields() {
+  const k = $('m-kultur').value.toLowerCase();
+  const fs = sortFields(S.fields).filter(f => k && (f.kultur || '').toLowerCase() === k);
+  $('m-fields').innerHTML = k ? (fs.map(f => '<label><input type="checkbox" value="' + esc(f.id) + '" checked><span>' + esc(fieldLabel(f)) + '</span><b>' +
+    (Number.isFinite(fieldArea(f)) ? fmt(fieldArea(f), 2) + ' ha' : 'ohne Fläche') + '</b></label>').join('') || '<p class="note">Kein Schlag mit dieser Kultur.</p>') : '';
+  updateTotals();
+}
+$('m-kultur').onchange = renderMultiFields;
+$('m-fields').addEventListener('change', updateTotals);
+const multiFields = () => [...$('m-fields').querySelectorAll('input:checked')].map(i => S.fields.find(f => f.id === i.value)).filter(Boolean);
+function currentArea() {
+  if (entryMode === 'single') return num($('e-area').value);
+  const fs = multiFields(); if (!fs.length) return NaN;
+  return fs.reduce((s, f) => s + (Number.isFinite(fieldArea(f)) ? fieldArea(f) : 0), 0);
+}
+
+/* Betriebsmittel-Zeilen: Menge je ha <-> Gesamtmenge */
 function addItem(it = {}) {
   const node = $('itemTpl').content.firstElementChild.cloneNode(true);
-  node.querySelector('.i-name').value = it.name || '';
-  node.querySelector('.i-rate').value = Number.isFinite(it.rate) ? fmt(it.rate, 6) : '';
-  node.querySelector('.i-unit').value = it.unit || '';
-  node.querySelector('.i-name').addEventListener('change', e => { const u = node.querySelector('.i-unit'); if (!u.value) u.value = lastUnitFor(e.target.value); updateTotals(); });
-  node.querySelector('.i-del').onclick = () => { node.remove(); updateTotals(); };
+  const q = c => node.querySelector(c);
+  q('.i-name').value = it.name || '';
+  q('.i-rate').value = Number.isFinite(it.rate) ? fmt(it.rate, 6) : '';
+  q('.i-unit').value = it.unit || '';
+  q('.i-name').addEventListener('change', e => { if (!q('.i-unit').value) q('.i-unit').value = lastUnitFor(e.target.value); updateTotals(); });
+  q('.i-rate').addEventListener('input', updateTotals);
+  q('.i-tot').addEventListener('input', updateTotals);
+  q('.i-del').onclick = () => { node.remove(); updateTotals(); };
   $('items').appendChild(node);
   updateTotals();
   return node;
 }
 $('e-additem').onclick = () => addItem().querySelector('.i-name').focus();
-$('items').addEventListener('input', updateTotals);
+$('items').addEventListener('input', e => { if (e.target.matches('.i-name,.i-unit')) updateTotals(); });
 function updateTotals() {
-  const area = num($('e-area').value);
+  const area = currentArea();
+  if (entryMode === 'multi') $('m-sum').textContent = multiFields().length ? multiFields().length + ' Schläge, zusammen ' + fmt(area, 4) + ' ha' : '';
   $('items').querySelectorAll('.item').forEach(n => {
-    const r = num(n.querySelector('.i-rate').value), u = n.querySelector('.i-unit').value.trim();
-    n.querySelector('.i-total').textContent = Number.isFinite(r) && Number.isFinite(area) ? 'Gesamt: ' + fmt(r * area, 3) + ' ' + u : '';
+    const q = c => n.querySelector(c);
+    const u = q('.i-unit').value.trim(), name = q('.i-name').value.trim();
+    if (document.activeElement === q('.i-tot')) {
+      const t = num(q('.i-tot').value);
+      if (Number.isFinite(t) && Number.isFinite(area) && area > 0) q('.i-rate').value = fmt(round(t / area, 6), 6);
+    } else {
+      const r = num(q('.i-rate').value);
+      q('.i-tot').value = Number.isFinite(r) && Number.isFinite(area) ? fmt(r * area, 3) : '';
+    }
+    q('.i-tot').closest('label').firstChild.textContent = 'Gesamtmenge' + (u ? ' (' + u + ')' : '');
+    q('.i-total').innerHTML = name ? itemHint(name, u, num(q('.i-tot').value)) : '';
   });
 }
+function itemHint(name, unit, total) {
+  const parts = [];
+  const st = stockOf(name, unit, editingId);
+  if (st.tracked) {
+    const after = st.qty - (Number.isFinite(total) ? total : 0);
+    parts.push('<span class="' + (after < 0 ? 'neg' : '') + '">Lager: ' + fmt(st.qty, 3) + ' ' + esc(unit) + (Number.isFinite(total) ? ' → danach ' + fmt(after, 3) + ' ' + esc(unit) : '') + '</span>');
+  }
+  const m = mittelRec(name);
+  if (m && m.bioland === 'nein') parts.push('<span class="warn">Als nicht Bioland-konform markiert</span>');
+  else if (!m || m.bioland !== 'ja') parts.push('<span class="note">Bioland-Nachweis fehlt (Lager)</span>');
+  return parts.join('<br>');
+}
 function readItems() {
-  const area = num($('e-area').value), out = [];
+  const out = [];
   for (const n of $('items').querySelectorAll('.item')) {
-    const name = n.querySelector('.i-name').value.trim(), rate = num(n.querySelector('.i-rate').value), unit = n.querySelector('.i-unit').value.trim();
+    const q = c => n.querySelector(c);
+    const name = q('.i-name').value.trim(), rate = num(q('.i-rate').value), unit = q('.i-unit').value.trim();
     if (!name && !Number.isFinite(rate)) continue;
     if (!name) throw new Error('Bitte bei jeder Aufwandmenge das Betriebsmittel angeben.');
-    if (n.querySelector('.i-rate').value.trim() && !Number.isFinite(rate)) throw new Error('Menge je ha bei „' + name + '“ ist keine Zahl.');
-    out.push({name, rate: Number.isFinite(rate) ? rate : null, unit, total: Number.isFinite(rate) && Number.isFinite(area) ? round(rate * area, 3) : null});
+    if (q('.i-rate').value.trim() && !Number.isFinite(rate)) throw new Error('Menge je ha bei „' + name + '“ ist keine Zahl.');
+    out.push({name, rate: Number.isFinite(rate) ? rate : null, unit});
   }
   return out;
+}
+/** Vor dem Buchen: Gesamtmengen anzeigen, korrigierbar; Menge je ha wird angepasst. */
+async function confirmBooking(items, area) {
+  const rows = items.map((i, k) => ({i, k})).filter(x => Number.isFinite(x.i.rate));
+  if (!rows.length) return true;
+  const html = '<p>Fläche: ' + fmt(area, 4) + ' ha. Gesamtmenge bei Bedarf korrigieren – die Menge je ha wird angepasst.</p>' + rows.map(({i, k}) => {
+    const st = stockOf(i.name, i.unit, editingId), tot = round(i.rate * area, 3);
+    return '<div class="item"><label class="full">' + esc(i.name) + ' – Gesamtmenge (' + esc(i.unit) + ')<input id="bk-' + k + '" inputmode="decimal" value="' + fmt(tot, 3) + '"></label>' +
+      '<div class="i-total" id="bk-info-' + k + '" data-stock="' + (st.tracked ? st.qty : '') + '"></div></div>';
+  }).join('') + '<p id="bk-err" class="msg err"></p>';
+  const upd = () => rows.forEach(({i, k}) => {
+    const t = num($('bk-' + k).value), el = $('bk-info-' + k), s = el.dataset.stock;
+    el.innerHTML = (Number.isFinite(t) && area > 0 ? 'Menge je ha: ' + fmt(t / area, 4) + ' ' + esc(i.unit) : '') +
+      (s !== '' ? '<br><span class="' + (Number(s) - t < 0 ? 'neg' : '') + '">Lager: ' + fmt(Number(s), 3) + ' → ' + fmt(Number(s) - (Number.isFinite(t) ? t : 0), 3) + ' ' + esc(i.unit) + '</span>' : '<br><span class="note">Nicht im Lager geführt</span>');
+  });
+  const p = dialog('Ausbuchung prüfen', html, [{label: 'Abbrechen', value: false}, {label: 'Buchen', value: true, cls: 'primary',
+    check: () => { const bad = rows.find(({k}) => !Number.isFinite(num($('bk-' + k).value))); if (bad) { $('bk-err').textContent = 'Bitte gültige Mengen eingeben.'; return false; } return true; },
+    collect: () => rows.map(({k}) => num($('bk-' + k).value))}]);
+  rows.forEach(({k}) => $('bk-' + k).addEventListener('input', upd)); upd();
+  const r = await p;
+  if (!r.value) return false;
+  rows.forEach(({i}, n) => { const t = r.data[n]; if (Math.abs(t - round(i.rate * area, 3)) > 1e-9 && area > 0) i.rate = round(t / area, 6); });
+  return true;
 }
 function resetForm() {
   editingId = null; presetField = null; areaTouched = false; kulturTouched = false;
   $('entryForm').reset(); $('e-date').value = today(); $('items').innerHTML = '';
-  $('editBtns').hidden = true; $('e-save').textContent = 'Speichern'; $('gpsState').hidden = false; $('e-locate').hidden = false;
+  $('editBtns').hidden = true; $('e-save').textContent = 'Speichern'; $('gpsState').hidden = false; $('e-locate').hidden = false; $('modeSeg').hidden = false;
+  if (entryMode === 'multi') fillMulti();
   if (current === 'erfassen') $('title').textContent = TITLES.erfassen;
 }
-function msg(t, ok) { const m = $('formMsg'); m.textContent = t; m.className = 'msg ' + (ok ? 'ok' : 'err'); if (ok) setTimeout(() => { if (m.textContent === t) m.textContent = ''; }, 4000); }
+function msg(t, ok) { const m = $('formMsg'); m.textContent = t; m.className = 'msg ' + (ok ? 'ok' : 'err'); if (ok) setTimeout(() => { if (m.textContent === t) m.textContent = ''; }, 5000); }
 $('entryForm').onsubmit = async ev => {
   ev.preventDefault();
-  const f = S.fields.find(x => x.id === $('e-field').value);
-  const date = $('e-date').value, measure = $('e-measure').value.trim(), area = num($('e-area').value);
+  const date = $('e-date').value, measure = $('e-measure').value.trim();
   if (!date) return msg('Bitte Datum angeben.');
-  if (!f) return msg('Bitte Schlag wählen.');
+  let targets, kultur;
+  if (entryMode === 'single') {
+    const f = S.fields.find(x => x.id === $('e-field').value), area = num($('e-area').value);
+    if (!f) return msg('Bitte Schlag wählen.');
+    if ($('e-area').value.trim() && !Number.isFinite(area)) return msg('Fläche ist keine Zahl.');
+    targets = [{f, area: Number.isFinite(area) ? area : null}]; kultur = $('e-kultur').value.trim();
+  } else {
+    const fs = multiFields();
+    if (!fs.length) return msg('Bitte Kultur wählen und mindestens einen Schlag ankreuzen.');
+    const noArea = fs.find(f => !Number.isFinite(fieldArea(f)));
+    if (noArea) return msg('Schlag ' + fieldLabel(noArea) + ' hat keine Fläche.');
+    targets = fs.map(f => ({f, area: fieldArea(f)})); kultur = $('m-kultur').value;
+  }
   if (!measure) return msg('Bitte Arbeitsmaßnahme angeben.');
-  if ($('e-area').value.trim() && !Number.isFinite(area)) return msg('Fläche ist keine Zahl.');
   let items; try { items = readItems(); } catch (e) { return msg(e.message); }
+  const sumArea = targets.reduce((s, t) => s + (t.area || 0), 0);
+  if (items.some(i => Number.isFinite(i.rate)) && !(sumArea > 0)) return msg('Für Aufwandmengen wird die Fläche benötigt.');
+  if (!await confirmBooking(items, sumArea)) return;
   const old = editingId ? S.entries.find(e => e.id === editingId) : null;
-  const e = {id: editingId || uid(), date, fieldId: f.id, fieldName: f.name, fieldNr: f.nr || '', measure, kultur: $('e-kultur').value.trim(),
-    area: Number.isFinite(area) ? area : null, items, note: $('e-note').value.trim(), created: old ? old.created : Date.now(), updated: Date.now()};
-  await dbPut('entries', e);
-  S.entries = S.entries.filter(x => x.id !== e.id).concat(e);
+  const batch = targets.length > 1 ? uid() : null;
+  for (const [n, t] of targets.entries()) {
+    const e = {id: (n === 0 && editingId) || uid(), date, fieldId: t.f.id, fieldName: t.f.name, fieldNr: t.f.nr || '', measure, kultur,
+      area: t.area, items: items.map(i => ({name: i.name, rate: i.rate, unit: i.unit, total: Number.isFinite(i.rate) && Number.isFinite(t.area) ? round(i.rate * t.area, 3) : null})),
+      note: $('e-note').value.trim(), created: old ? old.created : Date.now() + n, updated: Date.now()};
+    if (batch) e.batch = batch;
+    await dbPut('entries', e);
+    S.entries = S.entries.filter(x => x.id !== e.id).concat(e);
+  }
+  await ensureMittel(items.map(i => i.name));
   await markChanged(); fillDatalists(); checkBackup();
   const wasEdit = !!editingId;
+  const keepField = targets[0].f.id;
   resetForm();
-  if (wasEdit) { show('kartei'); } else { msg('Gespeichert: ' + measure + ' auf ' + fieldLabel(f), true); fillFieldSelect(gpsPos ? sortedByDistance(gpsPos) : null, f.id); onFieldChange(); }
+  if (wasEdit) { show('kartei'); }
+  else if (entryMode === 'multi') { msg('Gespeichert: ' + measure + ' auf ' + targets.length + ' Schlägen (' + kultur + ')', true); }
+  else { msg('Gespeichert: ' + measure + ' auf ' + fieldLabel(targets[0].f), true); fillFieldSelect(gpsPos ? sortedByDistance(gpsPos) : null, keepField); onFieldChange(); }
 };
 function editEntry(id) {
   const e = S.entries.find(x => x.id === id); if (!e) return;
+  if (entryMode !== 'single') setEntryMode('single');
   resetForm(); editingId = id; areaTouched = true; kulturTouched = true;
   fillFieldSelect(null, e.fieldId);
   if (!S.fields.some(f => f.id === e.fieldId)) { $('e-field').insertAdjacentHTML('beforeend', '<option value="">(gelöscht) ' + esc(e.fieldName) + '</option>'); }
   $('e-date').value = e.date; $('e-measure').value = e.measure; $('e-kultur').value = e.kultur || '';
   $('e-area').value = Number.isFinite(e.area) ? fmt(e.area, 4) : ''; $('e-note').value = e.note || '';
   (e.items || []).forEach(addItem);
-  $('editBtns').hidden = false; $('e-save').textContent = 'Änderungen speichern'; $('gpsState').hidden = true; $('e-locate').hidden = true;
+  $('editBtns').hidden = false; $('e-save').textContent = 'Änderungen speichern'; $('gpsState').hidden = true; $('e-locate').hidden = true; $('modeSeg').hidden = true;
   show('erfassen');
+  updateTotals();
 }
 $('e-cancel').onclick = () => { resetForm(); show('kartei'); };
 $('e-delete').onclick = async () => {
-  if (!editingId || !await confirmDlg('Eintrag löschen?', 'Der Eintrag wird endgültig gelöscht.', 'Löschen', 'danger')) return;
+  if (!editingId || !await confirmDlg('Eintrag löschen?', 'Der Eintrag wird endgültig gelöscht. Ausgebuchte Mengen gehen zurück ins Lager.', 'Löschen', 'danger')) return;
   await dbDel('entries', editingId); S.entries = S.entries.filter(x => x.id !== editingId);
   await markChanged(); fillDatalists(); resetForm(); show('kartei');
 };
+
+/* ---------- Lager ---------- */
+const skey = (n, u) => String(n || '').trim().toLowerCase() + '|' + String(u || '').trim().toLowerCase();
+const mkey = n => String(n || '').trim().toLowerCase();
+const mittelRec = n => S.mittel.find(m => m.id === mkey(n));
+/** Bestand eines Mittels (Name + Einheit). tracked = es gibt Zugänge/Inventur. */
+function stockOf(name, unit, excludeEntryId) {
+  const k = skey(name, unit); let qty = 0, tracked = false;
+  for (const s of S.stock) if (skey(s.name, s.unit) === k) { qty += s.qty; tracked = true; }
+  for (const e of S.entries) if (e.id !== excludeEntryId) for (const i of e.items || []) if (Number.isFinite(i.total) && skey(i.name, i.unit) === k) qty -= i.total;
+  return {qty: round(qty, 3), tracked};
+}
+async function ensureMittel(names) {
+  for (const n of names) if (n && !mittelRec(n)) { const m = {id: mkey(n), name: n.trim(), bioland: '', checked: '', note: '', doc: null}; S.mittel.push(m); await dbPut('mittel', m); }
+}
+function stockRows() {
+  const map = new Map();
+  const add = (name, unit) => { const k = skey(name, unit); if (!map.has(k)) map.set(k, {name: name.trim(), unit: (unit || '').trim()}); };
+  S.stock.forEach(s => add(s.name, s.unit));
+  S.entries.forEach(e => (e.items || []).forEach(i => add(i.name, i.unit)));
+  S.mittel.forEach(m => { if (![...map.values()].some(r => mkey(r.name) === m.id)) add(m.name, ''); });
+  return [...map.values()].map(r => ({...r, ...stockOf(r.name, r.unit)})).sort((a, b) => a.name.localeCompare(b.name, 'de') || a.unit.localeCompare(b.unit));
+}
+function badge(m) { return m && m.bioland === 'ja' ? '<span class="badge b-ok">Bioland ✓</span>' : m && m.bioland === 'nein' ? '<span class="badge b-no">nicht konform</span>' : '<span class="badge b-un">ungeprüft</span>'; }
+function renderStock() {
+  const rows = stockRows();
+  $('stockList').innerHTML = rows.length ? rows.map(r => {
+    const m = mittelRec(r.name);
+    return '<li data-name="' + esc(r.name) + '"><b>' + esc(r.name) + '</b>' + badge(m) + (m && m.doc ? '<span class="badge b-un">Nachweis</span>' : '') +
+      '<div class="meta">' + (r.tracked ? '<span class="' + (r.qty < 0 ? 'neg' : '') + '">Bestand: ' + fmt(r.qty, 3) + ' ' + esc(r.unit) + '</span>' : 'Nicht im Lager geführt' + (r.unit ? ' (' + esc(r.unit) + ')' : '')) + '</div></li>';
+  }).join('') : '<p class="note">Noch keine Betriebsmittel. Mit „+ Zugang buchen“ beginnen.</p>';
+}
+$('stockList').onclick = ev => { const li = ev.target.closest('li[data-name]'); if (li) mittelDialog(li.dataset.name); };
+async function addStock(mv) { mv.id = uid(); mv.created = Date.now(); S.stock.push(mv); await dbPut('stock', mv); await ensureMittel([mv.name]); await markChanged(); fillDatalists(); }
+async function zugangDialog(preName, preUnit) {
+  const r = await dialog('Zugang buchen',
+    '<label>Betriebsmittel / Saatgut<input id="z-name" list="dl-mittel" value="' + esc(preName || '') + '"></label>' +
+    '<div class="row"><label>Menge<input id="z-qty" inputmode="decimal"></label><label>Einheit<input id="z-unit" list="dl-unit" value="' + esc(preUnit || '') + '"></label></div>' +
+    '<label>Datum<input type="date" id="z-date" value="' + today() + '"></label><label>Bemerkung (Lieferant, Charge …)<input id="z-note"></label><p id="z-err" class="msg err"></p>',
+    [{label: 'Abbrechen', value: false}, {label: 'Buchen', value: true, cls: 'primary',
+      check: () => { const n = $('z-name').value.trim(), q = num($('z-qty').value); $('z-err').textContent = !n ? 'Bitte Mittel angeben.' : !Number.isFinite(q) || q <= 0 ? 'Bitte Menge angeben.' : !$('z-unit').value.trim() ? 'Bitte Einheit angeben.' : ''; return !$('z-err').textContent; },
+      collect: () => ({name: $('z-name').value.trim(), qty: num($('z-qty').value), unit: $('z-unit').value.trim(), date: $('z-date').value || today(), note: $('z-note').value.trim(), type: 'in'})}]);
+  if (!r.value) return false;
+  // gleiche Schreibweise wie vorhandenes Mittel verwenden
+  const m = mittelRec(r.data.name); if (m) r.data.name = m.name;
+  await addStock(r.data); renderStock(); return true;
+}
+$('l-in').onclick = () => zugangDialog();
+document.addEventListener('change', e => { if (e.target.id === 'z-name' && !$('z-unit').value) $('z-unit').value = lastUnitFor(e.target.value); });
+async function mittelDialog(name) {
+  await ensureMittel([name]);
+  const m = mittelRec(name);
+  const units = stockRows().filter(r => mkey(r.name) === m.id);
+  const moves = [];
+  S.stock.filter(s => mkey(s.name) === m.id).forEach(s => moves.push({date: s.date, text: s.type === 'inventur' ? 'Inventur' + (s.note ? ' – ' + s.note : '') : 'Zugang' + (s.note ? ' – ' + s.note : ''), qty: s.qty, unit: s.unit, id: s.id}));
+  S.entries.forEach(e => (e.items || []).forEach(i => { if (mkey(i.name) === m.id && Number.isFinite(i.total)) moves.push({date: e.date, text: e.measure + ' – ' + (e.fieldNr ? e.fieldNr + ' · ' : '') + e.fieldName, qty: -i.total, unit: i.unit}); }));
+  moves.sort((a, b) => b.date.localeCompare(a.date));
+  const searchUrl = 'https://www.betriebsmittelliste.de/bml-suche.html';
+  const html = '<p>' + units.map(u => u.tracked ? '<b class="' + (u.qty < 0 ? 'neg' : '') + '">Bestand: ' + fmt(u.qty, 3) + ' ' + esc(u.unit) + '</b>' : 'Nicht im Lager geführt' + (u.unit ? ' (' + esc(u.unit) + ')' : '')).join('<br>') + '</p>' +
+    '<h2>Bioland-Konformität</h2>' +
+    '<label>Status<select id="mt-bio"><option value="">ungeprüft</option><option value="ja">Bioland-konform (FiBL-Liste geprüft)</option><option value="nein">nicht konform</option></select></label>' +
+    '<label>Geprüft am<input type="date" id="mt-date" value="' + esc(m.checked || '') + '"></label>' +
+    '<label>Bemerkung (z. B. Listungsjahr, Hersteller)<input id="mt-note" value="' + esc(m.note || '') + '"></label>' +
+    '<a class="btnlink" id="mt-fibl" href="' + searchUrl + '" target="_blank" rel="noopener">In FiBL-Betriebsmittelliste suchen</a>' +
+    '<p class="note">Der Name „' + esc(m.name) + '“ wird beim Antippen kopiert – im Suchfeld einfügen, Prüfungsstandard „Bioland“ wählen und die Konformitätsbescheinigung als PDF speichern.</p>' +
+    '<h2>Nachweis</h2><div id="mt-doc">' + (m.doc ? '<p>' + esc(m.doc.name) + '</p><div class="row"><button type="button" id="mt-open" class="ghost small">Öffnen</button><button type="button" id="mt-rm" class="ghost small">Entfernen</button></div>' : '<p class="note">Kein Nachweis hinterlegt.</p>') + '</div>' +
+    '<button type="button" id="mt-attach" class="ghost" style="width:100%;margin-top:8px">Nachweis (PDF/Foto) hinzufügen</button><input type="file" id="mt-file" accept="application/pdf,image/*" hidden>' +
+    '<h2>Bewegungen</h2>' + (moves.length ? '<table class="mv">' + moves.map(x => '<tr><td>' + esc(deDate(x.date)) + '</td><td>' + esc(x.text) + '</td><td class="n ' + (x.qty < 0 ? 'neg' : '') + '">' + (x.qty > 0 ? '+' : '') + fmt(x.qty, 3) + ' ' + esc(x.unit) + '</td><td>' + (x.id ? '<button type="button" class="ghost" data-del="' + esc(x.id) + '">×</button>' : '') + '</td></tr>').join('') + '</table>' : '<p class="note">Keine Bewegungen.</p>');
+  let doc = m.doc;
+  const p = dialog(m.name, html, [{label: 'Speichern', value: 'save', cls: 'primary', collect: () => ({bio: $('mt-bio').value, date: $('mt-date').value, note: $('mt-note').value.trim()})},
+    {label: 'Zugang buchen', value: 'in'}, {label: 'Inventur (Bestand korrigieren)', value: 'inv'}, {label: 'Schließen', value: 'close'}]);
+  $('mt-bio').value = m.bioland || '';
+  $('mt-fibl').addEventListener('click', () => { try { navigator.clipboard && navigator.clipboard.writeText(m.name).catch(() => {}); } catch (e) {} });
+  $('mt-attach').onclick = () => $('mt-file').click();
+  $('mt-file').onchange = async ev => {
+    const f = ev.target.files[0]; if (!f) return;
+    if (f.size > 15e6) { $('mt-doc').innerHTML = '<p class="warn">Datei zu groß (max. 15 MB).</p>'; return; }
+    doc = {name: f.name, type: f.type || 'application/pdf', data: await f.arrayBuffer(), added: today()};
+    $('mt-doc').innerHTML = '<p>' + esc(f.name) + ' – wird mit „Speichern“ übernommen.</p>';
+  };
+  const openBtn = $('mt-open'); if (openBtn) openBtn.onclick = () => saveFile(new Blob([m.doc.data], {type: m.doc.type}), m.doc.name);
+  const rmBtn = $('mt-rm'); if (rmBtn) rmBtn.onclick = () => { doc = null; $('mt-doc').innerHTML = '<p class="note">Nachweis wird mit „Speichern“ entfernt.</p>'; };
+  document.querySelectorAll('#dlgBody [data-del]').forEach(b => b.onclick = async () => {
+    b.closest('tr').style.opacity = .4; b.disabled = true;
+    const id = b.dataset.del; await dbDel('stock', id); S.stock = S.stock.filter(s => s.id !== id); await markChanged();
+  });
+  const r = await p;
+  if (r.value === 'save') {
+    Object.assign(m, {bioland: r.data.bio, checked: r.data.date || (r.data.bio && !m.checked ? today() : m.checked), note: r.data.note, doc});
+    await dbPut('mittel', m); await markChanged();
+  }
+  renderStock();
+  if (r.value === 'in') { if (await zugangDialog(m.name, (units.find(u => u.tracked) || units[0] || {}).unit)) mittelDialog(m.name); }
+  if (r.value === 'inv') {
+    const u0 = units.find(u => u.tracked) || units[0] || {unit: ''};
+    const q = await dialog('Inventur: ' + m.name, '<label>Tatsächlicher Bestand<input id="iv-qty" inputmode="decimal"></label><label>Einheit<input id="iv-unit" list="dl-unit" value="' + esc(u0.unit) + '"></label><p id="iv-err" class="msg err"></p>',
+      [{label: 'Abbrechen', value: false}, {label: 'Übernehmen', value: true, cls: 'primary', check: () => { const ok = Number.isFinite(num($('iv-qty').value)) && $('iv-unit').value.trim(); $('iv-err').textContent = ok ? '' : 'Bitte Menge und Einheit angeben.'; return !!ok; },
+        collect: () => ({qty: num($('iv-qty').value), unit: $('iv-unit').value.trim()})}]);
+    if (q.value) {
+      const cur = stockOf(m.name, q.data.unit).qty, diff = round(q.data.qty - cur, 3);
+      if (diff !== 0 || !stockOf(m.name, q.data.unit).tracked) await addStock({name: m.name, unit: q.data.unit, qty: diff, date: today(), type: 'inventur', note: 'Ist ' + fmt(q.data.qty, 3)});
+      renderStock(); mittelDialog(m.name);
+    }
+  }
+}
 
 /* ---------- Kartei ---------- */
 function fillFilters() {
@@ -426,8 +648,11 @@ $('d-farm').onchange = e => setMeta('farm', e.target.value.trim());
 
 /* ---------- Sicherung ---------- */
 function stripField(f) { const {_m, _mg, ...rest} = f; return rest; }
+function ab2b64(buf) { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
+function b642ab(b) { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; }
 async function backup() {
-  const data = {app: 'schlagkartei', version: 1, created: new Date().toISOString(), farm: S.meta.farm || '', fields: S.fields.map(stripField), entries: S.entries};
+  const mittel = S.mittel.map(m => m.doc ? {...m, doc: {...m.doc, data: ab2b64(m.doc.data)}} : m);
+  const data = {app: 'schlagkartei', version: 2, created: new Date().toISOString(), farm: S.meta.farm || '', fields: S.fields.map(stripField), entries: S.entries, stock: S.stock, mittel};
   const ok = await saveFile(new Blob([JSON.stringify(data)], {type: 'application/json'}), 'Schlagkartei_Sicherung_' + today() + '.json');
   if (ok) { await setMeta('lastBackup', Date.now()); checkBackup(); if (current === 'daten') renderDaten(); }
 }
@@ -439,15 +664,16 @@ $('restoreFile').onchange = async ev => {
   let d;
   try { d = JSON.parse(await file.text()); if (d.app !== 'schlagkartei' || !Array.isArray(d.fields) || !Array.isArray(d.entries)) throw 0; }
   catch { return infoDlg('Wiederherstellung', 'Die Datei ist keine gültige Schlagkartei-Sicherung.'); }
-  if (!await confirmDlg('Sicherung wiederherstellen?', 'Alle aktuellen Daten auf diesem Gerät werden ersetzt durch: ' + d.fields.length + ' Schläge, ' + d.entries.length + ' Einträge (Stand ' + (d.created || '').slice(0, 10) + ').', 'Wiederherstellen', 'danger')) return;
+  if (!await confirmDlg('Sicherung wiederherstellen?', 'Alle aktuellen Daten auf diesem Gerät werden ersetzt durch: ' + d.fields.length + ' Schläge, ' + d.entries.length + ' Einträge, ' + (d.stock || []).length + ' Lagerbuchungen (Stand ' + (d.created || '').slice(0, 10) + ').', 'Wiederherstellen', 'danger')) return;
   const meta = [{key: 'lastBackup', value: Date.now()}, {key: 'changedAt', value: 0}, {key: 'farm', value: d.farm || S.meta.farm || ''}];
-  await dbReplaceAll(d.fields, d.entries, meta);
-  S.fields = d.fields; S.entries = d.entries; S.meta = {lastBackup: Date.now(), changedAt: 0, farm: meta[2].value};
+  const mittel = (d.mittel || []).map(m => m.doc && typeof m.doc.data === 'string' ? {...m, doc: {...m.doc, data: b642ab(m.doc.data)}} : m);
+  await dbReplaceAll({fields: d.fields, entries: d.entries, meta, stock: d.stock || [], mittel});
+  S.fields = d.fields; S.entries = d.entries; S.stock = d.stock || []; S.mittel = mittel; S.meta = {lastBackup: Date.now(), changedAt: 0, farm: meta[2].value};
   afterDataChange(); renderDaten();
   infoDlg('Wiederherstellung', 'Daten wurden wiederhergestellt.');
 };
 function checkBackup() {
-  const has = S.fields.length || S.entries.length;
+  const has = S.fields.length || S.entries.length || S.stock.length;
   const last = S.meta.lastBackup || 0, changed = S.meta.changedAt || 0;
   const days = last ? Math.floor((Date.now() - last) / 864e5) : null;
   const due = has && changed > last && (!last || days >= BACKUP_DAYS);
@@ -702,8 +928,8 @@ $('shpFile').onchange = async ev => {
 async function start() {
   try { dbh = await openDB(); }
   catch (e) { $('gpsState').textContent = 'Lokaler Speicher nicht verfügbar. Bitte privaten Modus beenden.'; return; }
-  const [f, e, m] = await Promise.all([dbAll('fields'), dbAll('entries'), dbAll('meta')]);
-  S.fields = f; S.entries = e; m.forEach(x => S.meta[x.key] = x.value);
+  const [f, e, m, st, mi] = await Promise.all([dbAll('fields'), dbAll('entries'), dbAll('meta'), dbAll('stock'), dbAll('mittel')]);
+  S.fields = f; S.entries = e; S.stock = st; S.mittel = mi; m.forEach(x => S.meta[x.key] = x.value);
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   resetForm(); fillDatalists(); checkBackup(); show('erfassen');
 }
@@ -712,5 +938,5 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSW && !editingId && !$('e-measure').value) location.reload(); });
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-window.SK = {S, buildPDF, areaHa, fieldDistance, applyPosition, parseShapeZip, csv, crsFromPrj, locate};
+window.SK = {S, buildPDF, stockOf, areaHa, fieldDistance, applyPosition, parseShapeZip, csv, crsFromPrj, locate};
 start();

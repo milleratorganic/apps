@@ -4,7 +4,9 @@ Einfache Offline-Web-App (PWA) zur Ackerschlag-Dokumentation für das iPhone.
 
 - Schläge auf bayerischem Luftbild (DOP20, WMS) einzeichnen oder als iBALIS-Shapefile (ZIP) importieren
 - GPS-gestützte Schlagauswahl beim Erfassen
-- Maßnahmen mit mehreren Betriebsmitteln, Kartei mit Filtern, CSV- und PDF-Export
+- Maßnahmen mit mehreren Betriebsmitteln, Sammelbuchung für alle Schläge einer Kultur
+- Betriebsmittellager: Zugänge, automatische Ausbuchung, Inventur, Bioland-Status und Nachweis-PDF je Mittel
+- Kartei mit Filtern, CSV- und PDF-Export
 - Datensicherung/Wiederherstellung als JSON
 - Alle Daten bleiben lokal im Browser (IndexedDB), keine Konten, keine Server
 

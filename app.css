@@ -12,8 +12,8 @@ header h1{margin:0;font-size:21px;font-weight:650}
 main{padding:calc(var(--top) + 60px) 14px calc(var(--bot) + 92px);max-width:760px;margin:0 auto}
 #backupBanner{position:fixed;left:0;right:0;top:calc(var(--top) + 48px);z-index:999;background:var(--acc);color:#1b1f1c;display:flex;gap:10px;align-items:center;justify-content:space-between;padding:8px 14px;font-weight:600}
 body.banner main{padding-top:calc(var(--top) + 112px)}
-nav#tabs{position:fixed;bottom:0;left:0;right:0;z-index:1000;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));background:var(--card);border-top:1px solid var(--line);padding-bottom:var(--bot)}
-nav#tabs button{min-width:0;padding:0 2px;border:0;background:none;color:var(--mut);font-size:16px;font-weight:600;height:62px;border-radius:0}
+nav#tabs{position:fixed;bottom:0;left:0;right:0;z-index:1000;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--card);border-top:1px solid var(--line);padding-bottom:var(--bot)}
+nav#tabs button{min-width:0;padding:0 2px;border:0;background:none;color:var(--mut);font-size:15px;font-weight:600;height:62px;border-radius:0}
 nav#tabs button.on{color:var(--g2);box-shadow:inset 0 3px 0 var(--g2)}
 @media (prefers-color-scheme:dark){nav#tabs button.on{color:#8fcf9c;box-shadow:inset 0 3px 0 #8fcf9c}}
 h2{font-size:19px;margin:22px 0 8px}
@@ -70,3 +70,18 @@ table.prev{border-collapse:collapse;font-size:14px;width:100%}
 table.prev td,table.prev th{border-bottom:1px solid var(--line);padding:4px;text-align:left}
 .scroll{overflow-x:auto}
 [hidden]{display:none!important}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:4px}
+.seg button{border:0;min-height:48px;font-size:16px;background:transparent}
+.seg button.on{background:var(--g2);color:#fff}
+.checks label{display:flex;gap:12px;align-items:center;color:var(--ink);font-weight:500;font-size:17px;background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-top:8px}
+.checks input{width:26px;min-height:26px;margin:0;flex:none}
+.checks span{flex:1}
+.warn{color:var(--red);font-weight:650;font-size:15px}
+.badge{display:inline-block;font-size:13px;font-weight:700;border-radius:6px;padding:1px 7px;margin-left:6px;vertical-align:middle}
+.b-ok{background:#2f7a43;color:#fff}.b-no{background:var(--red);color:#fff}.b-un{background:var(--line);color:var(--ink)}
+.neg{color:var(--red)}
+.mv{width:100%;border-collapse:collapse;font-size:15px;margin-top:6px}
+.mv td{border-bottom:1px solid var(--line);padding:6px 4px;vertical-align:top}
+.mv td.n{text-align:right;white-space:nowrap}
+.mv button{min-height:36px;padding:2px 10px;font-size:14px}
+a.btnlink{display:block;text-align:center;font-weight:650;font-size:18px;padding:14px;border:1px solid var(--g2);border-radius:12px;color:var(--g2);text-decoration:none;margin-top:12px}

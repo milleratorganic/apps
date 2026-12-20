@@ -45,7 +45,8 @@
         <div id="m-fields" class="checks"></div>
         <p id="m-sum" class="note"></p>
       </div>
-      <label>Arbeitsmaßnahme<input id="e-measure" list="dl-measure" required placeholder="z. B. Striegeln"></label>
+      <label>Arbeitsmaßnahme<input id="e-measure" required placeholder="Anfangsbuchstaben tippen oder auswählen" autocomplete="off" autocorrect="off" spellcheck="false"></label>
+      <div id="ac-measure" class="acl" hidden></div>
       <div id="singleBox2">
         <label>Kultur<input id="e-kultur" list="dl-kultur" placeholder="z. B. Winterweizen"></label>
         <label>Bearbeitete Fläche (ha)<input id="e-area" inputmode="decimal" placeholder="0,00"></label>
@@ -130,6 +131,8 @@
     <div class="row"><button type="button" id="k-lastyear" class="ghost small">Vorjahr</button><button type="button" id="k-thisyear" class="ghost small">Dieses Jahr</button></div>
     <label>Betrieb (erscheint im PDF)<input id="d-farm" placeholder="Name, Betriebsnummer, Kontrollnummer"></label>
     <button type="button" id="k-pdf" class="primary">Kontrollunterlagen als PDF / Drucken</button>
+    <h2>Einstellungen</h2>
+    <label>Erinnerung vor Pachtende (Monate, gilt für alle Schläge)<input id="k-lease" type="number" inputmode="numeric" min="0" max="24"></label>
     <h2>Datensicherung</h2>
     <p id="backupInfo" class="note"></p>
     <button id="d-backup" class="primary">Datensicherung erstellen</button>

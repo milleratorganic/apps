@@ -88,3 +88,6 @@ a.btnlink{display:block;text-align:center;font-weight:650;font-size:18px;padding
 .cards li.off{opacity:.75;border-style:dashed}
 .inbanner{display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--card);border:2px solid var(--acc);border-radius:12px;padding:10px 12px;margin-bottom:12px;font-weight:600}
 .inbanner button{flex:none}
+.acl{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.chip{min-height:44px;font-size:17px;padding:6px 14px;border-radius:22px;background:var(--card)}
+.acl .note{flex-basis:100%}

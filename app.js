@@ -1,6 +1,6 @@
 /* Schlagkartei – einfache Offline-PWA. Daten nur lokal in IndexedDB. */
 'use strict';
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const BACKUP_DAYS = 14;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -108,12 +108,28 @@ const fieldLabel = f => (f.nr ? f.nr + ' · ' : '') + (f.name || 'Ohne Namen');
 /* Bewirtschaftung je Jahr: Eigentum/Pacht/Jahrespacht, von/bis, Unterverpachtung */
 const TENURE = {eigen: 'Eigentum', pacht: 'Pacht', jahrespacht: 'Jahrespacht'};
 const yearOf = d => Number(String(d || today()).slice(0, 4));
+/** Datum (YYYY-MM-DD) um k Monate verschieben, lokal. */
+function addMonths(iso, k) {
+  const [y, m, d] = iso.split('-').map(Number), dt = new Date(y, m - 1 + k, 1);
+  const last = new Date(dt.getFullYear(), dt.getMonth() + 1, 0).getDate();
+  return dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(Math.min(d, last)).padStart(2, '0');
+}
+/** Alte Jahresangaben (2027) in Datumsangaben umwandeln. */
+function migrateField(f) {
+  let ch = false;
+  if (typeof f.from === 'number') { f.from = f.from + '-01-01'; ch = true; }
+  if (typeof f.to === 'number') { if (f.leaseAck === f.to) f.leaseAck = f.to + '-12-31'; f.to = f.to + '-12-31'; ch = true; }
+  return ch;
+}
+/** Status für ein Jahr (Zahl: aktiv, wenn die Bewirtschaftung das Jahr berührt) oder einen Tag ('YYYY-MM-DD'). */
 function fieldStatus(f, y) {
-  if (f.from && y < f.from) return {active: false, label: (f.tenure === 'jahrespacht' ? 'Jahrespacht ' : 'bewirtschaftet ') + 'ab ' + f.from};
-  if (f.to && y > f.to) return {active: false, label: (f.tenure === 'jahrespacht' ? 'Jahrespacht ' : 'Bewirtschaftung ') + 'bis ' + f.to + ' – beendet'};
-  const yr = (f.years || {})[y];
-  if (yr && yr.status === 'unterverpachtet') return {active: false, label: 'unterverpachtet' + (yr.note ? ' an ' + yr.note : '') + (yr.kultur ? ' (' + yr.kultur + ')' : '')};
-  return {active: true, label: (TENURE[f.tenure] || '') + (f.tenure === 'jahrespacht' && f.to ? ' ' + (f.from && f.from !== f.to ? f.from + '–' : '') + f.to : '')};
+  const day = typeof y === 'string', a = day ? y : y + '-01-01', b = day ? y : y + '-12-31', yr = day ? yearOf(y) : y;
+  const jp = f.tenure === 'jahrespacht', pa = f.tenure === 'pacht';
+  if (f.from && b < f.from) return {active: false, label: (jp ? 'Jahrespacht ' : pa ? 'Pacht ' : 'bewirtschaftet ') + 'ab ' + deDate(f.from)};
+  if (f.to && a > f.to) return {active: false, label: (jp ? 'Jahrespacht' : pa ? 'Pacht' : 'Bewirtschaftung') + ' bis ' + deDate(f.to) + ' – beendet'};
+  const yv = (f.years || {})[yr];
+  if (yv && yv.status === 'unterverpachtet') return {active: false, label: 'unterverpachtet' + (yv.note ? ' an ' + yv.note : '') + (yv.kultur ? ' (' + yv.kultur + ')' : '')};
+  return {active: true, label: (TENURE[f.tenure] || '') + (f.to ? ' bis ' + deDate(f.to) : '')};
 }
 const isActive = (f, y) => fieldStatus(f, y).active;
 /** Kultur eines Schlags in einem Jahr (Jahresangabe, sonst häufigste Kultur der Einträge, sonst aktuelle Kultur). */
@@ -179,7 +195,12 @@ document.querySelectorAll('#tabs button').forEach(b => b.onclick = () => {
 });
 
 /* ---------- Auswahllisten ---------- */
-const DEF_MEASURES = ['Pflügen', 'Grubbern', 'Saatbettbereitung', 'Aussaat', 'Striegeln', 'Hacken', 'Walzen', 'Mulchen', 'Düngung', 'Pflanzenschutz', 'Mähen', 'Ernte'];
+const DEF_MEASURES = ['Pflügen', 'Grubbern', 'Scheibeneggen', 'Saatbettbereitung', 'Aussaat', 'Walzen', 'Hacken', 'Striegeln', 'Düngung', 'Pflanzenschutz', 'Zwischenfruchtaussaat', 'Mulchen', 'Ernte', 'Transport', 'Sonstige Arbeiten'];
+/** Vorgaben + eigene Arbeiten (in Reihenfolge der Vorgabe, eigene danach alphabetisch). */
+function allMeasures() {
+  const own = uniq([...(S.meta.measures || []), ...S.entries.map(e => e.measure)]).filter(m => !DEF_MEASURES.some(d => d.toLowerCase() === m.toLowerCase()));
+  return [...DEF_MEASURES, ...own];
+}
 const DEF_UNITS = ['kg', 'dt', 't', 'l', 'm³', 'Stk'];
 function uniq(arr) { const m = new Map(); arr.forEach(x => { const t = String(x || '').trim(); if (t && !m.has(t.toLowerCase())) m.set(t.toLowerCase(), t); }); return [...m.values()].sort((a, b) => a.localeCompare(b, 'de')); }
 const usedKulturen = () => uniq([...S.fields.map(f => f.kultur), ...S.entries.map(e => e.kultur)]);
@@ -187,7 +208,7 @@ const usedMittel = () => uniq(S.entries.flatMap(e => (e.items || []).map(i => i.
 const allMittel = () => uniq([...usedMittel(), ...S.stock.map(s => s.name), ...S.mittel.map(m => m.name)]);
 function fillDatalists() {
   const opt = a => a.map(x => '<option value="' + esc(x) + '">').join('');
-  $('dl-measure').innerHTML = opt(uniq([...S.entries.map(e => e.measure), ...DEF_MEASURES]));
+  $('dl-measure').innerHTML = opt(allMeasures());
   $('dl-kultur').innerHTML = opt(usedKulturen());
   $('dl-mittel').innerHTML = opt(allMittel());
   $('dl-unit').innerHTML = opt(uniq([...S.entries.flatMap(e => (e.items || []).map(i => i.unit)), ...S.stock.map(s => s.unit), ...DEF_UNITS]));
@@ -204,7 +225,7 @@ function lastUnitFor(name) {
 let editingId = null, gpsPos = null, presetField = null, areaTouched = false, kulturTouched = false, entryMode = 'single';
 function fillFieldSelect(sortedWithDist, selectedId) {
   const sel = $('e-field');
-  const y = yearOf($('e-date').value);
+  const y = ($('e-date').value || today());
   const list = (sortedWithDist || sortFields(S.fields).map(f => ({f, d: null}))).filter(({f}) => isActive(f, y) || f.id === selectedId && editingId);
   sel.innerHTML = '<option value="">– Schlag wählen –</option>' + list.map(({f, d}) => {
     let t = fieldLabel(f);
@@ -214,7 +235,7 @@ function fillFieldSelect(sortedWithDist, selectedId) {
   if (selectedId && S.fields.some(f => f.id === selectedId)) sel.value = selectedId;
 }
 function sortedByDistance(lonlat) {
-  const y = yearOf($('e-date').value);
+  const y = ($('e-date').value || today());
   return S.fields.filter(f => isActive(f, y)).map(f => ({f, d: fieldDistance(f, lonlat)}))
     .sort((a, b) => (a.d - b.d) || fieldLabel(a.f).localeCompare(fieldLabel(b.f), 'de', {numeric: true}));
 }
@@ -255,6 +276,21 @@ $('e-area').oninput = () => { areaTouched = true; updateTotals(); };
 $('e-kultur').oninput = () => { kulturTouched = true; };
 $('e-locate').onclick = () => { presetField = null; locate(true); };
 
+/* Arbeiten: Vorschläge nach Anfangsbuchstaben */
+function acRender() {
+  const inp = $('e-measure'), v = inp.value.trim().toLowerCase();
+  const list = allMeasures().filter(m => m.toLowerCase().startsWith(v));
+  const exact = list.length === 1 && list[0].toLowerCase() === v;
+  $('ac-measure').innerHTML = exact ? '' : list.map(m => '<button type="button" class="chip" data-m="' + esc(m) + '">' + esc(m) + '</button>').join('') +
+    (v && !list.length ? '<span class="note">Neue Arbeit „' + esc(inp.value.trim()) + '“ wird beim Speichern übernommen</span>' : '');
+  $('ac-measure').hidden = document.activeElement !== inp || !$('ac-measure').innerHTML;
+}
+$('e-measure').addEventListener('input', acRender);
+$('e-measure').addEventListener('focus', acRender);
+$('e-measure').addEventListener('blur', () => setTimeout(() => { if (document.activeElement !== $('e-measure')) $('ac-measure').hidden = true; }, 200));
+$('ac-measure').addEventListener('pointerdown', e => e.preventDefault());
+$('ac-measure').addEventListener('click', e => { const b = e.target.closest('[data-m]'); if (!b) return; $('e-measure').value = b.dataset.m; $('ac-measure').hidden = true; $('e-measure').blur(); });
+
 /* Sammelbuchung: alle Schläge einer Kultur */
 function setEntryMode(m) {
   entryMode = m;
@@ -266,7 +302,7 @@ function setEntryMode(m) {
 }
 document.querySelectorAll('#modeSeg button').forEach(b => b.onclick = () => setEntryMode(b.dataset.m));
 function fillMulti() {
-  const y = yearOf($('e-date').value);
+  const y = ($('e-date').value || today());
   const ks = uniq(S.fields.filter(f => isActive(f, y)).map(f => f.kultur)), keep = $('m-kultur').value;
   $('m-kultur').innerHTML = '<option value="">– Kultur wählen –</option>' + ks.map(k => '<option>' + esc(k) + '</option>').join('');
   if (ks.some(k => k === keep)) $('m-kultur').value = keep;
@@ -274,7 +310,7 @@ function fillMulti() {
 }
 function renderMultiFields() {
   const k = $('m-kultur').value.toLowerCase();
-  const y = yearOf($('e-date').value);
+  const y = ($('e-date').value || today());
   const fs = sortFields(S.fields).filter(f => k && isActive(f, y) && (f.kultur || '').toLowerCase() === k);
   $('m-fields').innerHTML = k ? (fs.map(f => '<label><input type="checkbox" value="' + esc(f.id) + '" checked><span>' + esc(fieldLabel(f)) + '</span><b>' +
     (Number.isFinite(fieldArea(f)) ? fmt(fieldArea(f), 2) + ' ha' : 'ohne Fläche') + '</b></label>').join('') || '<p class="note">Kein Schlag mit dieser Kultur.</p>') : '';
@@ -411,6 +447,7 @@ $('entryForm').onsubmit = async ev => {
     S.entries = S.entries.filter(x => x.id !== e.id).concat(e);
   }
   await ensureMittel(items.map(i => i.name));
+  if (!allMeasures().some(m => m.toLowerCase() === measure.toLowerCase())) await setMeta('measures', [...(S.meta.measures || []), measure]);
   await markChanged(); fillDatalists(); checkBackup();
   const wasEdit = !!editingId;
   const keepField = targets[0].f.id;
@@ -978,6 +1015,7 @@ $('restoreFile').onchange = async ev => {
   if (!await confirmDlg('Sicherung wiederherstellen?', 'Alle aktuellen Daten auf diesem Gerät werden ersetzt durch: ' + d.fields.length + ' Schläge, ' + d.entries.length + ' Einträge, ' + (d.stock || []).length + ' Lagerbuchungen, ' + (d.invoices || []).length + ' Rechnungen (Stand ' + (d.created || '').slice(0, 10) + ').', 'Wiederherstellen', 'danger')) return;
   const meta = [{key: 'lastBackup', value: Date.now()}, {key: 'changedAt', value: 0}, {key: 'farm', value: d.farm || S.meta.farm || ''}];
   const mittel = (d.mittel || []).map(m => m.doc && typeof m.doc.data === 'string' ? {...m, doc: {...m.doc, data: b642ab(m.doc.data)}} : m);
+  d.fields.forEach(migrateField);
   const invoices = (d.invoices || []).map(i => i.file && typeof i.file.data === 'string' ? {...i, file: {...i.file, data: b642ab(i.file.data)}} : i);
   await dbReplaceAll({fields: d.fields, entries: d.entries, meta, stock: d.stock || [], mittel, invoices});
   S.fields = d.fields; S.entries = d.entries; S.stock = d.stock || []; S.mittel = mittel; S.invoices = invoices; S.meta = {lastBackup: Date.now(), changedAt: 0, farm: meta[2].value};
@@ -992,7 +1030,9 @@ function checkBackup() {
   $('backupBanner').hidden = !due; document.body.classList.toggle('banner', !!due);
   if (due) $('backupText').textContent = last ? 'Letzte Sicherung vor ' + days + ' Tagen.' : 'Noch keine Datensicherung.';
 }
+$('k-lease').onchange = async e => { const n = Math.max(0, Math.min(24, Math.round(Number(e.target.value)))); e.target.value = Number.isFinite(n) ? n : 3; await setMeta('leaseMonths', Number.isFinite(n) ? n : 3); checkLease(); };
 function renderDaten() {
+  $('k-lease').value = leaseMonths();
   if (!$('k-from').value && !$('k-to').value) setYear(new Date().getFullYear());
   $('ver').textContent = VERSION; $('d-farm').value = S.meta.farm || '';
   const l = S.meta.lastBackup;
@@ -1045,8 +1085,8 @@ function selectField(id, fromMap) {
 function listYear() { const v = Number($('s-year').value); return v || yearOf(today()); }
 function fillYearSelect() {
   const cur = yearOf(today()), keep = $('s-year').value || String(cur);
-  let min = cur; S.entries.forEach(e => { min = Math.min(min, yearOf(e.date)); }); S.fields.forEach(f => { if (f.from) min = Math.min(min, f.from); Object.keys(f.years || {}).forEach(y => { min = Math.min(min, Number(y)); }); });
-  let max = cur + 1; S.fields.forEach(f => { if (f.to) max = Math.max(max, f.to + 1); if (f.from) max = Math.max(max, f.from); Object.keys(f.years || {}).forEach(y => { max = Math.max(max, Number(y)); }); });
+  let min = cur; S.entries.forEach(e => { min = Math.min(min, yearOf(e.date)); }); S.fields.forEach(f => { if (f.from) min = Math.min(min, yearOf(f.from)); Object.keys(f.years || {}).forEach(y => { min = Math.min(min, Number(y)); }); });
+  let max = cur + 1; S.fields.forEach(f => { if (f.to) max = Math.max(max, yearOf(f.to) + 1); if (f.from) max = Math.max(max, yearOf(f.from)); Object.keys(f.years || {}).forEach(y => { max = Math.max(max, Number(y)); }); });
   const ys = []; for (let y = max; y >= min; y--) ys.push(y);
   $('s-year').innerHTML = ys.map(y => '<option' + (String(y) === keep ? ' selected' : '') + '>' + y + '</option>').join('');
 }
@@ -1109,23 +1149,23 @@ function fieldFormHTML(f, calc) {
     '<label>Fläche (ha)<input id="ff-area" inputmode="decimal" placeholder="' + (Number.isFinite(calc) ? fmt(calc, 4) : '0,00') + '" value="' + (Number.isFinite(f.areaManual) ? fmt(f.areaManual, 4) : '') + '"></label>' +
     '<p class="note">' + (Number.isFinite(calc) ? 'Aus der Grenze berechnet: ' + fmt(calc, 4) + ' ha. Feld leer lassen, um diesen Wert zu verwenden.' : 'Keine Grenze vorhanden – Fläche bitte eingeben.') + '</p>' +
     '<label>Besitzverhältnis<select id="ff-ten"><option value="eigen">Eigentum</option><option value="pacht">Pacht</option><option value="jahrespacht">Jahrespacht</option></select></label>' +
-    '<div class="row"><label>Bewirtschaftet ab (Jahr)<input id="ff-from" inputmode="numeric" placeholder="offen" value="' + esc(f.from || '') + '"></label><label>Pachtende / bis (Jahr)<input id="ff-to" inputmode="numeric" placeholder="offen" value="' + esc(f.to || '') + '"></label></div>' +
-    '<p class="note">Nach dem Pachtende bleibt der Schlag mit Historie erhalten, wird aber bei der Erfassung ausgeblendet. Ab Oktober des letzten Pachtjahres erinnert die App: verlängern oder beenden.</p><p id="ff-err" class="msg err"></p>';
+    '<div class="row"><label>Pachtbeginn / ab<input type="date" id="ff-from" value="' + esc(f.from || '') + '"></label><label>Pachtende / bis<input type="date" id="ff-to" value="' + esc(f.to || '') + '"></label></div>' +
+    '<p class="note">Leer = unbegrenzt. Nach dem Pachtende bleibt der Schlag mit Historie erhalten, wird aber bei der Erfassung ausgeblendet. ' + leaseMonths() + ' Monate vorher erinnert die App: verlängern oder beenden (einstellbar unter „Kontrolle“).</p><p id="ff-err" class="msg err"></p>';
 }
 function fruchtfolgeHTML(f) {
   const cur = yearOf(today()); const ys = []; for (let y = cur + 1; y >= cur - 5; y--) ys.push(y);
   const rows = ys.map(y => { const st = fieldStatus(f, y), k = kulturIn(f, y); return (k || !st.active || y <= cur) ? '<tr><td>' + y + '</td><td>' + esc(k || '–') + '</td><td>' + esc(st.active ? 'bewirtschaftet' : st.label) + '</td></tr>' : ''; }).join('');
   return '<h2>Fruchtfolge / Jahresstatus</h2><table class="mv">' + rows + '</table>';
 }
-/** Jahrespacht gewählt → Pachtjahr vorschlagen (ab Oktober das nächste Jahr). */
+/** Jahrespacht gewählt → ein Pachtjahr ab heute vorschlagen (bis einen Tag vor dem Jahrestag). */
 function tenureAutofill() {
   if ($('ff-ten').value !== 'jahrespacht' || $('ff-from').value || $('ff-to').value) return;
-  const y = yearOf(today()) + (new Date().getMonth() >= 9 ? 1 : 0);
-  $('ff-from').value = y; $('ff-to').value = y;
+  const a = today(), t = new Date(addMonths(a, 12) + 'T12:00'); t.setDate(t.getDate() - 1);
+  $('ff-from').value = a; $('ff-to').value = t.getFullYear() + '-' + String(t.getMonth() + 1).padStart(2, '0') + '-' + String(t.getDate()).padStart(2, '0');
 }
 document.addEventListener('change', e => { if (e.target.id === 'ff-ten') tenureAutofill(); });
 const readFieldForm = () => ({name: $('ff-name').value.trim(), nr: $('ff-nr').value.trim(), kultur: $('ff-kultur').value.trim(), areaRaw: $('ff-area').value.trim(),
-  tenure: $('ff-ten').value, from: Number($('ff-from').value) || null, to: Number($('ff-to').value) || null});
+  tenure: $('ff-ten').value, from: $('ff-from').value || null, to: $('ff-to').value || null});
 function applyFieldForm(f, v) {
   const a = num(v.areaRaw);
   if (v.to !== f.to) delete f.leaseAck;
@@ -1136,9 +1176,7 @@ const checkFieldForm = () => {
   const v = readFieldForm();
   if (!v.name && !v.nr) { $('ff-err').textContent = 'Bitte Name oder Nummer angeben.'; return false; }
   if (v.areaRaw && !Number.isFinite(num(v.areaRaw))) { $('ff-err').textContent = 'Fläche ist keine Zahl.'; return false; }
-  const okY = x => !$(x).value.trim() || /^(19|20)\d\d$/.test($(x).value.trim());
-  if (!okY('ff-from') || !okY('ff-to')) { $('ff-err').textContent = 'Jahre bitte vierstellig angeben, z. B. 2027.'; return false; }
-  if (v.from && v.to && v.to < v.from) { $('ff-err').textContent = '„bis“ liegt vor „ab“.'; return false; }
+  if (v.from && v.to && v.to < v.from) { $('ff-err').textContent = 'Pachtende liegt vor Pachtbeginn.'; return false; }
   return true;
 };
 async function newFieldDialog(geom) {
@@ -1153,9 +1191,10 @@ async function newFieldDialog(geom) {
   await saveField(f); selectedField = f.id; drawFields(false); renderFields();
 }
 /* Erinnerung Pachtende */
+const leaseMonths = () => Number.isFinite(S.meta.leaseMonths) ? S.meta.leaseMonths : 3;
 function leaseDue() {
-  const cur = yearOf(today()), oct = new Date().getMonth() >= 9;
-  return sortFields(S.fields).filter(f => (f.tenure === 'pacht' || f.tenure === 'jahrespacht') && f.to && (f.to < cur || (f.to === cur && oct)) && f.leaseAck !== f.to);
+  const t = today(), k = leaseMonths();
+  return sortFields(S.fields).filter(f => (f.tenure === 'pacht' || f.tenure === 'jahrespacht') && f.to && addMonths(f.to, -k) <= t && f.leaseAck !== f.to);
 }
 function checkLease() {
   const due = leaseDue();
@@ -1164,20 +1203,20 @@ function checkLease() {
 }
 async function leaseDialog() {
   const due = leaseDue(); if (!due.length) return checkLease();
-  const next = Math.max(...due.map(f => f.to)) + 1;
   const p = dialog('Pachtende prüfen',
     '<p class="note">Angehakte Schläge gemeinsam verlängern oder enden lassen. Beendete Schläge bleiben mit Historie erhalten.</p>' +
-    '<div class="checks">' + due.map(f => '<label><input type="checkbox" class="ls" value="' + esc(f.id) + '" checked><span>' + esc(fieldLabel(f)) + '</span><b>' + esc(TENURE[f.tenure]) + ' bis ' + f.to + '</b></label>').join('') + '</div>' +
-    '<label>Verlängern bis (Jahr)<input id="ls-to" inputmode="numeric" value="' + next + '"></label><p id="ls-err" class="msg err"></p>',
-    [{label: 'Ausgewählte verlängern', value: 'ext', cls: 'primary', check: () => { const y = Number($('ls-to').value); const ok = /^(19|20)\d\d$/.test($('ls-to').value.trim()) && document.querySelector('.ls:checked'); $('ls-err').textContent = ok ? '' : 'Schläge anhaken und Jahr vierstellig angeben.'; return !!ok; },
-      collect: () => ({ids: [...document.querySelectorAll('.ls:checked')].map(i => i.value), to: Number($('ls-to').value)})},
+    '<div class="checks">' + due.map(f => '<label><input type="checkbox" class="ls" value="' + esc(f.id) + '" checked><span>' + esc(fieldLabel(f)) + '</span><b>' + esc(TENURE[f.tenure]) + ' bis ' + deDate(f.to) + '</b></label>').join('') + '</div>' +
+    '<label>Verlängern um (Jahre)<input id="ls-n" inputmode="numeric" value="1"></label>' +
+    '<label>oder bis Datum (für alle angehakten)<input type="date" id="ls-to"></label><p id="ls-err" class="msg err"></p>',
+    [{label: 'Ausgewählte verlängern', value: 'ext', cls: 'primary', check: () => { const n = Number($('ls-n').value); const ok = (Number.isInteger(n) && n > 0 || $('ls-to').value) && document.querySelector('.ls:checked'); $('ls-err').textContent = ok ? '' : 'Schläge anhaken und Jahre oder Datum angeben.'; return !!ok; },
+      collect: () => ({ids: [...document.querySelectorAll('.ls:checked')].map(i => i.value), n: Number($('ls-n').value), to: $('ls-to').value})},
      {label: 'Ausgewählte enden lassen', value: 'end', cls: 'danger', check: () => !!document.querySelector('.ls:checked'), collect: () => ({ids: [...document.querySelectorAll('.ls:checked')].map(i => i.value)})},
      {label: 'Später erinnern', value: false}]);
   const r = await p;
   if (!r.value) return;
   for (const id of r.data.ids) {
     const f = S.fields.find(x => x.id === id); if (!f) continue;
-    if (r.value === 'ext') { f.to = r.data.to; delete f.leaseAck; } else f.leaseAck = f.to;
+    if (r.value === 'ext') { f.to = r.data.to || addMonths(f.to, 12 * r.data.n); delete f.leaseAck; } else f.leaseAck = f.to;
     await dbPut('fields', stripField(f));
   }
   await markChanged(); afterDataChange(); checkLease();
@@ -1346,7 +1385,8 @@ async function start() {
   try { dbh = await openDB(); }
   catch (e) { $('gpsState').textContent = 'Lokaler Speicher nicht verfügbar. Bitte privaten Modus beenden.'; return; }
   const [f, e, m, st, mi, iv] = await Promise.all([dbAll('fields'), dbAll('entries'), dbAll('meta'), dbAll('stock'), dbAll('mittel'), dbAll('invoices')]);
-  S.fields = f; S.entries = e; S.stock = st; S.mittel = mi; S.invoices = iv; m.forEach(x => S.meta[x.key] = x.value);
+  S.fields = f; S.entries = e; S.stock = st; S.mittel = mi; S.invoices = iv;
+  for (const x of S.fields) if (migrateField(x)) await dbPut('fields', stripField(x)); m.forEach(x => S.meta[x.key] = x.value);
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   resetForm(); fillDatalists(); checkBackup(); checkLease(); show('erfassen');
 }
@@ -1355,5 +1395,5 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSW && !editingId && !$('e-measure').value) location.reload(); });
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-window.SK = {S, leaseDue, checkLease, fieldStatus, kulturIn, buildPDF, stockOf, parseInvoice, buildKontrollePDF, setYear, areaHa, fieldDistance, applyPosition, parseShapeZip, csv, crsFromPrj, locate};
+window.SK = {S, addMonths, allMeasures, leaseDue, checkLease, fieldStatus, kulturIn, buildPDF, stockOf, parseInvoice, buildKontrollePDF, setYear, areaHa, fieldDistance, applyPosition, parseShapeZip, csv, crsFromPrj, locate};
 start();

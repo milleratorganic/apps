@@ -27,6 +27,7 @@
 </div>
 
 <main>
+  <div id="leaseBanner" class="inbanner" hidden><span id="leaseText"></span><button type="button" id="leaseBtn" class="small primary">Prüfen</button></div>
   <!-- ERFASSEN -->
   <section id="v-erfassen" class="view">
     <form id="entryForm" autocomplete="off" novalidate>
@@ -117,6 +118,7 @@
       <button id="s-import" class="ghost">iBALIS-Shapefile (ZIP) importieren</button>
       <input type="file" id="shpFile" accept=".zip,application/zip" hidden>
     </div>
+    <label>Jahr<select id="s-year"></select></label>
     <ul id="fieldList" class="cards"></ul>
   </section>
 

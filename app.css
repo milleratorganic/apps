@@ -85,3 +85,6 @@ table.prev td,table.prev th{border-bottom:1px solid var(--line);padding:4px;text
 .mv td.n{text-align:right;white-space:nowrap}
 .mv button{min-height:36px;padding:2px 10px;font-size:14px}
 a.btnlink{display:block;text-align:center;font-weight:650;font-size:18px;padding:14px;border:1px solid var(--g2);border-radius:12px;color:var(--g2);text-decoration:none;margin-top:12px}
+.cards li.off{opacity:.75;border-style:dashed}
+.inbanner{display:flex;gap:10px;align-items:center;justify-content:space-between;background:var(--card);border:2px solid var(--acc);border-radius:12px;padding:10px 12px;margin-bottom:12px;font-weight:600}
+.inbanner button{flex:none}

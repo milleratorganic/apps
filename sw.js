@@ -1,5 +1,5 @@
 /* Service Worker: App-Dateien offline vorhalten. Luftbilder werden nicht zwischengespeichert. */
-const CACHE = 'schlagkartei-v1.3.0';
+const CACHE = 'schlagkartei-v1.4.0';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/leaflet-geoman.min.js', 'vendor/leaflet-geoman.css',
   'vendor/proj4.js', 'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js', 'vendor/shp.min.js', 'vendor/fflate.js',

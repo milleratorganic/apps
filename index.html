@@ -91,9 +91,14 @@
   <section id="v-lager" class="view" hidden>
     <div class="row wrap">
       <button type="button" id="l-in" class="primary">+ Zugang buchen</button>
+      <button type="button" id="l-scan" class="primary">Rechnung scannen / hochladen</button>
+      <input type="file" id="invFile" accept="image/*,application/pdf" hidden>
     </div>
+    <p id="l-scan-state" class="msg ok" role="status"></p>
     <p class="note">Bestand = Zugänge − Ausbuchungen aus der Kartei ± Inventur. Tippen für Details, Bioland-Nachweis und FiBL-Suche.</p>
     <ul id="stockList" class="cards"></ul>
+    <h2>Rechnungen</h2>
+    <ul id="invList" class="cards"></ul>
   </section>
 
   <!-- SCHLÄGE -->
@@ -117,21 +122,26 @@
 
   <!-- DATEN -->
   <section id="v-daten" class="view" hidden>
+    <h2>Ökokontrolle</h2>
+    <p class="note">Ein PDF mit Schlagverzeichnis, Bioland-Konformität und Lagerbilanz der Betriebsmittel, Lagerbuch, Rechnungsliste und Schlagkartei – im Anhang alle Rechnungen und FiBL-Nachweise des Zeitraums.</p>
+    <div class="row"><label>Von<input type="date" id="k-from"></label><label>Bis<input type="date" id="k-to"></label></div>
+    <div class="row"><button type="button" id="k-lastyear" class="ghost small">Vorjahr</button><button type="button" id="k-thisyear" class="ghost small">Dieses Jahr</button></div>
+    <label>Betrieb (erscheint im PDF)<input id="d-farm" placeholder="Name, Betriebsnummer, Kontrollnummer"></label>
+    <button type="button" id="k-pdf" class="primary">Kontrollunterlagen als PDF / Drucken</button>
     <h2>Datensicherung</h2>
     <p id="backupInfo" class="note"></p>
     <button id="d-backup" class="primary">Datensicherung erstellen</button>
     <button id="d-restore" class="ghost">Datensicherung wiederherstellen</button>
     <input type="file" id="restoreFile" accept=".json,application/json" hidden>
-    <p class="note">Die Sicherung enthält alle Schläge mit Schlaggrenzen und alle Einträge. Auf dem iPhone „In Dateien sichern“ wählen, am besten in iCloud Drive.</p>
+    <p class="note">Die Sicherung enthält alle Schläge mit Schlaggrenzen, Einträge, Lager, Rechnungen und Nachweise. Auf dem iPhone „In Dateien sichern“ wählen, am besten in iCloud Drive.</p>
     <h2>Export</h2>
-    <label>Betrieb (erscheint im PDF)<input id="d-farm" placeholder="Name, Betriebsnummer"></label>
     <button id="d-pdf" class="ghost">Schlagkartei als PDF / Drucken</button>
     <button id="d-csv" class="ghost">Alle Einträge als CSV (Excel)</button>
     <p class="note">PDF: Im Teilen-Menü „Drucken“, „In Dateien sichern“ oder Mail wählen.</p>
     <h2>Bestand</h2>
     <p id="stats" class="note"></p>
     <h2>Quellen</h2>
-    <p class="note">Luftbild: Bayerische Vermessungsverwaltung – <a href="https://www.geodaten.bayern.de" target="_blank" rel="noopener">www.geodaten.bayern.de</a>, Lizenz <a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>.<br>Software: Leaflet, Geoman, shpjs, proj4js, fflate, jsPDF (Open Source).</p>
+    <p class="note">Luftbild: Bayerische Vermessungsverwaltung – <a href="https://www.geodaten.bayern.de" target="_blank" rel="noopener">www.geodaten.bayern.de</a>, Lizenz <a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>.<br>Software: Leaflet, Geoman, shpjs, proj4js, fflate, jsPDF, pdf-lib, pdf.js, Tesseract.js (Open Source).</p>
     <p class="note">Alle Daten liegen nur auf diesem Gerät. Version <span id="ver"></span></p>
   </section>
 </main>
@@ -141,7 +151,7 @@
   <button data-v="kartei">Kartei</button>
   <button data-v="lager">Lager</button>
   <button data-v="schlaege">Schläge</button>
-  <button data-v="daten">Daten</button>
+  <button data-v="daten">Kontrolle</button>
 </nav>
 
 <!-- Dialog -->

@@ -1,5 +1,5 @@
 /* Service Worker: App-Dateien offline vorhalten. Luftbilder werden nicht zwischengespeichert. */
-const CACHE = 'schlagkartei-v1.2.0';
+const CACHE = 'schlagkartei-v1.3.0';
 const FILES = ['./', 'index.html', 'app.css', 'app.js', 'manifest.webmanifest',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/leaflet-geoman.min.js', 'vendor/leaflet-geoman.css',
   'vendor/proj4.js', 'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js', 'vendor/shp.min.js', 'vendor/fflate.js',
@@ -10,6 +10,8 @@ self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Prom
 self.addEventListener('fetch', e => {
   const u = new URL(e.request.url);
   if (e.request.method !== 'GET' || u.origin !== location.origin) return;
+  // Cache zuerst; große Dateien (Texterkennung, PDF) werden beim ersten Gebrauch nachgeladen und gespeichert
   e.respondWith(caches.match(e.request, {ignoreSearch: true}).then(r => r ||
-    fetch(e.request).catch(() => e.request.mode === 'navigate' ? caches.match('index.html') : Response.error())));
+    fetch(e.request).then(res => { if (res.ok && /\/vendor\//.test(u.pathname)) { const c = res.clone(); caches.open(CACHE).then(ca => ca.put(e.request, c)); } return res; })
+      .catch(() => e.request.mode === 'navigate' ? caches.match('index.html') : Response.error())));
 });

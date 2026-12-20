@@ -6,6 +6,8 @@ Einfache Offline-Web-App (PWA) zur Ackerschlag-Dokumentation für das iPhone.
 - GPS-gestützte Schlagauswahl beim Erfassen
 - Maßnahmen mit mehreren Betriebsmitteln, Sammelbuchung für alle Schläge einer Kultur
 - Betriebsmittellager: Zugänge, automatische Ausbuchung, Inventur, Bioland-Status und Nachweis-PDF je Mittel
+- Rechnungen fotografieren/hochladen: Texterkennung (Tesseract.js, offline) schlägt Positionen vor, nach Prüfung eingebucht
+- Ökokontrolle: Gesamt-PDF mit Schlagverzeichnis, Bioland-Konformität, Lagerbilanz, Lagerbuch, Rechnungen, Schlagkartei und Anhängen
 - Kartei mit Filtern, CSV- und PDF-Export
 - Datensicherung/Wiederherstellung als JSON
 - Alle Daten bleiben lokal im Browser (IndexedDB), keine Konten, keine Server

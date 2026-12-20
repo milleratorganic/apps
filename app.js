@@ -1,11 +1,11 @@
 /* Schlagkartei – einfache Offline-PWA. Daten nur lokal in IndexedDB. */
 'use strict';
-const VERSION = '1.2.0';
+const VERSION = '1.3.0';
 const BACKUP_DAYS = 14;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
-const num = v => { if (v === null || v === undefined) return NaN; const s = String(v).trim().replace(/\s/g, '').replace(',', '.'); return s === '' ? NaN : Number(s); };
+const num = v => { if (v === null || v === undefined) return NaN; let s = String(v).trim().replace(/\s/g, ''); if (/^-?\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, ''); s = s.replace(',', '.'); return s === '' ? NaN : Number(s); };
 const fmt = (n, d = 2) => Number.isFinite(n) ? n.toLocaleString('de-DE', {minimumFractionDigits: 0, maximumFractionDigits: d}) : '';
 const today = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
 const deDate = iso => iso ? iso.slice(8, 10) + '.' + iso.slice(5, 7) + '.' + iso.slice(0, 4) : '';
@@ -15,7 +15,7 @@ const round = (n, d) => Math.round(n * 10 ** d) / 10 ** d;
 let dbh;
 function openDB() {
   return new Promise((res, rej) => {
-    const r = indexedDB.open('schlagkartei', 2);
+    const r = indexedDB.open('schlagkartei', 3);
     r.onupgradeneeded = ev => {
       const d = r.result;
       if (ev.oldVersion < 1) {
@@ -27,6 +27,7 @@ function openDB() {
         d.createObjectStore('stock', {keyPath: 'id'});
         d.createObjectStore('mittel', {keyPath: 'id'});
       }
+      if (ev.oldVersion < 3) d.createObjectStore('invoices', {keyPath: 'id'});
     };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
@@ -45,7 +46,7 @@ const dbAll = s => tx(s, 'readonly', o => o.getAll());
 const dbPut = (s, v) => tx(s, 'readwrite', o => o.put(v));
 const dbDel = (s, id) => tx(s, 'readwrite', o => o.delete(id));
 function dbReplaceAll(data) {
-  const names = ['fields', 'entries', 'meta', 'stock', 'mittel'];
+  const names = ['fields', 'entries', 'meta', 'stock', 'mittel', 'invoices'];
   return new Promise((res, rej) => {
     const t = dbh.transaction(names, 'readwrite');
     names.forEach(n => { const o = t.objectStore(n); o.clear(); (data[n] || []).forEach(x => o.put(x)); });
@@ -53,7 +54,7 @@ function dbReplaceAll(data) {
   });
 }
 
-const S = {fields: [], entries: [], meta: {}, stock: [], mittel: []};
+const S = {fields: [], entries: [], meta: {}, stock: [], mittel: [], invoices: []};
 async function setMeta(key, value) { S.meta[key] = value; await dbPut('meta', {key, value}); }
 async function markChanged() { if (!S.meta.changedAt || S.meta.changedAt <= (S.meta.lastBackup || 0)) await setMeta('changedAt', Date.now()); }
 
@@ -139,7 +140,7 @@ async function saveFile(blob, name) {
 }
 
 /* ---------- Navigation ---------- */
-const TITLES = {erfassen: 'Maßnahme erfassen', kartei: 'Schlagkartei', lager: 'Betriebsmittellager', schlaege: 'Schläge', daten: 'Daten'};
+const TITLES = {erfassen: 'Maßnahme erfassen', kartei: 'Schlagkartei', lager: 'Betriebsmittellager', schlaege: 'Schläge', daten: 'Ökokontrolle & Daten'};
 let current = 'erfassen';
 function show(v) {
   current = v;
@@ -439,6 +440,7 @@ function stockRows() {
 }
 function badge(m) { return m && m.bioland === 'ja' ? '<span class="badge b-ok">Bioland ✓</span>' : m && m.bioland === 'nein' ? '<span class="badge b-no">nicht konform</span>' : '<span class="badge b-un">ungeprüft</span>'; }
 function renderStock() {
+  renderInvoices();
   const rows = stockRows();
   $('stockList').innerHTML = rows.length ? rows.map(r => {
     const m = mittelRec(r.name);
@@ -583,9 +585,18 @@ function filterText() {
   if ($('f-mittel').value) parts.push('Betriebsmittel: ' + $('f-mittel').value);
   return parts.join(' · ');
 }
-function buildPDF(entries, filterInfo) {
+function pdfFooter(doc, title) {
+  const n = doc.getNumberOfPages(), farm = (S.meta.farm || '').trim();
+  for (let i = 1; i <= n; i++) {
+    doc.setPage(i); doc.setFontSize(8); doc.setTextColor(110); doc.setFont('helvetica', 'normal');
+    doc.text((title ? title + ' · ' : '') + 'Erstellt am ' + deDate(today()) + (farm ? ' · ' + farm : ''), 14, 203);
+    doc.text('Seite ' + i + ' von ' + n, 283, 203, {align: 'right'});
+  }
+  doc.setTextColor(0);
+}
+function buildPDF(entries, filterInfo, docIn) {
   const {jsPDF} = window.jspdf;
-  const doc = new jsPDF({orientation: 'landscape', unit: 'mm', format: 'a4'});
+  const doc = docIn || new jsPDF({orientation: 'landscape', unit: 'mm', format: 'a4'});
   const groups = new Map();
   entries.slice().sort((a, b) => a.date.localeCompare(b.date) || (a.created || 0) - (b.created || 0)).forEach(e => {
     if (!groups.has(e.fieldId)) groups.set(e.fieldId, []); groups.get(e.fieldId).push(e);
@@ -595,7 +606,7 @@ function buildPDF(entries, filterInfo) {
   const farm = (S.meta.farm || '').trim(), created = deDate(today());
   order.forEach((fid, gi) => {
     const list = groups.get(fid), f = S.fields.find(x => x.id === fid), e0 = list[0];
-    if (gi) doc.addPage();
+    if (gi || docIn) doc.addPage();
     doc.setFont('helvetica', 'bold'); doc.setFontSize(16);
     doc.text('Schlagkartei – ' + (f ? fieldLabel(f) : (e0.fieldNr ? e0.fieldNr + ' · ' : '') + e0.fieldName + ' (gelöscht)'), 14, 16);
     doc.setFont('helvetica', 'normal'); doc.setFontSize(10);
@@ -628,12 +639,7 @@ function buildPDF(entries, filterInfo) {
         margin: {left: 14, bottom: 16}});
     }
   });
-  const n = doc.getNumberOfPages();
-  for (let i = 1; i <= n; i++) {
-    doc.setPage(i); doc.setFontSize(8); doc.setTextColor(110);
-    doc.text('Erstellt am ' + created + (farm ? ' · ' + farm : ''), 14, 203);
-    doc.text('Seite ' + i + ' von ' + n, 283, 203, {align: 'right'});
-  }
+  if (!docIn) pdfFooter(doc);
   return doc;
 }
 async function exportPDF(entries, filterInfo) {
@@ -646,13 +652,287 @@ $('pdfBtn').onclick = () => exportPDF(filtered(), filterText());
 $('d-pdf').onclick = () => exportPDF(S.entries, '');
 $('d-farm').onchange = e => setMeta('farm', e.target.value.trim());
 
+/* ---------- Rechnungen: hochladen, Texterkennung, Positionen buchen ---------- */
+const absUrl = p => new URL(p, location.href).href;
+function loadScript(src) {
+  return new Promise((res, rej) => { if (document.querySelector('script[src="' + src + '"]')) return res(); const sc = document.createElement('script'); sc.src = src; sc.onload = res; sc.onerror = () => rej(new Error('Laden fehlgeschlagen: ' + src)); document.head.appendChild(sc); });
+}
+async function imageToJpeg(file, maxSide = 2200) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('Bild konnte nicht gelesen werden.')); i.src = url; });
+    const k = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas'); c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.82));
+    return {blob, canvas: c};
+  } finally { URL.revokeObjectURL(url); }
+}
+let ocrWorker = null;
+async function ocr(canvasOrBlob, progress) {
+  await loadScript('vendor/ocr/tesseract.min.js');
+  if (!ocrWorker) {
+    ocrWorker = await Tesseract.createWorker('deu', 1, {workerPath: absUrl('vendor/ocr/worker.min.js'), corePath: absUrl('vendor/ocr/core'), langPath: absUrl('vendor/ocr/lang'), workerBlobURL: false,
+      logger: m => { if (progress && m.status === 'recognizing text') progress(m.progress); }});
+  }
+  const r = await ocrWorker.recognize(canvasOrBlob);
+  return r.data.text || '';
+}
+async function pdfText(data, progress) {
+  await loadScript('vendor/pdf.min.js');
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'vendor/pdf.worker.min.js';
+  const pdf = await pdfjsLib.getDocument({data: new Uint8Array(data.slice(0))}).promise;
+  let text = '';
+  for (let i = 1; i <= Math.min(pdf.numPages, 6); i++) {
+    const page = await pdf.getPage(i), tc = await page.getTextContent();
+    // Zeilen anhand der y-Position bilden
+    const rows = new Map();
+    tc.items.forEach(it => { const y = Math.round(it.transform[5] / 3); if (!rows.has(y)) rows.set(y, []); rows.get(y).push(it); });
+    let pageText = [...rows.entries()].sort((a, b) => b[0] - a[0]).map(([, its]) => its.sort((a, b) => a.transform[4] - b.transform[4]).map(it => it.str).join(' ')).join('\n');
+    if (pageText.replace(/\s/g, '').length < 30) { // gescannte PDF-Seite → Texterkennung
+      const vp = page.getViewport({scale: 2}), c = document.createElement('canvas'); c.width = vp.width; c.height = vp.height;
+      await page.render({canvasContext: c.getContext('2d'), viewport: vp}).promise;
+      pageText = await ocr(c, progress);
+    }
+    text += pageText + '\n';
+  }
+  return text;
+}
+const UNIT_RE = '(kg|dt|t|to|l|ltr|liter|m³|m3|stk|stück|st)';
+const UNIT_MAP = {to: 't', ltr: 'l', liter: 'l', m3: 'm³', 'stück': 'Stk', st: 'Stk', stk: 'Stk'};
+const numDE = s => { s = String(s).trim(); if (/^\d{1,3}(\.\d{3})+(,\d+)?$/.test(s)) s = s.replace(/\./g, ''); return num(s); };
+/** Rechnungstext → Kopfdaten und Positionsvorschläge (Heuristik, wird vom Nutzer geprüft). */
+function parseInvoice(text) {
+  const lines = text.split(/\r?\n/).map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const head = {supplier: '', nr: '', date: ''};
+  head.supplier = (lines.find(l => /[A-Za-zÄÖÜäöü]{3}/.test(l) && !/rechnung|seite|datum/i.test(l)) || '').slice(0, 80);
+  const nrM = text.match(/(?:Rechnungs?|Beleg)[\s-]*(?:nummer|nr\.?|no\.?)\s*[:.]?\s*([A-Z0-9][\w\/-]{2,})/i); if (nrM) head.nr = nrM[1];
+  const dM = text.match(/(?:Rechnungsdatum|Datum)\s*[:.]?\s*(\d{1,2})\.(\d{1,2})\.(\d{2,4})/i) || text.match(/\b(\d{1,2})\.(\d{1,2})\.(20\d{2})\b/);
+  if (dM) { const y = dM[3].length === 2 ? '20' + dM[3] : dM[3]; head.date = y + '-' + dM[2].padStart(2, '0') + '-' + dM[1].padStart(2, '0'); }
+  const skip = /summe|gesamt|netto|brutto|mwst|ust|steuer|rabatt|skonto|iban|bic|tel|fax|fracht|porto|zahlbar|übertrag|seite/i;
+  const items = [];
+  const packRe = new RegExp('(\\d+(?:[.,]\\d+)?)\\s*(?:x\\s*)?(?:sack|säcke|sä\\.|gebinde|kanister|bigbag|big bag|ballen|eimer|pal\\.?|palette[n]?)\\s*(?:à|á|ä|a|@|zu|je|x)?\\s*(\\d+(?:[.,]\\d+)?)\\s*' + UNIT_RE + '\\b', 'i');
+  const qtyRe = new RegExp('(\\d{1,3}(?:\\.\\d{3})+(?:,\\d+)?|\\d+(?:,\\d+)?)\\s*' + UNIT_RE + '\\b', 'i');
+  for (const l of lines) {
+    if (skip.test(l) || !/[A-Za-zÄÖÜäöü]{4}/.test(l)) continue;
+    let qty, unit, m = l.match(packRe);
+    if (m) { qty = numDE(m[1]) * numDE(m[2]); unit = m[3]; }
+    else if ((m = l.match(qtyRe))) { qty = numDE(m[1]); unit = m[2]; }
+    else continue;
+    if (!Number.isFinite(qty) || qty <= 0) continue;
+    unit = UNIT_MAP[unit.toLowerCase()] || unit.toLowerCase();
+    const name = l.replace(/\d+[.,]?\d*\s*(%|€|eur)?/gi, ' ').replace(new RegExp('\\b' + UNIT_RE + '\\b', 'gi'), ' ').replace(/\b(sack|säcke|gebinde|kanister|bigbag|ballen|eimer|à|je|zu|x|pos|art|nr)\b\.?/gi, ' ')
+      .replace(/[^A-Za-zÄÖÜäöüß\- ]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+    if (name.length < 3) continue;
+    const known = allMittel().find(x => name.toLowerCase().includes(x.toLowerCase()) || x.toLowerCase().includes(name.toLowerCase()));
+    items.push({name: known || name, qty: round(qty, 3), unit});
+  }
+  return {head, items};
+}
+function invRowHTML(it, k) {
+  return '<div class="item inv-row"><label class="full"><span style="display:flex;gap:10px;align-items:center"><input type="checkbox" class="iv-on" checked style="width:24px;min-height:24px;margin:0"> Position ' + (k + 1) + '</span><input class="iv-name" list="dl-mittel" value="' + esc(it.name) + '"></label>' +
+    '<label>Menge<input class="iv-qty" inputmode="decimal" value="' + (Number.isFinite(it.qty) ? fmt(it.qty, 3) : '') + '"></label><label>Einheit<input class="iv-unit" list="dl-unit" value="' + esc(it.unit || '') + '"></label></div>';
+}
+async function invoiceUpload(file) {
+  $('l-scan-state').textContent = 'Rechnung wird gelesen …';
+  let stored, text = '';
+  try {
+    if (/pdf/i.test(file.type) || /\.pdf$/i.test(file.name)) {
+      const data = await file.arrayBuffer();
+      stored = {name: file.name, type: 'application/pdf', data};
+      text = await pdfText(data, p => $('l-scan-state').textContent = 'Texterkennung … ' + Math.round(p * 100) + ' %');
+    } else {
+      const {blob, canvas} = await imageToJpeg(file);
+      stored = {name: (file.name || 'Rechnung').replace(/\.\w+$/, '') + '.jpg', type: 'image/jpeg', data: await blob.arrayBuffer()};
+      text = await ocr(canvas, p => $('l-scan-state').textContent = 'Texterkennung … ' + Math.round(p * 100) + ' %');
+    }
+  } catch (e) {
+    console.error(e);
+    if (!stored) { $('l-scan-state').textContent = ''; return infoDlg('Rechnung', 'Die Datei konnte nicht gelesen werden: ' + (e.message || e)); }
+    text = '';
+  }
+  $('l-scan-state').textContent = '';
+  const {head, items} = parseInvoice(text);
+  const html = '<p class="note">' + (items.length ? items.length + ' Positionen erkannt. Bitte prüfen und korrigieren.' : 'Keine Positionen erkannt – bitte von Hand eintragen.') + '</p>' +
+    '<label>Lieferant<input id="iv-sup" value="' + esc(head.supplier) + '"></label><div class="row"><label>Rechnungs-Nr.<input id="iv-nr" value="' + esc(head.nr) + '"></label><label>Datum<input type="date" id="iv-date" value="' + esc(head.date || today()) + '"></label></div>' +
+    '<div id="iv-rows">' + items.map(invRowHTML).join('') + '</div><button type="button" id="iv-add" class="ghost" style="width:100%;margin-top:8px">+ Position</button>' +
+    (text.trim() ? '<details style="margin-top:12px"><summary>Erkannter Text</summary><pre style="white-space:pre-wrap;font-size:13px">' + esc(text.slice(0, 6000)) + '</pre></details>' : '') + '<p id="iv-err" class="msg err"></p>';
+  const p = dialog('Rechnung buchen', html, [{label: 'Abbrechen', value: false}, {label: 'Nur Rechnung ablegen', value: 'file', collect: () => readInv(false)},
+    {label: 'Positionen einbuchen', value: true, cls: 'primary', check: () => { const r = readInv(true); return !!r; }, collect: () => readInv(true)}]);
+  $('iv-add').onclick = () => { $('iv-rows').insertAdjacentHTML('beforeend', invRowHTML({name: '', qty: NaN, unit: ''}, $('iv-rows').children.length)); };
+  const r = await p;
+  if (!r.value) return;
+  const inv = {id: uid(), supplier: r.data.supplier, nr: r.data.nr, date: r.data.date, file: stored, text: text.slice(0, 20000), created: Date.now()};
+  await dbPut('invoices', inv); S.invoices.push(inv);
+  if (r.value === true) for (const it of r.data.items) {
+    const m = mittelRec(it.name);
+    await addStock({name: m ? m.name : it.name, qty: it.qty, unit: it.unit, date: inv.date, type: 'in', invoiceId: inv.id, note: 'Rechnung ' + (inv.nr || '') + (inv.supplier ? ' – ' + inv.supplier : '')});
+  }
+  await markChanged(); renderStock();
+  infoDlg('Rechnung', r.value === true ? r.data.items.length + ' Positionen eingebucht, Rechnung abgelegt.' : 'Rechnung abgelegt.');
+}
+function readInv(withItems) {
+  const items = [];
+  for (const row of document.querySelectorAll('#iv-rows .inv-row')) {
+    if (!row.querySelector('.iv-on').checked) continue;
+    const name = row.querySelector('.iv-name').value.trim(), qty = num(row.querySelector('.iv-qty').value), unit = row.querySelector('.iv-unit').value.trim();
+    if (!name && !row.querySelector('.iv-qty').value.trim()) continue;
+    if (withItems && (!name || !Number.isFinite(qty) || qty <= 0 || !unit)) { $('iv-err').textContent = 'Jede angehakte Position braucht Mittel, Menge und Einheit.'; return null; }
+    items.push({name, qty, unit});
+  }
+  if (withItems && !items.length) { $('iv-err').textContent = 'Keine Position angehakt.'; return null; }
+  return {supplier: $('iv-sup').value.trim(), nr: $('iv-nr').value.trim(), date: $('iv-date').value || today(), items};
+}
+$('l-scan').onclick = () => $('invFile').click();
+$('invFile').onchange = ev => { const f = ev.target.files[0]; ev.target.value = ''; if (f) invoiceUpload(f); };
+function renderInvoices() {
+  const list = S.invoices.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  $('invList').innerHTML = list.length ? list.map(i => {
+    const n = S.stock.filter(s => s.invoiceId === i.id).length;
+    return '<li data-inv="' + esc(i.id) + '"><b>' + esc(deDate(i.date)) + ' · ' + esc(i.supplier || 'Rechnung') + '</b><div class="meta">' + (i.nr ? 'Nr. ' + esc(i.nr) + ' · ' : '') + n + ' Positionen eingebucht</div></li>';
+  }).join('') : '<p class="note">Noch keine Rechnungen.</p>';
+}
+$('invList').onclick = async ev => {
+  const li = ev.target.closest('li[data-inv]'); if (!li) return;
+  const inv = S.invoices.find(i => i.id === li.dataset.inv); if (!inv) return;
+  const mv = S.stock.filter(s => s.invoiceId === inv.id);
+  const r = await dialog(inv.supplier || 'Rechnung', '<p>' + (inv.nr ? 'Nr. ' + esc(inv.nr) + ' · ' : '') + esc(deDate(inv.date)) + '</p>' +
+    (mv.length ? '<table class="mv">' + mv.map(x => '<tr><td>' + esc(x.name) + '</td><td class="n">' + fmt(x.qty, 3) + ' ' + esc(x.unit) + '</td></tr>').join('') + '</table>' : '<p class="note">Keine Positionen eingebucht.</p>'),
+    [{label: 'Rechnung öffnen', value: 'open', cls: 'primary'}, {label: 'Rechnung löschen', value: 'del', cls: 'danger'}, {label: 'Schließen', value: 'close'}]);
+  if (r.value === 'open') saveFile(new Blob([inv.file.data], {type: inv.file.type}), inv.file.name);
+  if (r.value === 'del') {
+    const both = mv.length ? (await dialog('Rechnung löschen?', '<p>Sollen auch die ' + mv.length + ' eingebuchten Positionen aus dem Lager entfernt werden?</p>', [{label: 'Abbrechen', value: 'x'}, {label: 'Nur Rechnung', value: 'inv'}, {label: 'Rechnung und Buchungen', value: 'all', cls: 'danger'}])).value
+      : (await confirmDlg('Rechnung löschen?', 'Die Rechnung wird gelöscht.', 'Löschen', 'danger')) ? 'inv' : 'x';
+    if (both === 'x') return;
+    if (both === 'all') for (const x of mv) { await dbDel('stock', x.id); S.stock = S.stock.filter(s => s.id !== x.id); }
+    else for (const x of mv) { delete x.invoiceId; await dbPut('stock', x); }
+    await dbDel('invoices', inv.id); S.invoices = S.invoices.filter(i => i.id !== inv.id);
+    await markChanged(); renderStock();
+  }
+};
+
+/* ---------- Ökokontrolle: Gesamtunterlagen als PDF ---------- */
+function kontrolleRange() { return {from: $('k-from').value || '0000-01-01', to: $('k-to').value || '9999-12-31'}; }
+function setYear(y) { $('k-from').value = y + '-01-01'; $('k-to').value = y + '-12-31'; }
+$('k-thisyear').onclick = () => setYear(new Date().getFullYear());
+$('k-lastyear').onclick = () => setYear(new Date().getFullYear() - 1);
+/** Alle Lagerbewegungen (Zugänge, Inventur, Ausbuchungen aus der Kartei). */
+function allMoves() {
+  const mv = S.stock.map(s => ({date: s.date, name: s.name, unit: s.unit, qty: s.qty, kind: s.type === 'inventur' ? 'Inventur' : 'Zugang', ref: s.note || '', invoiceId: s.invoiceId || null}));
+  S.entries.forEach(e => (e.items || []).forEach(i => { if (Number.isFinite(i.total)) mv.push({date: e.date, name: i.name, unit: i.unit, qty: -i.total, kind: 'Ausbuchung', ref: e.measure + ', Schlag ' + (e.fieldNr ? e.fieldNr + ' ' : '') + e.fieldName}); }));
+  return mv.sort((a, b) => a.date.localeCompare(b.date));
+}
+async function buildKontrollePDF() {
+  const {jsPDF} = window.jspdf;
+  const {from, to} = kontrolleRange();
+  const inR = d => d >= from && d <= to;
+  const zeitraum = (from > '0000-01-01' ? deDate(from) : 'Beginn') + ' – ' + (to < '9999-12-31' ? deDate(to) : deDate(today()));
+  const farm = (S.meta.farm || '').trim();
+  const doc = new jsPDF({orientation: 'landscape', unit: 'mm', format: 'a4'});
+  const T = {theme: 'grid', styles: {fontSize: 9, cellPadding: 1.6, lineColor: [170, 170, 170], lineWidth: .2}, headStyles: {fillColor: [36, 69, 47], textColor: 255}, margin: {left: 14, right: 14, bottom: 16}};
+  const h1 = (t, sub) => { doc.setFont('helvetica', 'bold'); doc.setFontSize(16); doc.text(t, 14, 16); doc.setFont('helvetica', 'normal'); doc.setFontSize(10); if (sub) doc.text(sub, 14, 23); };
+  // Anhänge festlegen
+  const entries = S.entries.filter(e => inR(e.date));
+  const moves = allMoves();
+  const movesR = moves.filter(m => inR(m.date));
+  const usedNames = new Set(movesR.map(m => mkey(m.name)));
+  const invs = S.invoices.filter(i => inR(i.date || '')).sort((a, b) => (a.date || '').localeCompare(b.date || ''));
+  const mittel = S.mittel.filter(m => usedNames.has(m.id)).sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  const att = [];
+  invs.forEach(i => att.push({key: 'inv:' + i.id, label: 'Rechnung ' + deDate(i.date) + ' ' + (i.supplier || '') + (i.nr ? ' Nr. ' + i.nr : ''), file: i.file}));
+  mittel.filter(m => m.doc).forEach(m => att.push({key: 'mit:' + m.id, label: 'Nachweis ' + m.name + ' (' + m.doc.name + ')', file: m.doc}));
+  att.forEach((a, k) => a.no = 'A' + (k + 1));
+  const attNo = key => (att.find(a => a.key === key) || {}).no || '';
+  // Deckblatt
+  doc.setFont('helvetica', 'bold'); doc.setFontSize(24); doc.text('Unterlagen für die Öko-Kontrolle', 14, 30);
+  doc.setFont('helvetica', 'normal'); doc.setFontSize(13);
+  doc.text(['Betrieb: ' + (farm || '–'), 'Zeitraum: ' + zeitraum, 'Erstellt am: ' + deDate(today())], 14, 44);
+  doc.autoTable({...T, startY: 70, tableWidth: 180, head: [['Inhalt', 'Umfang']], body: [
+    ['1. Schlagverzeichnis', S.fields.length + ' Schläge, ' + fmt(S.fields.reduce((s, f) => s + (Number.isFinite(fieldArea(f)) ? fieldArea(f) : 0), 0), 2) + ' ha'],
+    ['2. Betriebsmittel: Bioland-Konformität und Lagerbilanz', mittel.length + ' Betriebsmittel'],
+    ['3. Lagerbuch (alle Buchungen)', movesR.length + ' Buchungen'],
+    ['4. Rechnungen', invs.length + ' Rechnungen'],
+    ['5. Schlagkartei (Maßnahmen je Schlag)', entries.length + ' Einträge'],
+    ['Anhang', att.length + ' Dokumente (Rechnungen, Nachweise)']]});
+  // 1 Schlagverzeichnis
+  doc.addPage(); h1('1. Schlagverzeichnis', 'Stand ' + deDate(today()));
+  const fs = sortFields(S.fields);
+  doc.autoTable({...T, startY: 27, head: [['Nr.', 'Schlag', 'Kultur', 'Fläche (ha)', 'Flächenangabe']], body: fs.map(f => [f.nr || '', f.name || '', f.kultur || '', Number.isFinite(fieldArea(f)) ? fmt(fieldArea(f), 4) : '', Number.isFinite(f.areaManual) ? 'manuell' : polys(f.geom).length ? 'aus Schlaggrenze' : '']),
+    foot: [['', 'Summe', '', fmt(fs.reduce((s, f) => s + (Number.isFinite(fieldArea(f)) ? fieldArea(f) : 0), 0), 4), '']], footStyles: {fillColor: [227, 236, 228], textColor: 20, fontStyle: 'bold'}, columnStyles: {3: {halign: 'right'}}});
+  // 2 Betriebsmittel-Übersicht
+  doc.addPage(); h1('2. Betriebsmittel: Bioland-Konformität und Lagerbilanz', 'Zeitraum ' + zeitraum + ' · Konformität laut FiBL-Betriebsmittelliste (betriebsmittelliste.de), Prüfungsstandard Bioland');
+  const units = new Map();
+  moves.forEach(m => { const k = skey(m.name, m.unit); if (!units.has(k)) units.set(k, {name: m.name, unit: m.unit}); });
+  const bilanz = [...units.values()].filter(u => usedNames.has(mkey(u.name))).sort((a, b) => a.name.localeCompare(b.name, 'de')).map(u => {
+    const ms = moves.filter(m => skey(m.name, m.unit) === skey(u.name, u.unit));
+    const sum = f => round(ms.filter(f).reduce((s, m) => s + m.qty, 0), 3);
+    const start = sum(m => m.date < from), zu = sum(m => inR(m.date) && m.kind === 'Zugang'), ab = sum(m => inR(m.date) && m.kind === 'Ausbuchung'), inv = sum(m => inR(m.date) && m.kind === 'Inventur');
+    const tracked = ms.some(m => m.kind !== 'Ausbuchung');
+    const mr = mittelRec(u.name);
+    return [u.name, mr && mr.bioland === 'ja' ? 'konform' : mr && mr.bioland === 'nein' ? 'NICHT konform' : 'ungeprüft', mr && mr.checked ? deDate(mr.checked) : '', attNo('mit:' + mkey(u.name)), u.unit,
+      tracked ? fmt(start, 3) : '–', fmt(zu, 3), fmt(Math.abs(ab), 3), inv ? fmt(inv, 3) : '', tracked ? fmt(start + zu + ab + inv, 3) : '–'];
+  });
+  doc.autoTable({...T, startY: 27, head: [['Betriebsmittel', 'Bioland', 'geprüft am', 'Nachweis', 'Einheit', 'Anfangsbestand', 'Zugänge', 'Verbrauch', 'Inventur', 'Endbestand']], body: bilanz.length ? bilanz : [['Keine Betriebsmittel im Zeitraum', '', '', '', '', '', '', '', '', '']],
+    columnStyles: {5: {halign: 'right'}, 6: {halign: 'right'}, 7: {halign: 'right'}, 8: {halign: 'right'}, 9: {halign: 'right'}},
+    didParseCell: d => { if (d.section === 'body' && d.column.index === 1 && /NICHT/.test(d.cell.raw)) d.cell.styles.textColor = [179, 38, 30]; }});
+  // 3 Lagerbuch
+  doc.addPage(); h1('3. Lagerbuch', 'Zeitraum ' + zeitraum + ' · Zugänge aus Rechnungen, Ausbuchungen aus der Schlagkartei, Inventurkorrekturen');
+  doc.autoTable({...T, startY: 27, head: [['Datum', 'Betriebsmittel', 'Art', 'Menge', 'Einheit', 'Beleg / Verwendung', 'Anhang']],
+    body: movesR.length ? movesR.map(m => [deDate(m.date), m.name, m.kind, (m.qty > 0 ? '+' : '') + fmt(m.qty, 3), m.unit, m.ref, m.invoiceId ? attNo('inv:' + m.invoiceId) : '']) : [['Keine Buchungen', '', '', '', '', '', '']],
+    columnStyles: {0: {cellWidth: 22}, 3: {halign: 'right'}, 5: {cellWidth: 90}}});
+  // 4 Rechnungen
+  doc.addPage(); h1('4. Rechnungen', 'Zeitraum ' + zeitraum);
+  doc.autoTable({...T, startY: 27, head: [['Datum', 'Lieferant', 'Rechnungs-Nr.', 'Eingebuchte Positionen', 'Anhang']],
+    body: invs.length ? invs.map(i => [deDate(i.date), i.supplier || '', i.nr || '', S.stock.filter(s => s.invoiceId === i.id).map(s => s.name + ' ' + fmt(s.qty, 3) + ' ' + s.unit).join('\n'), attNo('inv:' + i.id)]) : [['Keine Rechnungen', '', '', '', '']],
+    columnStyles: {3: {cellWidth: 110}}});
+  // 5 Schlagkartei
+  if (entries.length) buildPDF(entries, 'Zeitraum ' + zeitraum, doc);
+  else { doc.addPage(); h1('5. Schlagkartei', 'Keine Einträge im Zeitraum ' + zeitraum); }
+  pdfFooter(doc, 'Öko-Kontrolle ' + zeitraum);
+  // Anhänge anfügen (pdf-lib)
+  if (!att.length) return doc.output('arraybuffer');
+  await loadScript('vendor/pdf-lib.min.js');
+  const {PDFDocument, StandardFonts, rgb} = PDFLib;
+  const out = await PDFDocument.load(doc.output('arraybuffer'));
+  const font = await out.embedFont(StandardFonts.HelveticaBold);
+  const label = (page, text) => { const {height} = page.getSize(); page.drawRectangle({x: 0, y: height - 22, width: page.getSize().width, height: 22, color: rgb(1, 1, 1), opacity: .85}); page.drawText(text.replace(/[^\u0020-\u00ff€–]/g, '?').slice(0, 110), {x: 12, y: height - 15, size: 10, font, color: rgb(.1, .25, .15)}); };
+  for (const a of att) {
+    const head = 'Anhang ' + a.no + ': ' + a.label;
+    try {
+      if (/pdf/.test(a.file.type)) {
+        const src = await PDFDocument.load(a.file.data.slice(0), {ignoreEncryption: true});
+        const pages = await out.copyPages(src, src.getPageIndices());
+        pages.forEach((pg, k) => { out.addPage(pg); label(pg, head + (pages.length > 1 ? ' (Seite ' + (k + 1) + '/' + pages.length + ')' : '')); });
+      } else {
+        const img = /png/.test(a.file.type) ? await out.embedPng(a.file.data.slice(0)) : await out.embedJpg(a.file.data.slice(0));
+        const pg = out.addPage([595.28, 841.89]), k = Math.min((595.28 - 40) / img.width, (841.89 - 70) / img.height);
+        pg.drawImage(img, {x: (595.28 - img.width * k) / 2, y: 20, width: img.width * k, height: img.height * k}); label(pg, head);
+      }
+    } catch (e) {
+      const pg = out.addPage([595.28, 841.89]); label(pg, head);
+      pg.drawText('Dokument konnte nicht eingebettet werden (' + String(e.message || e).slice(0, 60) + ').', {x: 30, y: 780, size: 11, font});
+    }
+  }
+  return await out.save();
+}
+$('k-pdf').onclick = async () => {
+  const b = $('k-pdf'); b.disabled = true; const t = b.textContent; b.textContent = 'PDF wird erstellt …';
+  try {
+    const data = await buildKontrollePDF();
+    const {from, to} = kontrolleRange();
+    await saveFile(new Blob([data], {type: 'application/pdf'}), 'Oekokontrolle_' + (from > '0000' ? from.slice(0, 4) : '') + (to.slice(0, 4) !== from.slice(0, 4) && to < '9999' ? '-' + to.slice(0, 4) : '') + '_' + today() + '.pdf');
+  } catch (e) { console.error(e); infoDlg('Ökokontrolle', 'PDF konnte nicht erstellt werden: ' + (e.message || e)); }
+  finally { b.disabled = false; b.textContent = t; }
+};
+
 /* ---------- Sicherung ---------- */
 function stripField(f) { const {_m, _mg, ...rest} = f; return rest; }
 function ab2b64(buf) { const u = new Uint8Array(buf); let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000)); return btoa(s); }
 function b642ab(b) { const s = atob(b), u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i); return u.buffer; }
 async function backup() {
   const mittel = S.mittel.map(m => m.doc ? {...m, doc: {...m.doc, data: ab2b64(m.doc.data)}} : m);
-  const data = {app: 'schlagkartei', version: 2, created: new Date().toISOString(), farm: S.meta.farm || '', fields: S.fields.map(stripField), entries: S.entries, stock: S.stock, mittel};
+  const invoices = S.invoices.map(i => ({...i, file: {...i.file, data: ab2b64(i.file.data)}}));
+  const data = {app: 'schlagkartei', version: 3, created: new Date().toISOString(), farm: S.meta.farm || '', fields: S.fields.map(stripField), entries: S.entries, stock: S.stock, mittel, invoices};
   const ok = await saveFile(new Blob([JSON.stringify(data)], {type: 'application/json'}), 'Schlagkartei_Sicherung_' + today() + '.json');
   if (ok) { await setMeta('lastBackup', Date.now()); checkBackup(); if (current === 'daten') renderDaten(); }
 }
@@ -664,11 +944,12 @@ $('restoreFile').onchange = async ev => {
   let d;
   try { d = JSON.parse(await file.text()); if (d.app !== 'schlagkartei' || !Array.isArray(d.fields) || !Array.isArray(d.entries)) throw 0; }
   catch { return infoDlg('Wiederherstellung', 'Die Datei ist keine gültige Schlagkartei-Sicherung.'); }
-  if (!await confirmDlg('Sicherung wiederherstellen?', 'Alle aktuellen Daten auf diesem Gerät werden ersetzt durch: ' + d.fields.length + ' Schläge, ' + d.entries.length + ' Einträge, ' + (d.stock || []).length + ' Lagerbuchungen (Stand ' + (d.created || '').slice(0, 10) + ').', 'Wiederherstellen', 'danger')) return;
+  if (!await confirmDlg('Sicherung wiederherstellen?', 'Alle aktuellen Daten auf diesem Gerät werden ersetzt durch: ' + d.fields.length + ' Schläge, ' + d.entries.length + ' Einträge, ' + (d.stock || []).length + ' Lagerbuchungen, ' + (d.invoices || []).length + ' Rechnungen (Stand ' + (d.created || '').slice(0, 10) + ').', 'Wiederherstellen', 'danger')) return;
   const meta = [{key: 'lastBackup', value: Date.now()}, {key: 'changedAt', value: 0}, {key: 'farm', value: d.farm || S.meta.farm || ''}];
   const mittel = (d.mittel || []).map(m => m.doc && typeof m.doc.data === 'string' ? {...m, doc: {...m.doc, data: b642ab(m.doc.data)}} : m);
-  await dbReplaceAll({fields: d.fields, entries: d.entries, meta, stock: d.stock || [], mittel});
-  S.fields = d.fields; S.entries = d.entries; S.stock = d.stock || []; S.mittel = mittel; S.meta = {lastBackup: Date.now(), changedAt: 0, farm: meta[2].value};
+  const invoices = (d.invoices || []).map(i => i.file && typeof i.file.data === 'string' ? {...i, file: {...i.file, data: b642ab(i.file.data)}} : i);
+  await dbReplaceAll({fields: d.fields, entries: d.entries, meta, stock: d.stock || [], mittel, invoices});
+  S.fields = d.fields; S.entries = d.entries; S.stock = d.stock || []; S.mittel = mittel; S.invoices = invoices; S.meta = {lastBackup: Date.now(), changedAt: 0, farm: meta[2].value};
   afterDataChange(); renderDaten();
   infoDlg('Wiederherstellung', 'Daten wurden wiederhergestellt.');
 };
@@ -681,6 +962,7 @@ function checkBackup() {
   if (due) $('backupText').textContent = last ? 'Letzte Sicherung vor ' + days + ' Tagen.' : 'Noch keine Datensicherung.';
 }
 function renderDaten() {
+  if (!$('k-from').value && !$('k-to').value) setYear(new Date().getFullYear());
   $('ver').textContent = VERSION; $('d-farm').value = S.meta.farm || '';
   const l = S.meta.lastBackup;
   $('backupInfo').textContent = l ? 'Letzte Sicherung: ' + new Date(l).toLocaleString('de-DE') + (S.meta.changedAt > l ? ' – seitdem geändert.' : ' – aktuell.') : 'Noch keine Sicherung erstellt.';
@@ -928,8 +1210,8 @@ $('shpFile').onchange = async ev => {
 async function start() {
   try { dbh = await openDB(); }
   catch (e) { $('gpsState').textContent = 'Lokaler Speicher nicht verfügbar. Bitte privaten Modus beenden.'; return; }
-  const [f, e, m, st, mi] = await Promise.all([dbAll('fields'), dbAll('entries'), dbAll('meta'), dbAll('stock'), dbAll('mittel')]);
-  S.fields = f; S.entries = e; S.stock = st; S.mittel = mi; m.forEach(x => S.meta[x.key] = x.value);
+  const [f, e, m, st, mi, iv] = await Promise.all([dbAll('fields'), dbAll('entries'), dbAll('meta'), dbAll('stock'), dbAll('mittel'), dbAll('invoices')]);
+  S.fields = f; S.entries = e; S.stock = st; S.mittel = mi; S.invoices = iv; m.forEach(x => S.meta[x.key] = x.value);
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   resetForm(); fillDatalists(); checkBackup(); show('erfassen');
 }
@@ -938,5 +1220,5 @@ if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSW && !editingId && !$('e-measure').value) location.reload(); });
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
-window.SK = {S, buildPDF, stockOf, areaHa, fieldDistance, applyPosition, parseShapeZip, csv, crsFromPrj, locate};
+window.SK = {S, buildPDF, stockOf, parseInvoice, buildKontrollePDF, setYear, areaHa, fieldDistance, applyPosition, parseShapeZip, csv, crsFromPrj, locate};
 start();

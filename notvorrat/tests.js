@@ -3,6 +3,8 @@
   'use strict';
   var isNode = typeof module === 'object' && module.exports;
   var Core = isNode ? require('./core.js') : root.Core;
+  var Barcode = isNode ? require('./barcode.js') : root.Barcode;
+  var BLS = isNode ? require('./bls.js') : root.BLS;
 
   var results = [];
   function test(name, fn) {
@@ -256,6 +258,142 @@
     var a = Core.planImport(local, bk, { mode: 'merge' }).journal;
     var b = Core.planImport(a, bk, { mode: 'merge' });
     eq(b.journal.length, a.length); eq(b.summary.addedOps, 0);
+  });
+
+  /* ---------- Version 2: Inhalt, kcal je 100, Quellen ---------- */
+  test('K1 kcal je Einheit aus kcal/100 g × Inhalt: Butter 250 g à 747 kcal/100 g = 1867,5 kcal', function () {
+    // 747 × 250 / 100 = 1867,5
+    var it = Core.computeState(item('b', 'Butter', 2, { kcal: null, content: 250, contentUnit: 'g', kcal100: 747, kcalBasis: 'g', kcalSrc: 'BLS 4.0' })).items.b;
+    near(Core.kcalPerUnit(it), 1867.5);
+    var r = Core.reach(Core.computeState(household().concat(item('b', 'Butter', 2, { content: 250, contentUnit: 'g', kcal100: 747, kcalBasis: 'g' }))), TODAY);
+    near(r.kcal.days, 2 * 1867.5 / 3500); // 3735 / 3500 = 1,0671
+  });
+  test('K2 Fester Wert je Einheit hat Vorrang; g↔ml wird nicht umgerechnet (nicht bewertbar)', function () {
+    var a = Core.computeState(item('a', 'A', 1, { kcal: 500, content: 250, contentUnit: 'g', kcal100: 747, kcalBasis: 'g' })).items.a;
+    eq(Core.kcalPerUnit(a), 500);
+    var b = Core.computeState(item('b', 'Öl', 1, { content: 1000, contentUnit: 'ml', kcal100: 900, kcalBasis: 'g' })).items.b;
+    eq(Core.kcalPerUnit(b), null);
+    var w = Core.computeState(item('w', 'Wasser', 1, { content: 1500, contentUnit: 'ml', kcal100: 0, kcalBasis: 'g' })).items.w;
+    eq(Core.kcalPerUnit(w), 0, '0 kcal bleibt 0 unabhängig vom Bezug');
+    var r = Core.reach(Core.computeState(household().concat(item('b', 'Öl', 1, { content: 1000, contentUnit: 'ml', kcal100: 900, kcalBasis: 'g' }))), TODAY);
+    eq(r.kcal.status, 'not_ratable'); deepEq(r.kcal.unrated, ['Öl']);
+  });
+  test('K3 Format v2: neue Felder validiert; v1-Backup wird angenommen; v3 abgelehnt', function () {
+    ok(!Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'item.upsert', data: { iid: 'i', contentUnit: 'kg' } }));
+    ok(!Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'item.upsert', data: { iid: 'i', barcode: '12ab' } }));
+    ok(Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'alias.set', data: { key: 'BUTTER', iid: null } }));
+    var b1 = backupOf(item('i', 'Reis', 3)); b1.version = 1;
+    ok(Core.parseBackup(JSON.stringify(b1)).ok, 'v1');
+    var b3 = backupOf(item('i', 'Reis', 3)); b3.version = 3;
+    eq(Core.parseBackup(JSON.stringify(b3)).code, 'too_new');
+  });
+
+  /* ---------- BLS ---------- */
+  test('L1 BLS-Daten vollständig geladen (7140 Lebensmittel, kcal je 100 g)', function () {
+    eq(BLS.items.length, 7140); ok(/Max Rubner-Institut/.test(BLS.source));
+    ok(BLS.items.every(function (r) { return /^[A-Z][0-9A-Z]{6}$/.test(r[0]) && r[1] && typeof r[2] === 'number' && r[2] >= 0 && r[2] <= 900; }), 'Format/Wertebereich');
+  });
+  test('L2 BLS-Suche findet Grundnahrungsmittel zuerst; Werte stammen 1:1 aus der Tabelle', function () {
+    var top = function (q) { return Core.searchBls(BLS.items, q, 3).map(function (x) { return x.name; }); };
+    ok(top('butter')[0].indexOf('Butter') === 0, top('butter')[0]);
+    ok(top('zucker').some(function (n) { return n.indexOf('Zucker weiß') === 0; }), top('zucker').join());
+    ok(top('weizenmehl')[0].indexOf('Weizen Mehl') === 0, top('weizenmehl')[0]);
+    ok(top('nudeln')[0].indexOf('Teigwaren') === 0, top('nudeln')[0]);
+    ok(top('haferflocken')[0] === 'Hafer Flocken', top('haferflocken')[0]);
+    var z = BLS.items.filter(function (r) { return r[0] === 'S111000'; })[0];
+    eq(z[1], 'Zucker weiß (Raffinadezucker/Weißzucker)'); eq(z[2], 400);
+  });
+  test('L3 Kategorien vorgegeben; BLS-Gruppe → Kategorie; Wasser → Trinkwasser', function () {
+    ok(Core.CATEGORIES.length >= 20);
+    eq(Core.blsCategory('S111000', 'Zucker weiß'), 'Zucker, Honig & Süßwaren');
+    eq(Core.blsCategory('N128000', 'Natürliches Mineralwasser still'), 'Trinkwasser');
+    ok(BLS.items.every(function (r) { return Core.CATEGORIES.indexOf(Core.blsCategory(r[0], r[1])) >= 0; }), 'jede BLS-Gruppe zugeordnet');
+  });
+
+  /* ---------- Open Food Facts / Mengen ---------- */
+  test('O1 Mengenangaben', function () {
+    deepEq(Core.parseQuantity('500 g'), { content: 500, unit: 'g', packs: 1 });
+    deepEq(Core.parseQuantity('1,5 l'), { content: 1500, unit: 'ml', packs: 1 });
+    deepEq(Core.parseQuantity('6 x 1,5 L'), { content: 1500, unit: 'ml', packs: 6 });
+    deepEq(Core.parseQuantity('0.25kg'), { content: 250, unit: 'g', packs: 1 });
+    eq(Core.parseQuantity('3 Stück'), null);
+  });
+  test('O2 Open-Food-Facts-Antwort auswerten (gefunden / nicht gefunden / nur kJ)', function () {
+    var p = Core.parseOffProduct({ status: 1, product: { product_name: 'Haferflocken zart', brands: 'Kölln, X', product_quantity: '500', product_quantity_unit: 'g', nutriments: { 'energy-kcal_100g': 372 } } });
+    eq(p.name, 'Haferflocken zart (Kölln)'); eq(p.content, 500); eq(p.contentUnit, 'g'); eq(p.kcal100, 372); eq(p.kcalBasis, 'g'); eq(p.kcalSrc, 'Open Food Facts');
+    eq(Core.parseOffProduct({ status: 0, status_verbose: 'product not found' }), null);
+    var q = Core.parseOffProduct({ status: 1, product: { product_name: 'Saft', quantity: '1 l', nutriments: { 'energy-kj_100g': 188 } } });
+    eq(q.kcal100, 45); eq(q.kcalBasis, 'ml'); ok(/kJ/.test(q.kcalSrc)); // 188 / 4,184 = 44,9 -> 45
+  });
+
+  /* ---------- Nährwerttabelle ---------- */
+  test('N1 kcal aus erkanntem Etikett-Text', function () {
+    var c = function (t) { var r = Core.parseNutritionKcal(t); return r && [r.kcal100, r.basis, r.method].join('|'); };
+    eq(c('Nährwerte pro 100 g\nBrennwert 1523 kJ / 364 kcal\nFett 1,5 g'), '364|g|kJ/kcal');
+    eq(c('Durchschnittliche Nährwerte je 100 ml\nEnergie 188 kJ/45 kcal'), '45|ml|kJ/kcal');
+    eq(c('pro 100 g: Energie 2,1 kcal'), '2.1|g|kcal');
+    eq(c('je 100g Brennwert kJ/kcal 1523/364'), '364|g|kJ/kcal');
+    eq(c('Energie 1523 kJ\n100 g'), '364|g|kJ');  // 1523 / 4,184 = 364,0
+    eq(c('Zutaten: Weizen, Salz'), null);
+    eq(c('Brennwert 1523 kJ / 364 kcaI'), '364||kJ/kcal'); // OCR-Fehler "kcaI"
+  });
+
+  /* ---------- Kassenbon ---------- */
+  var BON = 'REWE Markt GmbH\nMusterstr. 1\nEUR\nH-MILCH 3,5%           1,19 B\nBUTTER DT.MARKEN       2,58 B\n  2 Stk x   1,29\nKARTOFFELN             1,62 B\n  0,812 kg x  1,99 EUR/kg\nTRAGETASCHE            0,20 A\nPFAND 0,25             0,25 A\nRABATT                -0,30 B\nSUMME                  5,54\nEC-Cash                5,54\nMWST 7% 4,94';
+  test('Q1 Kassenbon zerlegen: Positionen, Mengen, Gewicht; Summe/Pfand/Rabatt ignoriert', function () {
+    var l = Core.parseReceipt(BON);
+    deepEq(l.map(function (x) { return x.key + '|' + x.qty + '|' + (x.qtyUnit || ''); }), ['H MILCH|1|', 'BUTTER DT MARKEN|2|', 'KARTOFFELN|0.812|kg', 'TRAGETASCHE|1|']);
+    eq(l[1].price, 2.58);
+  });
+  test('Q2 Zuordnung: Vorschlag per Ähnlichkeit, gemerkte Zuordnung, gemerktes Ignorieren', function () {
+    var ops = item('m', 'H-Milch 3,5 %', 1).concat(item('b', 'Butter', 1), item('n', 'Nudeln', 1));
+    var st = Core.computeState(ops), l = Core.parseReceipt(BON);
+    var m0 = Core.matchReceiptLine(l[0], st), m1 = Core.matchReceiptLine(l[1], st), m3 = Core.matchReceiptLine(l[3], st);
+    eq(m0.status, 'suggest'); eq(m0.iid, 'm'); eq(m1.status, 'suggest'); eq(m1.iid, 'b'); eq(m3.status, 'unknown');
+    ops = ops.concat([op('alias.set', { key: 'BUTTER DT MARKEN', iid: 'b' }), op('alias.set', { key: 'TRAGETASCHE', iid: null })]);
+    st = Core.computeState(ops);
+    eq(Core.matchReceiptLine(l[1], st).status, 'alias'); eq(Core.matchReceiptLine(l[3], st).status, 'ignore');
+  });
+
+  /* ---------- Strichcode ---------- */
+  function withCheck(s) { var sum = 0; for (var i = 0; i < s.length; i++) sum += Number(s[s.length - 1 - i]) * (i % 2 === 0 ? 3 : 1); return s + ((10 - sum % 10) % 10); }
+  function renderBarcode(code, scale, opts) { // 2D-Bild mit Kantenglättung, Rauschen, ungleichmäßiger Helligkeit
+    opts = opts || {};
+    var m = Barcode.encode(code), q = Math.round(14 * scale), w = Math.round(m.length * scale) + 2 * q, h = Math.round(w * 0.5), lum = new Uint8Array(w * h), seed = 7;
+    for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) {
+      var dark = 0;
+      for (var ss = 0; ss < 4; ss++) { var mod = Math.floor((x + ss / 4 - q) / scale); if (y > h * 0.1 && y < h * 0.9 && mod >= 0 && mod < m.length && m[mod]) dark++; }
+      seed = (seed * 16807) % 2147483647;
+      var light = 200 - (opts.gradient ? 90 * x / w : 0), v = light - (light - 40) * dark / 4 + ((seed / 2147483647) - 0.5) * (opts.noise || 0);
+      lum[y * w + x] = Math.max(0, Math.min(255, v));
+    }
+    if (opts.rotate) { var r = new Uint8Array(w * h); for (y = 0; y < h; y++) for (x = 0; x < w; x++) r[x * h + (h - 1 - y)] = lum[y * w + x]; return { lum: r, w: h, h: w }; }
+    return { lum: lum, w: w, h: h };
+  }
+  test('C1 Strichcode-Prüfziffer', function () {
+    ok(Barcode.checkDigitOk('4006381333931')); ok(!Barcode.checkDigitOk('4006381333932')); ok(Barcode.checkDigitOk('96385074')); ok(Barcode.checkDigitOk('036000291452'));
+  });
+  test('C2 EAN-13/EAN-8 aus Bild erkannt (Maßstab, Rauschen, Verlauf, gedreht, kopfüber)', function () {
+    var codes = [withCheck('400638133393'), withCheck('426012345678'), withCheck('001234567890'), withCheck('9638507')];
+    var cases = [{ s: 3 }, { s: 4.4, noise: 50 }, { s: 3.5, gradient: true, noise: 20 }, { s: 3, rotate: true }, { s: 6, noise: 30 }];
+    codes.forEach(function (c) {
+      cases.forEach(function (o) {
+        var img = renderBarcode(c, o.s, o);
+        var r = Barcode.decode(img.lum, img.w, img.h);
+        ok(r && r.code === c && r.hits >= 2, c + ' ' + JSON.stringify(o) + ' -> ' + JSON.stringify(r));
+      });
+      var img = renderBarcode(c, 3.2, {}), flipped = Uint8Array.from(img.lum).reverse(); // 180° gedreht
+      eq((Barcode.decode(flipped, img.w, img.h) || {}).code, c, 'kopfüber');
+    });
+  });
+  test('C3 Keine Fehlerkennung in Rauschen und Text-ähnlichen Mustern', function () {
+    var seed = 3, n = 0;
+    for (var t = 0; t < 40; t++) {
+      var w = 640, h = 120, lum = new Uint8Array(w * h);
+      for (var i = 0; i < lum.length; i++) { seed = (seed * 16807) % 2147483647; lum[i] = (t % 2) ? (seed % 256) : ((Math.floor(i % w / (2 + t % 7)) + (seed % 3)) % 2 ? 30 : 220); }
+      if (Barcode.decode(lum, w, h)) n++;
+    }
+    eq(n, 0);
   });
 
   /* ---------- Sonstiges ---------- */

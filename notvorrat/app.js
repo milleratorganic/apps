@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.1.0';
+  var APP_VERSION = '0.2.0';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -209,7 +209,7 @@
   function renderNav(active) {
     var nav = document.getElementById('nav');
     var icons = { overview: '◎', stock: '▤', shop: '☐', household: '☺', more: '⋯' };
-    var navActive = { item: 'stock', locations: 'more', settings: 'more' }[active] || active;
+    var navActive = { item: 'stock', receipt: 'stock', locations: 'more', settings: 'more' }[active] || active;
     nav.innerHTML = Object.keys(ROUTES).map(function (r) {
       return '<a href="#/' + r + '"' + (r === navActive ? ' aria-current="page"' : '') + '><span class="ic" aria-hidden="true">' + icons[r] + '</span><span>' + esc(t(ROUTES[r])) + '</span></a>';
     }).join('');
@@ -227,6 +227,7 @@
       case 'more': html = vMore(); break;
       case 'locations': html = vLocations(); break;
       case 'settings': html = vSettings(); break;
+      case 'receipt': html = vReceipt(); break;
       default: html = vOverview();
     }
     var keepFocusId = document.activeElement && document.activeElement.id && view.contains(document.activeElement) ? document.activeElement.id : null;
@@ -305,7 +306,9 @@
       '<div class="toolbar"><label class="sr-only" for="q">' + esc(t('search')) + '</label><input id="q" type="search" placeholder="' + esc(t('search')) + '" value="' + esc(ui.search) + '">' +
       '<label class="sr-only" for="locf">' + esc(t('f_location')) + '</label><select id="locf"><option value="">' + esc(t('filter_all')) + '</option>' +
       locs.map(function (l) { return '<option value="' + esc(l.id) + '"' + (ui.loc === l.id ? ' selected' : '') + '>' + esc(F(l, 'name')) + '</option>'; }).join('') + '</select></div>' +
-      '<button class="btn primary wide" data-act="item-new">+ ' + esc(t('add_item')) + '</button>' +
+      '<div class="btnrow"><button class="btn primary" data-act="scan-in">' + esc(t('scan_in')) + '</button>' +
+      '<label class="btn primary" for="receiptFile">' + esc(t('receipt_btn')) + '</label><input type="file" id="receiptFile" class="visually-hidden-file" accept="image/*" capture="environment"></div>' +
+      '<button class="btn wide" data-act="item-new">+ ' + esc(t('add_item')) + '</button>' +
       '<div id="stocklist">' + stockList() + '</div>';
   }
   function stockList() {
@@ -339,7 +342,10 @@
       '<dt>' + esc(t('f_category')) + '</dt><dd>' + esc(F(it, 'category', '')) + '</dd>' +
       '<dt>' + esc(t('f_location')) + '</dt><dd>' + esc(locName(F(it, 'lid', null))) + '</dd>' +
       '<dt>' + esc(t('mhd_label')) + '</dt><dd>' + (F(it, 'mhd', null) ? esc(fmtDate(F(it, 'mhd'))) : '<span class="muted">' + esc(t('unknown')) + '</span>') + '</dd>' +
-      '<dt>' + esc(t('kcal_label')) + '</dt><dd>' + v(F(it, 'kcal', null)) + '</dd>' +
+      '<dt>' + esc(t('f_content')) + '</dt><dd>' + (F(it, 'content', null) !== null ? esc(num(F(it, 'content')) + ' ' + F(it, 'contentUnit', '')) : '<span class="muted">' + esc(t('unknown')) + '</span>') + '</dd>' +
+      '<dt>' + esc(t('kcal100_label', { b: F(it, 'kcalBasis', 'g') })) + '</dt><dd>' + v(F(it, 'kcal100', null)) + (F(it, 'kcalSrc', null) ? '<br><span class="muted small">' + esc(t('source', { s: F(it, 'kcalSrc') })) + '</span>' : '') + '</dd>' +
+      '<dt>' + esc(t('kcal_label')) + '</dt><dd>' + v(C.kcalPerUnit(it) === null ? null : Math.round(C.kcalPerUnit(it))) + (F(it, 'kcal', null) !== null ? ' <span class="muted small">(' + esc(t('fixed')) + ')</span>' : '') + '</dd>' +
+      '<dt>' + esc(t('f_barcode')) + '</dt><dd>' + (F(it, 'barcode', null) ? esc(F(it, 'barcode')) : '<span class="muted">–</span>') + '</dd>' +
       '<dt>' + esc(t('liter_label')) + '</dt><dd>' + v(F(it, 'liter', null)) + '</dd>' +
       '<dt>' + esc(t('min_label')) + '</dt><dd>' + v(F(it, 'minStock', null)) + '</dd></dl></section>' +
       '<div class="btnrow"><button class="btn primary" data-act="book" data-kind="in" data-iid="' + esc(iid) + '">+ ' + esc(t('b_in')) + '</button>' +
@@ -393,7 +399,7 @@
       '<li><a class="row" href="#/settings"><span class="grow">' + esc(t('settings_title')) + '</span><span aria-hidden="true">›</span></a></li>' +
       '<li><a class="row" href="tests.html"><span class="grow">' + esc(t('tests_link')) + '</span><span aria-hidden="true">›</span></a></li></ul>' +
       '<section class="card"><h2>' + esc(t('info_title')) + '</h2><p class="muted">' + esc(t('info_device', { d: device })) + '<br>' + esc(t('info_ops', { n: ops.length })) + '<br>' +
-      esc(t('info_version', { v: C.FORMAT_VERSION })) + '<br>App ' + esc(APP_VERSION) + '</p></section>';
+      esc(t('info_version', { v: C.FORMAT_VERSION })) + '<br>App ' + esc(APP_VERSION) + '</p><p class="muted small">' + esc(t('bls_source', { s: window.BLS ? BLS.source : '' })) + '</p></section>';
   }
 
   function vLocations() {
@@ -421,6 +427,8 @@
       '<div class="btnrow"><button class="btn primary" data-act="export">' + esc(t('export_btn')) + '</button>' +
       (canShare ? '<button class="btn" data-act="export-share">' + esc(t('export_share')) + '</button>' : '') + '</div>' +
       '<div class="btnrow"><label class="btn" for="importFile">' + esc(t('import_btn')) + '</label><input type="file" id="importFile" class="visually-hidden-file" accept="application/json,.json"></div></section>' +
+      '<section class="card"><h2>' + esc(t('recog_title')) + '</h2><p class="muted">' + esc(t('off_privacy')) + '</p><p class="muted">' + esc(t('ocr_info')) + '</p>' +
+      '<button class="btn" data-act="ocr-preload">' + esc(t('ocr_preload')) + '</button><p class="muted small">' + esc(t('bls_source', { s: window.BLS ? BLS.source : '' })) + '</p></section>' +
       '<section class="card"><h2>' + esc(t('test_title')) + '</h2><p class="muted">' + esc(t('sim_conflict_hint')) + '</p><button class="btn" data-act="sim-conflict">' + esc(t('sim_conflict')) + '</button></section>' +
       '<section class="card"><h2>' + esc(t('reset_title')) + '</h2><button class="btn danger" data-act="reset">' + esc(t('reset_btn')) + '</button></section>';
   }
@@ -430,35 +438,128 @@
     var set = {}; C.active(state.items).forEach(function (it) { var c = F(it, 'category', ''); if (c) set[c] = 1; });
     return Object.keys(set).sort();
   }
-  function itemForm(it) {
-    var isNew = !it, locs = activeSorted(state.locations).map(function (l) { return [l.id, F(l, 'name')]; });
-    var units = ['Stück', 'Packung', 'Dose', 'Glas', 'Flasche', 'kg', 'g', 'l', 'ml'];
+  function itemForm(it, pre) {
+    pre = pre || {};
+    var isNew = !it, created = null;
+    function g(k, d) { return pre[k] !== undefined ? pre[k] : F(it, k, d); }
+    function nv(x) { return x === null || x === undefined ? '' : String(x).replace('.', ','); }
+    var locs = activeSorted(state.locations).map(function (l) { return [l.id, F(l, 'name')]; });
+    var units = ['Stück', 'Packung', 'Dose', 'Glas', 'Flasche', 'Beutel', 'Kanister', 'kg', 'g', 'l', 'ml'];
     C.active(state.items).forEach(function (x) { var u = F(x, 'unit', ''); if (u && units.indexOf(u) < 0) units.push(u); });
-    var body = field({ name: 'name', label: t('f_name'), required: true, value: F(it, 'name', ''), autofocus: true }) +
-      field({ name: 'category', label: t('f_category'), value: F(it, 'category', ''), list: 'dl_cat' }) + datalist('dl_cat', categories()) +
-      (isNew ? field({ name: 'qty', label: t('f_qty'), type: 'num', value: '' }) : '') +
-      field({ name: 'unit', label: t('f_unit'), value: F(it, 'unit', ''), list: 'dl_unit' }) + datalist('dl_unit', units) +
-      field({ name: 'lid', label: t('f_location'), type: 'select', value: F(it, 'lid', ''), options: [['', t('f_none')]].concat(locs) }) +
-      field({ name: 'mhd', label: t('f_mhd'), type: 'date', value: F(it, 'mhd', '') }) +
-      field({ name: 'kcal', label: t('f_kcal'), type: 'num', value: F(it, 'kcal', null) === null ? '' : String(F(it, 'kcal')).replace('.', ','), hint: t('hint_optional_value') }) +
-      field({ name: 'liter', label: t('f_liter'), type: 'num', value: F(it, 'liter', null) === null ? '' : String(F(it, 'liter')).replace('.', ','), hint: t('hint_optional_value') }) +
-      field({ name: 'minStock', label: t('f_minStock'), type: 'num', value: F(it, 'minStock', null) === null ? '' : String(F(it, 'minStock')).replace('.', ',') });
+    var cats = C.CATEGORIES.concat(categories().filter(function (c) { return C.CATEGORIES.indexOf(c) < 0; }));
+    var cur = g('category', '');
+    if (cur && cats.indexOf(cur) < 0) cats.push(cur);
+    var src = g('kcalSrc', null), literAuto = false;
+    var body = (pre.notice ? '<p class="note" role="status">' + esc(pre.notice) + '</p>' : '') +
+      field({ name: 'name', label: t('f_name'), required: true, value: g('name', ''), autofocus: !pre.focusQty, hint: t('hint_bls') }) +
+      '<div id="blsBox" class="suggest"></div>' +
+      (isNew ? field({ name: 'qty', label: t('f_qty'), type: 'num', value: nv(pre.qty), autofocus: !!pre.focusQty }) : '') +
+      field({ name: 'category', label: t('f_category'), type: 'select', value: cur, options: [['', t('f_none')]].concat(cats.map(function (c) { return [c, c]; })) }) +
+      '<div class="grid2">' + field({ name: 'unit', label: t('f_unit'), value: g('unit', ''), list: 'dl_unit' }) + datalist('dl_unit', units) +
+      '<div class="pair">' + field({ name: 'content', label: t('f_content'), type: 'num', value: nv(g('content', null)) }) +
+      field({ name: 'contentUnit', label: t('f_contentUnit'), type: 'select', value: g('contentUnit', 'g') || 'g', options: [['g', 'g'], ['ml', 'ml']] }) + '</div></div>' +
+      '<fieldset><legend>' + esc(t('energy')) + '</legend><div class="pair">' +
+      field({ name: 'kcal100', label: t('f_kcal100'), type: 'num', value: nv(g('kcal100', null)) }) +
+      field({ name: 'kcalBasis', label: t('f_basis'), type: 'select', value: g('kcalBasis', null) || g('contentUnit', 'g') || 'g', options: [['g', t('per100g')], ['ml', t('per100ml')]] }) + '</div>' +
+      '<p class="hint" id="srcLine"></p>' +
+      '<div class="btnrow"><label class="btn" for="labelPhoto">' + esc(t('label_photo')) + '</label><input type="file" id="labelPhoto" class="visually-hidden-file" accept="image/*" capture="environment"></div>' +
+      '<p class="hint" id="ocrStatus" role="status" aria-live="polite"></p>' +
+      '<p class="calc" id="kcalPreview" aria-live="polite"></p>' +
+      field({ name: 'kcal', label: t('f_kcal_override'), type: 'num', value: nv(g('kcal', null)), hint: t('hint_kcal_override') }) + '</fieldset>' +
+      field({ name: 'liter', label: t('f_liter'), type: 'num', value: nv(g('liter', null)), hint: t('hint_optional_value') }) +
+      '<div class="pair">' + field({ name: 'barcode', label: t('f_barcode'), type: 'int', value: g('barcode', '') || '' }) +
+      '<div class="field"><span class="lbl-spacer" aria-hidden="true">&nbsp;</span><button type="button" class="btn" id="scanInForm">' + esc(t('scan_btn')) + '</button></div></div>' +
+      field({ name: 'lid', label: t('f_location'), type: 'select', value: g('lid', ''), options: [['', t('f_none')]].concat(locs) }) +
+      field({ name: 'mhd', label: t('f_mhd'), type: 'date', value: g('mhd', '') || '' }) +
+      field({ name: 'minStock', label: t('f_minStock'), type: 'num', value: nv(g('minStock', null)) });
     return openDialog({
       title: t(isNew ? 'item_new' : 'item_edit'), body: body,
+      onInit: function (f) {
+        var box = f.querySelector('#blsBox'), timer = null, el = function (n) { return f.elements[n]; };
+        function preview() {
+          var srcLine = f.querySelector('#srcLine');
+          srcLine.textContent = src ? t('source', { s: src }) : (C.parseNumber(el('kcal100').value) !== null ? t('source', { s: t('src_manual') }) : '');
+          var fake = { fields: { kcal: C.parseNumber(el('kcal').value), kcal100: C.parseNumber(el('kcal100').value), content: C.parseNumber(el('content').value),
+            contentUnit: el('contentUnit').value, kcalBasis: el('kcalBasis').value } };
+          Object.keys(fake.fields).forEach(function (k) { if (typeof fake.fields[k] === 'number' && isNaN(fake.fields[k])) fake.fields[k] = null; });
+          var k = C.kcalPerUnit(fake), p = f.querySelector('#kcalPreview'), unit = el('unit').value || t('per_unit');
+          if (k !== null) p.textContent = t('kcal_calc', { k: num(Math.round(k)), u: unit });
+          else if (fake.fields.kcal100 !== null && fake.fields.kcal100 > 0 && fake.fields.content !== null && fake.fields.contentUnit !== fake.fields.kcalBasis) p.textContent = t('kcal_basis_mismatch');
+          else if (fake.fields.kcal100 !== null && fake.fields.content === null) p.textContent = t('kcal_need_content');
+          else p.textContent = t('kcal_unknown');
+          // Trinkwasser: Liter je Einheit aus dem Inhalt in ml
+          var c = C.parseNumber(el('content').value);
+          if (el('category').value === 'Trinkwasser' && el('contentUnit').value === 'ml' && c > 0 && (literAuto || !el('liter').value)) {
+            el('liter').value = String(Math.round(c) / 1000).replace('.', ','); literAuto = true;
+          }
+        }
+        function showBls(q) {
+          if (!window.BLS || q.trim().length < 2) { box.innerHTML = ''; return; }
+          var res = C.searchBls(BLS.items, q, 6);
+          box.innerHTML = res.length ? '<p class="hint">' + esc(t('bls_pick')) + '</p><ul class="list">' + res.map(function (r) {
+            return '<li><button type="button" class="sugg" data-bls="' + esc(r.code) + '">' + esc(r.name) + ' <span class="muted">· ' + esc(num(r.kcal100)) + ' kcal/100 g</span></button></li>';
+          }).join('') + '</ul>' : '';
+        }
+        el('name').addEventListener('input', function () { clearTimeout(timer); var v = el('name').value; timer = setTimeout(function () { showBls(v); }, 180); });
+        box.addEventListener('click', function (ev) {
+          var b = ev.target.closest('[data-bls]'); if (!b) return;
+          var r = BLS.items.filter(function (x) { return x[0] === b.dataset.bls; })[0]; if (!r) return;
+          el('kcal100').value = String(r[2]).replace('.', ','); el('kcalBasis').value = 'g';
+          src = 'BLS 4.0: ' + r[1] + ' (' + r[0] + ')';
+          if (!el('name').value.trim()) el('name').value = r[1];
+          if (!el('category').value) el('category').value = C.blsCategory(r[0], r[1]);
+          if (el('contentUnit').value === 'ml' && r[2] > 0) toast(t('bls_ml_hint'));
+          box.innerHTML = ''; preview(); el('content').focus();
+        });
+        el('kcal100').addEventListener('input', function () { src = null; preview(); });
+        el('liter').addEventListener('input', function () { literAuto = false; });
+        ['kcal', 'content', 'unit'].forEach(function (n) { el(n).addEventListener('input', preview); });
+        ['contentUnit', 'kcalBasis', 'category'].forEach(function (n) { el(n).addEventListener('change', preview); });
+        f.querySelector('#scanInForm').addEventListener('click', function () {
+          scanBarcode().then(function (code) { if (code) el('barcode').value = code; });
+        });
+        f.querySelector('#labelPhoto').addEventListener('change', function (ev) {
+          var file = ev.target.files && ev.target.files[0]; ev.target.value = '';
+          if (!file) return;
+          var st = f.querySelector('#ocrStatus');
+          st.textContent = t('ocr_running', { p: 0 });
+          ocrFile(file, 'label', function (p) { st.textContent = t('ocr_running', { p: Math.round(p * 100) }); }).then(function (text) {
+            var r = C.parseNutritionKcal(text);
+            if (!r) { st.textContent = t('label_none'); return; }
+            el('kcal100').value = String(r.kcal100).replace('.', ',');
+            if (r.basis) el('kcalBasis').value = r.basis;
+            src = t('src_label') + (r.method === 'kJ' ? ' ' + t('src_from_kj') : '');
+            st.textContent = t('label_found', { k: num(r.kcal100), b: r.basis === 'ml' ? '100 ml' : r.basis === 'g' ? '100 g' : t('basis_unknown') });
+            preview(); el('kcal100').focus();
+          }).catch(function (e) { console.error(e); st.textContent = t('ocr_failed'); });
+        });
+        preview();
+      },
       onSubmit: function (f) {
         var e = {}, name = val(f, 'name');
         if (!name) e.name = t('err_required');
         var mhd = val(f, 'mhd') || null;
         if (mhd && !C.isDate(mhd)) e.mhd = t('err_date');
-        var d = { iid: isNew ? nid('i') : it.id, name: name, category: val(f, 'category'), unit: val(f, 'unit'), lid: val(f, 'lid') || null, mhd: mhd,
-          kcal: optNum(f, 'kcal', e), liter: optNum(f, 'liter', e), minStock: optNum(f, 'minStock', e) };
+        var bc = val(f, 'barcode') || null;
+        if (bc && !Barcode.checkDigitOk(bc)) e.barcode = t('err_barcode');
+        var iid = isNew ? nid('i') : it.id;
+        if (bc && C.active(state.items).some(function (x) { return x.id !== iid && F(x, 'barcode', null) === bc; })) e.barcode = t('err_barcode_dup');
+        var content = optNum(f, 'content', e, true), k100 = optNum(f, 'kcal100', e);
+        var d = { iid: iid, name: name, category: val(f, 'category'), unit: val(f, 'unit'), lid: val(f, 'lid') || null, mhd: mhd,
+          kcal: optNum(f, 'kcal', e), liter: optNum(f, 'liter', e), minStock: optNum(f, 'minStock', e),
+          content: content, contentUnit: content === null ? null : val(f, 'contentUnit'), kcal100: k100,
+          kcalBasis: k100 === null ? null : val(f, 'kcalBasis'), kcalSrc: k100 === null ? null : (src || t('src_manual')), barcode: bc };
         var qty = isNew ? optNum(f, 'qty', e) : null;
         if (hasErr(e)) return e;
         var list = [['item.upsert', d]];
-        if (qty) list.push(['stock.in', { iid: d.iid, qty: qty, note: t('initial_stock') }]);
-        return commit(mkMany(list), t('saved_ok')).then(function (okd) { if (okd && isNew) location.hash = '#/item/' + encodeURIComponent(d.iid); return okd; });
+        if (qty) list.push(['stock.in', { iid: d.iid, qty: qty, note: pre.note || t('initial_stock') }]);
+        return commit(mkMany(list), t('saved_ok')).then(function (okd) {
+          if (okd) created = d.iid;
+          if (okd && isNew && !pre.stay) location.hash = '#/item/' + encodeURIComponent(d.iid);
+          return okd;
+        });
       }
-    });
+    }).then(function () { return created; });
   }
 
   function bookDialog(iid, kind, preset) {
@@ -526,6 +627,240 @@
         return commit([mk('shop.add', d)], t('saved_ok'));
       }
     });
+  }
+
+  /* ---------- Strichcode-Scanner ---------- */
+  function normCode(c) { c = String(c || '').replace(/\D/g, ''); return c.length === 12 ? '0' + c : c; }
+  function scanBarcode() {
+    var sd = document.getElementById('scan');
+    return new Promise(function (resolve) {
+      var stream = null, timer = null, done = false, last = null, detector = null, busy = false;
+      sd.innerHTML = '<h2 id="scan_t">' + esc(t('scan_title')) + '</h2>' +
+        '<div class="scanview"><video id="scanVideo" playsinline muted autoplay></video><div class="scanframe" aria-hidden="true"></div></div>' +
+        '<p id="scanStatus" role="status" aria-live="polite">' + esc(t('scan_starting')) + '</p>' +
+        '<div class="btnrow"><label class="btn" for="scanPhoto">' + esc(t('scan_photo')) + '</label><input type="file" id="scanPhoto" class="visually-hidden-file" accept="image/*" capture="environment"></div>' +
+        '<form id="scanManual" novalidate><div class="pair">' + field({ name: 'code', label: t('scan_manual'), type: 'int' }) +
+        '<div class="field"><span class="lbl-spacer" aria-hidden="true">&nbsp;</span><button class="btn" type="submit">' + esc(t('confirm')) + '</button></div></div></form>' +
+        '<div class="dlg-actions"><button type="button" class="btn" id="scanCancel">' + esc(t('cancel')) + '</button></div>';
+      sd.setAttribute('aria-labelledby', 'scan_t');
+      var video = sd.querySelector('#scanVideo'), status = sd.querySelector('#scanStatus'), canvas = document.createElement('canvas'), ctx2 = canvas.getContext('2d', { willReadFrequently: true });
+      function finish(code) {
+        if (done) return; done = true; clearTimeout(timer);
+        if (stream) stream.getTracks().forEach(function (tr) { tr.stop(); });
+        if (sd.open) sd.close();
+        resolve(code);
+      }
+      function hit(code, hits) {
+        code = normCode(code);
+        if (!Barcode.checkDigitOk(code)) return;
+        if (hits >= 2 || last === code) { if (navigator.vibrate) navigator.vibrate(60); finish(code); } else last = code;
+      }
+      function decodeCanvas(cv, lines) {
+        var d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height);
+        return Barcode.decode(Barcode.rgbaToLum(d.data, cv.width, cv.height), cv.width, cv.height, { lines: lines });
+      }
+      function loop() {
+        if (done) return;
+        if (!busy && video.readyState >= 2 && video.videoWidth) {
+          if (detector) {
+            busy = true;
+            detector.detect(video).then(function (r) { busy = false; if (r && r.length) hit(r[0].rawValue, 1); }).catch(function () { busy = false; detector = null; });
+          } else {
+            var w = video.videoWidth, h = video.videoHeight, cw = Math.round(w * 0.9), ch = Math.round(h * 0.6);
+            var k = Math.min(1, 1280 / cw);
+            canvas.width = Math.round(cw * k); canvas.height = Math.round(ch * k);
+            ctx2.drawImage(video, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, canvas.width, canvas.height);
+            var r = decodeCanvas(canvas, 16);
+            if (r) hit(r.code, r.hits);
+          }
+        }
+        timer = setTimeout(loop, 140);
+      }
+      sd.oncancel = function (ev) { ev.preventDefault(); finish(null); };
+      sd.querySelector('#scanCancel').addEventListener('click', function () { finish(null); });
+      sd.querySelector('#scanManual').addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var c = normCode(ev.target.elements.code.value), err = sd.querySelector('#f_code_e');
+        if (Barcode.checkDigitOk(c)) finish(c); else { err.textContent = t('err_barcode'); ev.target.elements.code.setAttribute('aria-invalid', 'true'); ev.target.elements.code.focus(); }
+      });
+      sd.querySelector('#scanPhoto').addEventListener('change', function (ev) {
+        var file = ev.target.files && ev.target.files[0]; ev.target.value = '';
+        if (!file) return;
+        status.textContent = t('scan_photo_running');
+        fileToCanvas(file, 1800, false).then(function (cv) {
+          var r = decodeCanvas(cv, 40);
+          if (r) finish(normCode(r.code)); else status.textContent = t('scan_photo_fail');
+        }).catch(function () { status.textContent = t('scan_photo_fail'); });
+      });
+      sd.showModal();
+      try { if ('BarcodeDetector' in window) detector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a'] }); } catch (e) { detector = null; }
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { status.textContent = t('scan_nocam'); return; }
+      navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } }).then(function (s) {
+        if (done) { s.getTracks().forEach(function (tr) { tr.stop(); }); return; }
+        stream = s; video.srcObject = s;
+        var p = video.play(); if (p && p.catch) p.catch(function () {});
+        status.textContent = t('scan_hint'); loop();
+      }).catch(function () { status.textContent = t('scan_nocam'); });
+    });
+  }
+
+  /* ---------- Bilder und Texterkennung (Tesseract.js, lokal) ---------- */
+  function fileToCanvas(file, maxSide, enhance) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file), img = new Image();
+      img.onload = function () {
+        var k = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight)), c = document.createElement('canvas');
+        c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+        var cx = c.getContext('2d', { willReadFrequently: true }); cx.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+        if (enhance) { // Graustufen + Kontrastspreizung
+          var d = cx.getImageData(0, 0, c.width, c.height), a = d.data, hist = new Uint32Array(256), i, n = a.length / 4;
+          for (i = 0; i < a.length; i += 4) { var y = (a[i] * 77 + a[i + 1] * 150 + a[i + 2] * 29) >> 8; a[i] = y; hist[y]++; }
+          var lo = 0, hi = 255, acc = 0;
+          for (i = 0; i < 256; i++) { acc += hist[i]; if (acc > n * 0.02) { lo = i; break; } }
+          acc = 0; for (i = 255; i >= 0; i--) { acc += hist[i]; if (acc > n * 0.02) { hi = i; break; } }
+          var span = Math.max(1, hi - lo);
+          for (i = 0; i < a.length; i += 4) { var v = Math.max(0, Math.min(255, (a[i] - lo) * 255 / span)); a[i] = a[i + 1] = a[i + 2] = v; }
+          cx.putImageData(d, 0, 0);
+        }
+        resolve(c);
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('Bild')); };
+      img.src = url;
+    });
+  }
+  function loadScript(src) {
+    return new Promise(function (res, rej) {
+      if (document.querySelector('script[data-src="' + src + '"]')) return res();
+      var s = document.createElement('script'); s.src = src; s.dataset.src = src; s.onload = res; s.onerror = function () { rej(new Error('Skript ' + src)); };
+      document.head.appendChild(s);
+    });
+  }
+  var ocrWorker = null, ocrProgress = null;
+  function getOcr() {
+    if (ocrWorker) return ocrWorker;
+    var abs = function (p) { return new URL(p, location.href).href; };
+    ocrWorker = loadScript('vendor/ocr/tesseract.min.js').then(function () {
+      return window.Tesseract.createWorker('deu', 1, { workerPath: abs('vendor/ocr/worker.min.js'), corePath: abs('vendor/ocr/core'), langPath: abs('vendor/ocr/lang'),
+        workerBlobURL: false, logger: function (m) { if (ocrProgress && m.status === 'recognizing text') ocrProgress(m.progress); } });
+    });
+    ocrWorker.catch(function () { ocrWorker = null; });
+    return ocrWorker;
+  }
+  function ocrFile(file, mode, progress) {
+    return Promise.all([fileToCanvas(file, 2000, true), getOcr()]).then(function (r) {
+      var w = r[1];
+      return w.setParameters({ tessedit_pageseg_mode: mode === 'receipt' ? '6' : '3', preserve_interword_spaces: '1' }).then(function () {
+        ocrProgress = progress; return w.recognize(r[0]);
+      });
+    }).then(function (res) { ocrProgress = null; return (res && res.data && res.data.text) || ''; }, function (e) { ocrProgress = null; throw e; });
+  }
+  window.NVOcr = { ocrFile: ocrFile }; // für automatische Tests
+
+  /* ---------- Produktsuche per Strichcode ---------- */
+  var OFF_URL = 'https://world.openfoodfacts.org/api/v2/product/';
+  function lookupProduct(code) {
+    var local = Object.keys(state.items).map(function (k) { return state.items[k]; }).filter(function (x) { return F(x, 'barcode', null) === code; })
+      .sort(function (a, b) { return b.updatedTs - a.updatedTs; })[0];
+    if (local) {
+      var o = {}; ['name', 'category', 'unit', 'content', 'contentUnit', 'kcal100', 'kcalBasis', 'kcalSrc', 'kcal', 'liter', 'lid', 'minStock'].forEach(function (k) { o[k] = F(local, k, null); });
+      return Promise.resolve({ source: 'local', data: o });
+    }
+    if (navigator.onLine === false) return Promise.resolve({ source: 'offline' });
+    var ctl = window.AbortController ? new AbortController() : null, tm = setTimeout(function () { if (ctl) ctl.abort(); }, 9000);
+    // Es wird nur der Strichcode übertragen (keine Bestands- oder Haushaltsdaten, keine Cookies, kein Referrer).
+    return fetch(OFF_URL + encodeURIComponent(code) + '.json?fields=product_name,product_name_de,brands,quantity,product_quantity,product_quantity_unit,nutriments',
+      { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+      .then(function (r) { return r.json(); })
+      .then(function (j) { clearTimeout(tm); var p = C.parseOffProduct(j); return p ? { source: 'off', data: p } : { source: 'notfound' }; })
+      .catch(function () { clearTimeout(tm); return { source: 'error' }; });
+  }
+  window.NVLookup = lookupProduct; // für automatische Tests
+
+  function scanAndStore() {
+    return scanBarcode().then(function (code) {
+      if (!code) return;
+      var known = C.active(state.items).filter(function (x) { return F(x, 'barcode', null) === code; })[0];
+      if (known) return bookDialog(known.id, 'in');
+      toast(t('lookup_running'));
+      return lookupProduct(code).then(function (res) {
+        var pre = { barcode: code, focusQty: true, stay: true, unit: 'Packung' };
+        if (res.data) Object.keys(res.data).forEach(function (k) { if (res.data[k] !== null && k !== 'packs') pre[k] = res.data[k]; });
+        if (res.data && res.data.packs > 1) pre.notice = t('off_multipack', { n: res.data.packs });
+        pre.notice = (pre.notice ? pre.notice + ' ' : '') + t('lookup_' + res.source);
+        return itemForm(null, pre);
+      });
+    });
+  }
+
+  /* ---------- Kassenbon ---------- */
+  function prettyName(s) { return s.toLowerCase().replace(/(^|[\s\-\/])([a-zäöü])/g, function (m, a, b) { return a + b.toUpperCase(); }); }
+  function startReceipt(file) {
+    ui.receipt = { status: 'ocr', progress: 0, lines: [], text: '' };
+    if (location.hash !== '#/receipt') location.hash = '#/receipt'; else render();
+    ocrFile(file, 'receipt', function (p) {
+      ui.receipt.progress = p;
+      var pr = document.getElementById('ocrProg'); if (pr) { pr.value = p; pr.textContent = Math.round(p * 100) + ' %'; }
+    }).then(function (text) {
+      var lines = C.parseReceipt(text).map(function (l) {
+        var m = C.matchReceiptLine(l, state);
+        return { raw: l.raw, name: l.name, key: l.key, price: l.price, qty: l.qty, qtyUnit: l.qtyUnit, status: m.status,
+          choice: m.status === 'ignore' ? '__ignore' : (m.iid || '') };
+      });
+      ui.receipt = { status: 'review', lines: lines, text: text };
+      render();
+    }).catch(function (e) { console.error(e); ui.receipt = { status: 'error' }; render(); });
+  }
+  function vReceipt() {
+    var R = ui.receipt, head = '<p><a class="back" href="#/stock">‹ ' + esc(t('back')) + '</a></p><h1 tabindex="-1">' + esc(t('receipt_title')) + '</h1>';
+    if (!R) return head + '<p class="muted">' + esc(t('receipt_none')) + '</p>';
+    if (R.status === 'ocr') return head + '<p role="status">' + esc(t('receipt_ocr')) + '</p><progress id="ocrProg" max="1" value="' + (R.progress || 0) + '">0 %</progress><p class="hint">' + esc(t('ocr_first_hint')) + '</p>';
+    if (R.status === 'error') return head + '<p role="alert" class="errbox">' + esc(t('ocr_failed')) + '</p>';
+    var items = activeSorted(state.items);
+    var open = R.lines.filter(function (l) { return !l.choice; }).length;
+    return head + '<p>' + esc(t('receipt_found', { n: R.lines.length })) + (open ? ' <strong>' + esc(t('receipt_open', { n: open })) + '</strong>' : '') + '</p>' +
+      (R.lines.length ? '<ol class="list rlines">' + R.lines.map(function (l, i) {
+        var badgeKey = l.choice === '__ignore' ? ['b-muted', 'rs_ignore'] : !l.choice ? ['b-bad', 'rs_unknown'] : l.status === 'alias' ? ['b-good', 'rs_alias'] : l.status === 'new' ? ['b-good', 'rs_new'] : ['b-warn', 'rs_suggest'];
+        return '<li class="card rline"><p><code>' + esc(l.raw) + '</code> ' + badge(badgeKey[0], t(badgeKey[1])) + '</p>' +
+          field({ name: 'r' + i + '_item', label: t('receipt_item'), type: 'select', value: l.choice, options: [['', t('receipt_choose')], ['__new', t('receipt_new')], ['__ignore', t('receipt_ignore')]].concat(items.map(function (it) { return [it.id, F(it, 'name') + (F(it, 'unit', '') ? ' (' + F(it, 'unit') + ')' : '')]; })) }) +
+          (l.choice && l.choice !== '__ignore' ? field({ name: 'r' + i + '_qty', label: t('f_amount') + (l.qtyUnit ? ' (' + t('receipt_weight', { q: num(l.qty) }) + ')' : ''), type: 'num', value: String(l.qty).replace('.', ',') }) : '') + '</li>';
+      }).join('') + '</ol>' : '<p class="muted">' + esc(t('receipt_nolines')) + '</p>') +
+      '<div class="btnrow"><button class="btn primary" data-act="receipt-book">' + esc(t('receipt_book')) + '</button><button class="btn" data-act="receipt-discard">' + esc(t('receipt_discard')) + '</button></div>' +
+      '<details class="card"><summary>' + esc(t('receipt_text')) + '</summary><pre class="ocrtext">' + esc(R.text) + '</pre></details>';
+  }
+  function receiptChange(el) {
+    var m = el.id.match(/^f_r(\d+)_(item|qty)$/); if (!m || !ui.receipt) return false;
+    var l = ui.receipt.lines[Number(m[1])];
+    if (m[2] === 'qty') { var q = C.parseNumber(el.value); if (q !== null && !isNaN(q) && q > 0) l.qty = q; return true; }
+    if (el.value === '__new') {
+      el.value = l.choice;
+      itemForm(null, { name: prettyName(l.name), stay: true }).then(function (iid) { if (iid) { l.choice = iid; l.status = 'new'; } render(); });
+      return true;
+    }
+    l.choice = el.value; if (l.status === 'unknown' && el.value && el.value !== '__ignore') l.status = 'suggest';
+    render(); return true;
+  }
+  function receiptBook() {
+    var R = ui.receipt, open = R.lines.filter(function (l) { return !l.choice; });
+    if (open.length) {
+      toast(t('receipt_open', { n: open.length }), true);
+      var i = R.lines.indexOf(open[0]), el = document.getElementById('f_r' + i + '_item'); if (el) el.focus();
+      return;
+    }
+    var list = [], booked = 0;
+    R.lines.forEach(function (l) {
+      if (l.choice === '__ignore') { if (state.aliases[l.key] !== null) list.push(['alias.set', { key: l.key, iid: null }]); return; }
+      if (!state.items[l.choice] || state.items[l.choice].deleted) return;
+      list.push(['stock.in', { iid: l.choice, qty: l.qty, note: t('receipt_note') + ': ' + l.name }]); booked++;
+      if (state.aliases[l.key] !== l.choice) list.push(['alias.set', { key: l.key, iid: l.choice }]);
+    });
+    if (!list.length) { ui.receipt = null; location.hash = '#/stock'; return; }
+    commit(mkMany(list), t('receipt_booked', { n: booked })).then(function (okd) { if (okd) { ui.receipt = null; location.hash = '#/stock'; } });
+  }
+  function preloadOcr() {
+    var files = ['vendor/ocr/tesseract.min.js', 'vendor/ocr/worker.min.js', 'vendor/ocr/lang/deu.traineddata.gz', 'vendor/ocr/core/tesseract-core-lstm.wasm.js', 'vendor/ocr/core/tesseract-core-simd-lstm.wasm.js'];
+    toast(t('ocr_preload_running'));
+    return Promise.all(files.map(function (f) { return fetch(f).then(function (r) { if (!r.ok) throw new Error(f); return r.blob(); }); }))
+      .then(function () { toast(t('ocr_preload_ok')); }, function () { toast(t('ocr_preload_fail'), true); });
   }
 
   /* ---------- Export / Import ---------- */
@@ -633,6 +968,10 @@
     var a = el.dataset.act, d = el.dataset;
     switch (a) {
       case 'item-new': itemForm(null); break;
+      case 'scan-in': scanAndStore(); break;
+      case 'receipt-book': receiptBook(); break;
+      case 'receipt-discard': ui.receipt = null; location.hash = '#/stock'; break;
+      case 'ocr-preload': preloadOcr(); break;
       case 'item-edit': itemForm(state.items[d.iid]); break;
       case 'item-delete': confirmDialog(t('confirm_delete_item', { name: F(state.items[d.iid], 'name') }), t('delete'), true).then(function (y) {
         if (y) commit([mk('item.delete', { iid: d.iid })], t('deleted_ok')).then(function () { location.hash = '#/stock'; });
@@ -662,6 +1001,8 @@
   document.addEventListener('change', function (ev) {
     var el = ev.target;
     if (el.dataset && el.dataset.act === 'shop-done') commit([mk('shop.done', { sid: el.dataset.sid, done: el.checked })]);
+    if (el.id && el.id.indexOf('f_r') === 0 && receiptChange(el)) return;
+    if (el.id === 'receiptFile' && el.files && el.files[0]) { var rf = el.files[0]; el.value = ''; startReceipt(rf); return; }
     if (el.id === 'importFile' && el.files && el.files[0]) {
       var file = el.files[0]; el.value = '';
       file.text().then(importText).catch(function () { toast(t('ie_read'), true); });

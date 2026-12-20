@@ -1,7 +1,9 @@
-/* Service Worker: App-Shell vollständig offline. Version erhöhen, um Cache zu erneuern. */
+/* Service Worker: App vollständig offline. Version erhöhen, um den Cache zu erneuern. */
 var PREFIX = 'notvorrat-';
-var CACHE = PREFIX + 'v0.1.2';
-var ASSETS = ['./', 'index.html', 'app.css', 'app.js', 'core.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'tests.html', 'tests.js'];
+var CACHE = PREFIX + 'v0.2.0';
+var ASSETS = ['./', 'index.html', 'app.css', 'app.js', 'core.js', 'barcode.js', 'bls.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'tests.html', 'tests.js'];
+// Texterkennung (ca. 9 MB): wird nach der Installation im Hintergrund geladen, Fehler blockieren den Start nicht.
+var OCR = ['vendor/ocr/tesseract.min.js', 'vendor/ocr/worker.min.js', 'vendor/ocr/lang/deu.traineddata.gz', 'vendor/ocr/core/tesseract-core-lstm.wasm.js', 'vendor/ocr/core/tesseract-core-simd-lstm.wasm.js'];
 
 self.addEventListener('install', function (e) {
   e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ASSETS); }).then(function () { return self.skipWaiting(); }));
@@ -10,16 +12,25 @@ self.addEventListener('install', function (e) {
 self.addEventListener('activate', function (e) {
   e.waitUntil(caches.keys().then(function (keys) {
     return Promise.all(keys.filter(function (k) { return k.indexOf(PREFIX) === 0 && k !== CACHE; }).map(function (k) { return caches.delete(k); }));
-  }).then(function () { return self.clients.claim(); }));
+  }).then(function () { return self.clients.claim(); }).then(function () {
+    caches.open(CACHE).then(function (c) {
+      OCR.forEach(function (f) { c.match(f).then(function (hit) { if (!hit) c.add(f).catch(function () {}); }); });
+    });
+  }));
 });
 self.addEventListener('fetch', function (e) {
-  var req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
-  e.respondWith(caches.open(CACHE).then(function (c) { return c.match(req, { ignoreSearch: true }); }).then(function (hit) {
-    if (hit) return hit;
-    return fetch(req).catch(function () {
-      if (req.mode === 'navigate') return caches.open(CACHE).then(function (c) { return c.match('index.html'); });
-      return Response.error();
+  var req = e.request, url = new URL(req.url);
+  if (req.method !== 'GET' || url.origin !== location.origin) return;
+  e.respondWith(caches.open(CACHE).then(function (c) {
+    return c.match(req, { ignoreSearch: true }).then(function (hit) {
+      if (hit) return hit;
+      return fetch(req).then(function (res) {
+        if (res.ok && /\/vendor\//.test(url.pathname)) c.put(req, res.clone());
+        return res;
+      }).catch(function () {
+        if (req.mode === 'navigate') return c.match('index.html');
+        return Response.error();
+      });
     });
   }));
 });

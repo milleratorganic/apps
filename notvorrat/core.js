@@ -6,7 +6,7 @@
   'use strict';
 
   var FORMAT = 'notvorrat-backup';
-  var FORMAT_VERSION = 1;
+  var FORMAT_VERSION = 2; // 2: Packungsinhalt, kcal je 100 g/ml, Quelle, Strichcode, Kassenbon-Zuordnungen
   var EPS = 1e-9;
 
   var DEFAULT_SETTINGS = {
@@ -60,11 +60,14 @@
     item: {
       name: function (v) { return isStr(v, 200); }, category: function (v) { return isStr(v, 100); }, unit: function (v) { return isStr(v, 40); },
       lid: function (v) { return isNullOr(v, isId); }, mhd: function (v) { return isNullOr(v, isDate); },
-      kcal: function (v) { return isNullOr(v, isNonNeg); }, liter: function (v) { return isNullOr(v, isNonNeg); }, minStock: function (v) { return isNullOr(v, isNonNeg); }
+      kcal: function (v) { return isNullOr(v, isNonNeg); }, liter: function (v) { return isNullOr(v, isNonNeg); }, minStock: function (v) { return isNullOr(v, isNonNeg); },
+      content: function (v) { return isNullOr(v, isPos); }, contentUnit: isUnit, kcal100: function (v) { return isNullOr(v, isNonNeg); }, kcalBasis: isUnit,
+      kcalSrc: function (v) { return isNullOr(v, function (x) { return isStr(x, 200); }); }, barcode: function (v) { return v === null || (typeof v === 'string' && /^\d{8,14}$/.test(v)); }
     },
     location: { name: function (v) { return isStr(v, 100); } },
     shop: { name: function (v) { return isStr(v, 200); }, qty: function (v) { return isNullOr(v, isPos); }, unit: function (v) { return isStr(v, 40); }, note: function (v) { return isStr(v, 500); } }
   };
+  function isUnit(v) { return v === null || v === 'g' || v === 'ml'; }
   var SETTING_RULES = {
     targetDays: function (v) { return v === null || (Number.isInteger(v) && v >= 1 && v <= 3650); },
     expiryWarnDays: function (v) { return Number.isInteger(v) && v >= 0 && v <= 3650; },
@@ -94,6 +97,7 @@
     'stock.in': function (d) { return isId(d.iid) && isPos(d.qty) && (d.note === undefined || isStr(d.note, 500)); },
     'stock.out': function (d) { return isId(d.iid) && isPos(d.qty) && (d.note === undefined || isStr(d.note, 500)); },
     'stock.correct': function (d) { return isId(d.iid) && isNonNeg(d.qty) && (d.note === undefined || isStr(d.note, 500)); },
+    'alias.set': function (d) { return typeof d.key === 'string' && d.key.length > 0 && d.key.length <= 120 && (d.iid === null || isId(d.iid)); },
     'settings.set': function (d) { return typeof d.key === 'string' && has(SETTING_RULES, d.key) && SETTING_RULES[d.key](d.value); }
   };
 
@@ -127,7 +131,7 @@
 
   /* ---------- Zustand aus Journal ---------- */
   function computeState(ops) {
-    var st = { persons: {}, items: {}, locations: {}, shop: {}, stock: {}, settings: Object.assign({}, DEFAULT_SETTINGS), opCount: 0 };
+    var st = { persons: {}, items: {}, locations: {}, shop: {}, stock: {}, aliases: {}, settings: Object.assign({}, DEFAULT_SETTINGS), opCount: 0 };
     var colls = { person: st.persons, item: st.items, location: st.locations, shop: st.shop };
     var list = normalize(ops);
     st.opCount = list.length;
@@ -144,6 +148,7 @@
     list.forEach(function (op) {
       var t = op.type.split('.'), kind = t[0], act = t[1], d = op.data;
       if (kind === 'settings') { st.settings[d.key] = d.value; return; }
+      if (kind === 'alias') { st.aliases[d.key] = d.iid; return; }
       if (kind === 'stock') {
         var s = stockOf(d.iid);
         if (act === 'in') s.raw = round9(s.raw + d.qty);
@@ -170,7 +175,19 @@
     return st;
   }
 
-  function F(e, k, dflt) { return e && has(e.fields, k) ? e.fields[k] : dflt; }
+  function F(e, k, dflt) { return e && has(e.fields, k) && e.fields[k] !== undefined ? e.fields[k] : dflt; }
+
+  /* kcal je Einheit: 1. direkt eingetragener Wert, 2. kcal je 100 × Inhalt/100, wenn Bezug (g/ml) passt, 3. sonst unbekannt.
+     Keine Umrechnung zwischen g und ml (Dichte unbekannt). */
+  function kcalPerUnit(it) {
+    var direct = F(it, 'kcal', null);
+    if (direct !== null) return direct;
+    var k100 = F(it, 'kcal100', null), c = F(it, 'content', null), cu = F(it, 'contentUnit', null), kb = F(it, 'kcalBasis', null);
+    if (k100 === null) return null;
+    if (k100 === 0) return 0;
+    if (c === null || !cu || cu !== kb) return null;
+    return round9(k100 * c / 100);
+  }
   function active(map) { return Object.keys(map).map(function (k) { return map[k]; }).filter(function (e) { return !e.deleted; }); }
 
   /* ---------- Status / Warnungen ---------- */
@@ -220,10 +237,10 @@
       var rated = 0;
       items.forEach(function (it) {
         var name = F(it, 'name', '');
-        if (it.conflict && F(it, dim, null) !== null) r.conflicts.push(name); // Konflikt => Untergrenze, auch bei 0
+        if (it.conflict && (dim === 'kcal' ? kcalPerUnit(it) : F(it, 'liter', null)) !== null) r.conflicts.push(name); // Konflikt => Untergrenze, auch bei 0
         if (it.qty <= EPS) return;
         if (!st.settings.countExpired && itemStatus(it, st.settings, today).expired) { r.excludedExpired.push(name); return; }
-        var v = F(it, dim, null);
+        var v = dim === 'kcal' ? kcalPerUnit(it) : F(it, 'liter', null);
         if (v === null) { r.unrated.push(name); return; }
         rated++;
         r.supply = round9(r.supply + it.qty * v);
@@ -253,6 +270,187 @@
     return { auto: auto, manual: manual };
   }
 
+  /* ---------- Kategorien und BLS ---------- */
+  var CATEGORIES = ['Trinkwasser', 'Getränke', 'Getreide, Mehl & Reis', 'Teigwaren & Eier', 'Brot & Backwaren', 'Kartoffeln, Pilze & Stärke',
+    'Hülsenfrüchte, Nüsse & Samen', 'Gemüse', 'Obst', 'Milch & Käse', 'Fleisch', 'Wurst & Fleischwaren', 'Fisch', 'Fette & Öle',
+    'Zucker, Honig & Süßwaren', 'Würzmittel, Salz & Backzutaten', 'Fertiggerichte, Suppen & Saucen', 'Alkoholische Getränke',
+    'Babynahrung', 'Tiernahrung', 'Hygiene', 'Medizin & Erste Hilfe', 'Energie & Licht', 'Werkzeug & Sonstiges'];
+  // Zuordnung der BLS-Hauptgruppe (erster Buchstabe des BLS-Codes) zu den App-Kategorien
+  var BLS_GROUPS = { B: 'Brot & Backwaren', C: 'Getreide, Mehl & Reis', D: 'Brot & Backwaren', E: 'Teigwaren & Eier', F: 'Obst', G: 'Gemüse',
+    H: 'Hülsenfrüchte, Nüsse & Samen', K: 'Kartoffeln, Pilze & Stärke', M: 'Milch & Käse', N: 'Getränke', P: 'Alkoholische Getränke', Q: 'Fette & Öle',
+    R: 'Würzmittel, Salz & Backzutaten', S: 'Zucker, Honig & Süßwaren', T: 'Fisch', U: 'Fleisch', V: 'Fleisch', W: 'Wurst & Fleischwaren',
+    X: 'Fertiggerichte, Suppen & Saucen', Y: 'Fertiggerichte, Suppen & Saucen' };
+  function blsCategory(code, name) {
+    if (code[0] === 'N' && /wasser/i.test(name) && !/(tonic|zucker|gesüßt|aroma)/i.test(name)) return 'Trinkwasser';
+    return BLS_GROUPS[code[0]] || '';
+  }
+  function fold(s) {
+    return String(s || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, ' ').trim();
+  }
+  var BLS_SYN = { nudeln: ['teigwaren'], pasta: ['teigwaren'], spaghetti: ['teigwaren'], dosenbrot: ['konserve'], konserve: ['konserve'], wasser: ['mineralwasser', 'trinkwasser'] };
+  var PREPARED = /\b(gebraten|gekocht|frittiert|gebacken|geduenstet|gegrillt|pochiert|zubereitet|gedaempft|geschmort)\b/;
+  function tokenHit(words, tok) {
+    var best = 0;
+    for (var w = 0; w < words.length; w++) {
+      var x = words[w], first = w === 0, sc = 0;
+      if (x === tok) sc = first ? 70 : 30;
+      else if (x.length > tok.length && x.lastIndexOf(tok) === x.length - tok.length) sc = first ? 40 : 8; // Kompositum: Rapsöl, Speisesalz
+      else if (x.indexOf(tok) === 0) sc = first ? 25 : 10;
+      else if (x.indexOf(tok) > 0) sc = 2;
+      if (sc > best) best = sc;
+    }
+    return best;
+  }
+  function variants(tok) { // einfache Pluralformen: linsen -> linse, nudeln -> nudel
+    var v = [tok];
+    if (tok.length > 4 && /en$/.test(tok)) v.push(tok.slice(0, -1), tok.slice(0, -2));
+    else if (tok.length > 4 && /[ln]$/.test(tok)) v.push(tok.slice(0, -1));
+    return v.concat(BLS_SYN[tok] || []);
+  }
+  /* BLS-Suche: alle Suchwörter müssen vorkommen; ganze Wörter, Wortanfänge, kurze Bezeichnungen und Rohware zuerst. */
+  function searchBls(items, query, limit) {
+    var q = fold(query).split(' ').filter(Boolean);
+    if (!q.length) return [];
+    var res = searchTokens(items, q, 0);
+    if (q.length === 1 && q[0].length >= 7) { // Komposita zerlegen: weizenmehl -> weizen mehl, haferflocken -> hafer flocken
+      for (var k = 3; k <= q[0].length - 3; k++) res = res.concat(searchTokens(items, [q[0].slice(0, k), q[0].slice(k)], 4));
+    }
+    var seen = {}, out = [];
+    res.sort(function (x, y) { return y.score - x.score || x.name.localeCompare(y.name); }).forEach(function (r) { if (!seen[r.code]) { seen[r.code] = 1; out.push(r); } });
+    return out.slice(0, limit || 8);
+  }
+  function searchTokens(items, q, penalty) {
+    var out = [];
+    for (var i = 0; i < items.length; i++) {
+      var n = fold(items[i][1]), words = n.split(' '), sc = 0, ok = true;
+      for (var j = 0; j < q.length; j++) {
+        var alts = variants(q[j]), hit = 0;
+        for (var a = 0; a < alts.length; a++) hit = Math.max(hit, tokenHit(words, alts[a]) - (a ? 3 : 0));
+        if (!hit) { ok = false; break; }
+        sc += hit;
+      }
+      if (!ok) continue;
+      sc -= n.length / 4;
+      if (/\broh\b/.test(n)) sc += 3;
+      if (PREPARED.test(n)) sc -= 10;
+      if (items[i][0][0] === 'X' || items[i][0][0] === 'Y') sc -= 15;
+      out.push({ code: items[i][0], name: items[i][1], kcal100: items[i][2], score: sc - penalty });
+    }
+    return out;
+  }
+
+  /* ---------- Mengenangaben ---------- */
+  function parseQuantity(s) { // "500 g", "1,5 l", "6 x 1,5 l", "250ml" -> { content, unit, packs }
+    if (!s) return null;
+    var m = String(s).toLowerCase().replace(/,/g, '.').match(/(?:(\d+)\s*[x×]\s*)?(\d+(?:\.\d+)?)\s*(kg|g|mg|l|cl|ml)\b/);
+    if (!m) return null;
+    var v = Number(m[2]), u = m[3], f = { kg: [1000, 'g'], g: [1, 'g'], mg: [0.001, 'g'], l: [1000, 'ml'], cl: [10, 'ml'], ml: [1, 'ml'] }[u];
+    return { content: round9(v * f[0]), unit: f[1], packs: m[1] ? Number(m[1]) : 1 };
+  }
+
+  /* ---------- Open Food Facts (Antwort auswerten) ---------- */
+  function parseOffProduct(json) {
+    if (!isObj(json) || json.status !== 1 || !isObj(json.product)) return null;
+    var p = json.product, n = isObj(p.nutriments) ? p.nutriments : {};
+    var name = String(p.product_name_de || p.product_name || '').trim();
+    var brand = String(p.brands || '').split(',')[0].trim();
+    var q = null;
+    if (isNum(Number(p.product_quantity)) && Number(p.product_quantity) > 0 && /^(g|ml|kg|l|cl)$/i.test(p.product_quantity_unit || '')) q = parseQuantity(p.product_quantity + ' ' + p.product_quantity_unit);
+    if (!q) q = parseQuantity(p.quantity);
+    var kcal = null, src = 'Open Food Facts';
+    if (isNum(Number(n['energy-kcal_100g'])) && n['energy-kcal_100g'] !== '' && n['energy-kcal_100g'] !== undefined) kcal = Number(n['energy-kcal_100g']);
+    else if (isNum(Number(n['energy-kj_100g'])) && n['energy-kj_100g'] !== undefined) { kcal = Math.round(Number(n['energy-kj_100g']) / 4.184); src += ' (aus kJ umgerechnet)'; }
+    var basis = q && q.unit === 'ml' ? 'ml' : 'g'; // OFF: flüssige Produkte je 100 ml, sonst je 100 g
+    return { name: (brand && name.toLowerCase().indexOf(brand.toLowerCase()) < 0 ? name + ' (' + brand + ')' : name) || brand, content: q ? q.content : null,
+      contentUnit: q ? q.unit : null, packs: q ? q.packs : 1, kcal100: kcal, kcalBasis: kcal === null ? null : basis, kcalSrc: kcal === null ? null : src };
+  }
+
+  /* ---------- Nährwerttabelle (Texterkennung) ---------- */
+  function parseNutritionKcal(text) {
+    var t = String(text || '').replace(/(\d)[,](\d)/g, '$1.$2').replace(/kca[il1|]/gi, 'kcal').replace(/k[jJ]\b/g, 'kJ').replace(/\bKJ\b/g, 'kJ');
+    var basis = /100\s*m[lI1]/i.test(t) ? 'ml' : (/100\s*g/i.test(t) ? 'g' : null);
+    var pair = /(\d{2,4}(?:\.\d)?)\s*(?:kJ)?\s*[\/|]\s*(\d{1,3}(?:\.\d)?)\s*(?:kcal)?/g, m, best = null;
+    while ((m = pair.exec(t))) {
+      var kj = Number(m[1]), kc = Number(m[2]), ratio = kj / kc;
+      if (kc > 0 && ratio > 3.9 && ratio < 4.4) { best = { kcal100: kc, basis: basis, method: 'kJ/kcal' }; break; }
+    }
+    if (!best) {
+      var direct = /(\d{1,3}(?:\.\d)?)\s*kcal/g;
+      while ((m = direct.exec(t))) { if (Number(m[1]) <= 950) { best = { kcal100: Number(m[1]), basis: basis, method: 'kcal' }; break; } }
+    }
+    if (!best) {
+      var kjOnly = /(\d{2,4}(?:\.\d)?)\s*kJ/.exec(t);
+      if (kjOnly && Number(kjOnly[1]) <= 4000) best = { kcal100: Math.round(Number(kjOnly[1]) / 4.184), basis: basis, method: 'kJ' };
+    }
+    if (best && best.kcal100 === 0 && !/\b0\s*kcal/.test(t)) best = null;
+    return best;
+  }
+
+  /* ---------- Kassenbon ---------- */
+  function receiptKey(s) {
+    return String(s || '').toUpperCase().replace(/Ä/g, 'AE').replace(/Ö/g, 'OE').replace(/Ü/g, 'UE').replace(/ß/g, 'SS')
+      .replace(/[^A-Z0-9 ]+/g, ' ').replace(/\b\d+\b/g, ' ').replace(/\s+/g, ' ').trim();
+  }
+  var RECEIPT_STOP = /^(SUMME|ZU ZAHLEN|ZWISCHENSUMME|GESAMT|TOTAL|BAR|GEGEBEN|RUECKGELD|EC|KARTE|KARTENZAHLUNG|GIROCARD|VISA|MASTERCARD)\b/;
+  var RECEIPT_SKIP = /^(MWST|UST|NETTO|BRUTTO|STEUER|PFAND|LEERGUT|RABATT|PREISVORTEIL|COUPON|BON|KASSE|BEDIENER|DATUM|UHRZEIT|TSE|EUR|ARTIKEL|ANZAHL|POS|SIGNATUR|SERIENNUMMER|KUNDENBELEG|VIELEN DANK|DANKE|TEL|WWW|UID|ST NR|FILIALE|MARKT)\b/;
+  function parseReceipt(text) {
+    var out = [], pending = null;
+    String(text || '').split(/\r?\n/).forEach(function (raw) {
+      if (out.stop) return;
+      var line = raw.replace(/\s+/g, ' ').trim();
+      if (!line) return;
+      var key = receiptKey(line);
+      if (RECEIPT_STOP.test(key)) { out.stop = true; return; }
+      var qm = line.match(/^(\d{1,3})\s*(?:stk|st|x)?\.?\s*[x×*]\s*(\d{1,4}[.,]\d{2})/i);
+      var wm = line.match(/(\d{1,3}[.,]\d{1,3})\s*kg\s*[x×*]/i);
+      if (qm || wm) {
+        var q = qm ? Number(qm[1]) : Number(wm[1].replace(',', '.'));
+        var target = out.length && out[out.length - 1].qty === null && !out[out.length - 1].qtyFromNext ? out[out.length - 1] : null;
+        if (target) { target.qty = q; target.qtyUnit = wm ? 'kg' : null; }
+        else pending = { qty: q, unit: wm ? 'kg' : null };
+        var rest = line.replace(qm ? qm[0] : wm[0], '').trim();
+        if (!/[A-Za-zÄÖÜäöü]{3,}/.test(rest.replace(/EUR|kg|Stk/gi, ''))) return;
+      }
+      var m = line.match(/^(.*?[A-Za-zÄÖÜäöüß]{2,}.*?)\s+(-?\d{1,4}[.,]\d{2})\s*(?:€|EUR)?\s*[A-Z0-9*]?\s*$/);
+      if (!m) return;
+      var name = m[1].replace(/\s+\d{1,3}\s*[x×*]\s*$/, '').trim(), price = Number(m[2].replace(',', '.'));
+      if (price < 0 || RECEIPT_SKIP.test(receiptKey(name)) || !receiptKey(name)) return;
+      var item = { raw: line, name: name, key: receiptKey(name), price: price, qty: null, qtyUnit: null };
+      if (pending) { item.qty = pending.qty; item.qtyUnit = pending.unit; item.qtyFromNext = true; pending = null; }
+      out.push(item);
+    });
+    return out.map(function (x) { return { raw: x.raw, name: x.name, key: x.key, price: x.price, qty: x.qty === null ? 1 : x.qty, qtyUnit: x.qtyUnit }; });
+  }
+  function bigrams(s) { var b = {}; s = s.replace(/ /g, ''); for (var i = 0; i < s.length - 1; i++) b[s.substr(i, 2)] = (b[s.substr(i, 2)] || 0) + 1; return b; }
+  function dice(a, b) {
+    var A = bigrams(a), B = bigrams(b), inter = 0, na = 0, nb = 0, k;
+    for (k in A) { na += A[k]; if (B[k]) inter += Math.min(A[k], B[k]); }
+    for (k in B) nb += B[k];
+    return na + nb ? 2 * inter / (na + nb) : 0;
+  }
+  function tokenScore(rk, ik) { // Kassenbon-Abkürzungen: "BUTT DT MARKEN" ~ "BUTTER DEUTSCHE MARKENBUTTER"
+    var rt = rk.split(' ').filter(function (x) { return x.length >= 3; }), it = ik.split(' ');
+    if (!rt.length) return 0;
+    var hit = rt.filter(function (r) { return it.some(function (i) { return i.indexOf(r) === 0 || r.indexOf(i) === 0 && i.length >= 3; }); }).length;
+    return hit / rt.length;
+  }
+  /* Liefert { status: 'alias'|'ignore'|'suggest'|'unknown', iid, score } */
+  function matchReceiptLine(line, st) {
+    if (has(st.aliases, line.key)) {
+      var a = st.aliases[line.key];
+      if (a === null) return { status: 'ignore', iid: null, score: 1 };
+      if (st.items[a] && !st.items[a].deleted) return { status: 'alias', iid: a, score: 1 };
+    }
+    var best = null;
+    active(st.items).forEach(function (it) {
+      var ik = receiptKey(F(it, 'name', ''));
+      var sc = Math.max(dice(line.key, ik), tokenScore(line.key, ik));
+      if (!best || sc > best.score) best = { iid: it.id, score: sc };
+    });
+    if (best && best.score >= 0.5) return { status: 'suggest', iid: best.iid, score: best.score };
+    return { status: 'unknown', iid: null, score: best ? best.score : 0 };
+  }
+
   /* ---------- Backup / Import ---------- */
   function buildBackup(journal, meta) {
     var j = normalize(journal);
@@ -268,6 +466,7 @@
     if (!Number.isInteger(o.version) || o.version < 1) return { ok: false, code: 'bad_version' };
     if (o.version > FORMAT_VERSION) return { ok: false, code: 'too_new', detail: o.version };
     if (!Array.isArray(o.journal)) return { ok: false, code: 'corrupt_structure' };
+    // Version 1 ist eine Teilmenge von Version 2: keine Umwandlung nötig, wird aber geprüft.
     if (typeof o.checksum !== 'string' || o.checksum !== checksum(o.journal)) return { ok: false, code: 'checksum' };
     if (o.opCount !== undefined && o.opCount !== o.journal.length) return { ok: false, code: 'corrupt_structure' };
     var seen = Object.create(null);
@@ -390,7 +589,32 @@
       test_title: 'Testfunktionen', sim_conflict: 'Konfliktfall simulieren', sim_conflict_hint: 'Legt „Testartikel Konflikt“ mit 10 Einheiten an; zwei Geräte buchen je 8 Entnahmen à 1 Einheit.',
       sim_ok: 'Konfliktfall erzeugt.', tests_link: 'Automatische Tests öffnen',
       info_title: 'Info', info_device: 'Geräte-ID: {d}', info_ops: 'Buchungen im Journal: {n}', info_version: 'Datenformat-Version: {v}',
-      offline_ready: 'Offline verfügbar.', this_device: 'dieses Gerät', initial_stock: 'Anfangsbestand', export_share: 'Export teilen', storage_error: 'Speicher nicht verfügbar. Daten können nicht gesichert werden.', persist_ok: 'Dauerhafter Speicher gewährt.'
+      offline_ready: 'Offline verfügbar.',
+      f_content: 'Inhalt je Einheit', f_contentUnit: 'Maß', energy: 'Energie', f_kcal100: 'kcal je 100', f_basis: 'Bezug', per100g: 'je 100 g', per100ml: 'je 100 ml',
+      f_kcal_override: 'kcal je Einheit festlegen (optional)', hint_kcal_override: 'Nur ausfüllen, wenn der Wert abweichend festgelegt werden soll. Leer = aus Inhalt berechnet.',
+      hint_bls: 'Beim Tippen werden Lebensmittel aus dem Bundeslebensmittelschlüssel vorgeschlagen.', bls_pick: 'Standardwert übernehmen (BLS 4.0, je 100 g):',
+      bls_ml_hint: 'BLS-Werte gelten je 100 g. Bei Inhalt in ml wird nicht umgerechnet – Wert vom Etikett verwenden.',
+      source: 'Quelle: {s}', src_manual: 'manuell', src_label: 'Etikett (Foto, bitte prüfen)', src_from_kj: '(aus kJ umgerechnet)', per_unit: 'Einheit',
+      kcal_calc: '= {k} kcal je {u}', kcal_basis_mismatch: 'Nicht berechenbar: Inhalt und kcal-Bezug passen nicht (g ↔ ml).', kcal_need_content: 'Für die Berechnung fehlt der Inhalt je Einheit.',
+      kcal_unknown: 'kcal je Einheit: nicht bewertbar', fixed: 'festgelegt', kcal100_label: 'kcal je 100 {b}',
+      f_barcode: 'Strichcode (EAN)', err_barcode: 'Ungültiger Strichcode (Prüfziffer).', err_barcode_dup: 'Dieser Strichcode gehört bereits zu einem anderen Artikel.',
+      label_photo: 'Nährwerttabelle fotografieren', label_found: 'Erkannt: {k} kcal je {b} – bitte prüfen.', label_none: 'Kein kcal-Wert erkannt. Bitte von Hand eintragen.', basis_unknown: '100 g/ml (Bezug prüfen)',
+      ocr_running: 'Texterkennung läuft … {p} %', ocr_failed: 'Texterkennung fehlgeschlagen. Beim ersten Mal ist eine Internetverbindung nötig.', ocr_first_hint: 'Beim ersten Mal werden die Erkennungsdaten (ca. 5 MB) geladen.',
+      scan_btn: 'Scannen', scan_in: 'Scannen & einlagern', scan_title: 'Strichcode scannen', scan_starting: 'Kamera wird gestartet …', scan_hint: 'Strichcode waagerecht ins Bild halten.',
+      scan_nocam: 'Kamera nicht verfügbar. Foto aufnehmen oder Nummer eingeben.', scan_photo: 'Foto aufnehmen', scan_photo_running: 'Foto wird ausgewertet …',
+      scan_photo_fail: 'Kein Strichcode erkannt. Näher heran, scharf und waagerecht fotografieren oder Nummer eingeben.', scan_manual: 'Nummer eingeben',
+      lookup_running: 'Produkt wird gesucht …', lookup_local: 'Daten aus einem früheren Artikel übernommen.', lookup_off: 'Daten von Open Food Facts – bitte prüfen.',
+      lookup_notfound: 'Produkt nicht gefunden. Name eingeben, Standardwert wählen oder Nährwerttabelle fotografieren.', lookup_offline: 'Offline: Produkt kann nicht nachgeschlagen werden. Bitte Angaben ergänzen.',
+      lookup_error: 'Produktdatenbank nicht erreichbar. Bitte Angaben ergänzen.', off_multipack: 'Mehrfachpackung ({n} Stück) – Inhalt gilt je Einzelpackung.',
+      receipt_btn: 'Kassenbon', receipt_title: 'Kassenbon', receipt_none: 'Kein Kassenbon geladen.', receipt_ocr: 'Kassenbon wird gelesen …',
+      receipt_found: '{n} Positionen erkannt.', receipt_open: '{n} noch offen – bitte zuordnen oder ignorieren.', receipt_item: 'Artikel', receipt_choose: '– bitte wählen –',
+      receipt_new: '+ Neuer Artikel …', receipt_ignore: 'Ignorieren (merken)', receipt_weight: 'Bon: {q} kg', receipt_book: 'Einbuchen', receipt_discard: 'Verwerfen',
+      receipt_text: 'Erkannter Text', receipt_nolines: 'Keine Positionen erkannt. Bon gerade und gut beleuchtet fotografieren.', receipt_note: 'Kassenbon', receipt_booked: '{n} Positionen eingebucht.',
+      rs_alias: 'bekannt', rs_new: 'neu angelegt', rs_suggest: 'Vorschlag', rs_unknown: 'unbekannt', rs_ignore: 'ignoriert',
+      recog_title: 'Erkennung', off_privacy: 'Strichcode-Suche: Nur bei unbekannten Strichcodes wird die Nummer an Open Food Facts gesendet (technisch bedingt mit IP-Adresse und Browserkennung). Bestand, Haushalt und alle anderen Daten bleiben auf dem Gerät.',
+      ocr_info: 'Texterkennung (Kassenbon, Nährwerttabelle) läuft vollständig auf dem Gerät. Fotos werden nicht gespeichert.',
+      ocr_preload: 'Texterkennung offline bereitstellen', ocr_preload_running: 'Erkennungsdaten werden geladen …', ocr_preload_ok: 'Texterkennung ist offline verfügbar.', ocr_preload_fail: 'Laden fehlgeschlagen. Bitte mit Internet erneut versuchen.',
+      bls_source: 'Standardwerte: {s}', this_device: 'dieses Gerät', initial_stock: 'Anfangsbestand', export_share: 'Export teilen', storage_error: 'Speicher nicht verfügbar. Daten können nicht gesichert werden.', persist_ok: 'Dauerhafter Speicher gewährt.'
     }
   };
   function t(key, params, lang) {
@@ -403,6 +627,8 @@
   return {
     FORMAT: FORMAT, FORMAT_VERSION: FORMAT_VERSION, DEFAULT_SETTINGS: DEFAULT_SETTINGS, OP_TYPES: Object.keys(OP_TYPES),
     validateOp: validateOp, makeOp: makeOp, normalize: normalize, computeState: computeState, field: F, active: active,
+    kcalPerUnit: kcalPerUnit, CATEGORIES: CATEGORIES, blsCategory: blsCategory, searchBls: searchBls, fold: fold, parseQuantity: parseQuantity,
+    parseOffProduct: parseOffProduct, parseNutritionKcal: parseNutritionKcal, parseReceipt: parseReceipt, matchReceiptLine: matchReceiptLine, receiptKey: receiptKey,
     itemStatus: itemStatus, warnings: warnings, reach: reach, floor1: floor1, shoppingList: shoppingList,
     buildBackup: buildBackup, parseBackup: parseBackup, planImport: planImport, checksum: checksum, canonical: canonical,
     daysBetween: daysBetween, parseNumber: parseNumber, isDate: isDate, TEXT: TEXT, t: t

@@ -132,3 +132,29 @@ dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .toast.show { opacity: 1; }
 .toast.err { background: var(--danger); color: #fff; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* Erkennung, Formular-Erweiterungen */
+.small { font-size: .85rem; }
+.note { background: var(--warn-bg); color: var(--warn-fg); padding: 10px 12px; border-radius: 10px; margin: 0 0 12px; }
+.calc { font-weight: 700; margin: 4px 0 12px; }
+.pair { display: grid; grid-template-columns: 1fr minmax(110px, 40%); gap: 10px; align-items: start; }
+.lbl-spacer { display: block; margin-bottom: 4px; line-height: 1.45; }
+.pair .btn { width: 100%; }
+.suggest .list { border: 1px solid var(--line); border-radius: 10px; margin: -6px 0 12px; }
+.sugg { display: block; width: 100%; text-align: left; min-height: var(--tap); padding: 10px 12px; background: var(--surface); color: var(--text);
+  border: 0; font: inherit; cursor: pointer; }
+.sugg:hover { background: var(--bg); }
+.b-good { background: #d8f0df; color: #14532d; }
+:root[data-theme="dark"] .b-good { background: #1d3a28; color: #b6f0c8; }
+@media (prefers-color-scheme: dark) { :root[data-theme="auto"] .b-good { background: #1d3a28; color: #b6f0c8; } }
+.scandlg { padding: 14px; }
+.scanview { position: relative; background: #000; border-radius: 12px; overflow: hidden; aspect-ratio: 4 / 3; margin-bottom: 10px; }
+.scanview video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.scanframe { position: absolute; left: 5%; right: 5%; top: 20%; bottom: 20%; border: 3px solid rgba(255, 255, 255, .85); border-radius: 10px; box-shadow: 0 0 0 999px rgba(0, 0, 0, .25); }
+.rline { padding: 12px; }
+.rline p { margin: 0 0 8px; overflow-wrap: anywhere; }
+.rlines > li { border: 1px solid var(--line); margin-bottom: 10px; }
+code, .ocrtext { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .9rem; }
+.ocrtext { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 50vh; overflow: auto; }
+progress { width: 100%; height: 18px; }
+details summary { min-height: var(--tap); display: flex; align-items: center; cursor: pointer; font-weight: 600; }

@@ -1,0 +1,2 @@
+Texterkennung: Tesseract.js (Apache License 2.0), tesseract.js-core (Apache License 2.0),
+Sprachdaten deu.traineddata (tessdata, Apache License 2.0). Unverändert übernommen aus vendor/ocr der Schlagkartei.

@@ -6,7 +6,7 @@
   'use strict';
 
   var FORMAT = 'notvorrat-backup';
-  var FORMAT_VERSION = 8; // 8: eigene Kategorien; 7: Chargen mit eigenem MHD; 6: Verbrauch pro Monat, Lernhinweise; 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle; 4: eigenes Wasser-Ziel; 5: Aufgaben je Lagerort
+  var FORMAT_VERSION = 9; // 9: Geburtsjahr/Geschlecht/PAL je Person, Einfrieren, Gefrierort; 8: eigene Kategorien; 7: Chargen mit eigenem MHD; 6: Verbrauch pro Monat, Lernhinweise; 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle; 4: eigenes Wasser-Ziel; 5: Aufgaben je Lagerort
   var EPS = 1e-9;
 
   var DEFAULT_SETTINGS = {
@@ -60,7 +60,9 @@
 
   /* ---------- Operationen ---------- */
   var FIELD_RULES = {
-    person: { name: function (v) { return isStr(v, 100); }, kcal: function (v) { return isNullOr(v, isNonNeg); }, liter: function (v) { return isNullOr(v, isNonNeg); } },
+    person: { name: function (v) { return isStr(v, 100); }, kcal: function (v) { return isNullOr(v, isNonNeg); }, liter: function (v) { return isNullOr(v, isNonNeg); },
+      birthYear: function (v) { return v === null || (Number.isInteger(v) && v >= 1900 && v <= 2200); }, sex: function (v) { return v === null || v === 'm' || v === 'w'; },
+      pal: function (v) { return v === null || v === 1.4 || v === 1.6 || v === 1.8; } },
     item: {
       name: function (v) { return isStr(v, 200); }, category: function (v) { return isStr(v, 100); }, unit: function (v) { return isStr(v, 40); },
       lid: function (v) { return isNullOr(v, isId); }, mhd: function (v) { return isNullOr(v, isDate); },
@@ -69,7 +71,7 @@
       exchangeMonths: isMonths, cleanMonths: isMonths, usePerMonth: function (v) { return isNullOr(v, isPos); },
       kcalSrc: function (v) { return isNullOr(v, function (x) { return isStr(x, 200); }); }, barcode: function (v) { return v === null || (typeof v === 'string' && /^\d{8,14}$/.test(v)); }
     },
-    location: { name: function (v) { return isStr(v, 100); } },
+    location: { name: function (v) { return isStr(v, 100); }, freezer: function (v) { return typeof v === 'boolean'; } },
     category: { name: function (v) { return isStr(v, 60) && v.trim() !== ''; } },
     task: { lid: isId, name: function (v) { return isStr(v, 100) && v.trim() !== ''; }, months: function (v) { return Number.isInteger(v) && v >= 1 && v <= 240; } },
     shop: { name: function (v) { return isStr(v, 200); }, qty: function (v) { return isNullOr(v, isPos); }, unit: function (v) { return isStr(v, 40); }, note: function (v) { return isStr(v, 500); } }
@@ -120,6 +122,8 @@
     //      null = Charge ohne Datum, 'JJJJ-MM-TT' = Charge mit diesem MHD
     'stock.in': function (d) { return isId(d.iid) && isPos(d.qty) && okNote(d) && okMhd(d); },
     'stock.out': function (d) { return isId(d.iid) && isPos(d.qty) && okNote(d) && okMhd(d); },
+    // Einfrieren: Menge einer Charge bekommt ein neues Datum (Einfriertag + Lagerdauer); kein Verbrauch, kein Zugang
+    'stock.freeze': function (d) { return isId(d.iid) && isPos(d.qty) && okMhd(d) && isDate(d.newMhd) && isDate(d.date); },
     'stock.correct': function (d) { return isId(d.iid) && isNonNeg(d.qty) && okNote(d) && okMhd(d); },
     'alias.set': function (d) { return typeof d.key === 'string' && d.key.length > 0 && d.key.length <= 120 && (d.iid === null || isId(d.iid)); },
     'settings.set': function (d) { return typeof d.key === 'string' && has(SETTING_RULES, d.key) && SETTING_RULES[d.key](d.value); }
@@ -189,6 +193,11 @@
         var s = stockOf(d.iid), b = s.batches, itm = st.items[d.iid], itemMhd = itm ? F(itm, 'mhd', null) : null;
         var key = d.mhd === undefined || d.mhd === null ? '' : d.mhd;
         if (act === 'in') b[key] = round9((b[key] || 0) + d.qty);
+        else if (act === 'freeze') {
+          if (d.mhd !== undefined) b[key] = round9((b[key] || 0) - d.qty); else takeFefo(b, d.qty, itemMhd);
+          b[d.newMhd] = round9((b[d.newMhd] || 0) + d.qty);
+          (s.frozen || (s.frozen = {}))[d.newMhd] = d.date;
+        }
         else if (act === 'out') {
           if (d.mhd !== undefined) b[key] = round9((b[key] || 0) - d.qty);
           else takeFefo(b, d.qty, itemMhd);
@@ -222,7 +231,7 @@
       it.raw = s.raw; it.qty = Math.max(0, s.raw); it.conflict = s.conflict; it.history = s.history;
       var im = F(it, 'mhd', null);
       it.batches = Object.keys(s.batches).filter(function (k) { return s.batches[k] > EPS; }).map(function (k) {
-        return { mhd: k || null, effMhd: k || im || null, qty: s.batches[k], legacy: !k };
+        return { mhd: k || null, effMhd: k || im || null, qty: s.batches[k], legacy: !k, frozenOn: (s.frozen && k && s.frozen[k]) || null };
       }).sort(function (a, b) { return (a.effMhd || '9999-99-99') < (b.effMhd || '9999-99-99') ? -1 : (a.effMhd || '9999-99-99') > (b.effMhd || '9999-99-99') ? 1 : 0; });
       var cr = st.care[iid] || { exchange: null, clean: null, history: [] };
       it.lastExchange = cr.exchange; it.lastClean = cr.clean; it.careHistory = cr.history;
@@ -382,6 +391,51 @@
      Werte fehlen (null) => "nicht bewertbar"; Wert 0 => wird mit 0 gezählt.
      Jede Artikelmenge wird je Dimension genau einmal gezählt; Konfliktbestände
      zählen mit der Untergrenze max(0, Buchungssaldo). */
+  /* ---------- Personen: kcal-Tagesbedarf ----------
+     Eigener Wert hat Vorrang. Sonst Richtwert der DGE nach Alter (aus Geburtsjahr), Geschlecht und PAL.
+     Quelle: DGE, Referenzwerte Energie (dge.de/wissenschaft/referenzwerte/energie, Ableitung 2015);
+     Säuglinge (PAL-unabhängig, 4 bis unter 12 Monate): DGE-FAQ Energie 2015.
+     Geschlecht unbekannt: höherer Wert (Reichweite eher zu knapp als zu großzügig). PAL unbekannt: 1,6. */
+  var DGE_KCAL = [ // [bis unter Alter, PAL1.4 m, w, PAL1.6 m, w, PAL1.8 m, w]
+    [1, 700, 600, 700, 600, 700, 600], [4, 1200, 1100, 1300, 1200, null, null], [7, 1400, 1300, 1600, 1500, 1800, 1700],
+    [10, 1700, 1500, 1900, 1800, 2100, 2000], [13, 1900, 1700, 2200, 2000, 2400, 2200], [15, 2300, 1900, 2600, 2200, 2900, 2500],
+    [19, 2600, 2000, 3000, 2300, 3400, 2600], [25, 2400, 1900, 2800, 2200, 3100, 2500], [51, 2300, 1800, 2700, 2100, 3000, 2400],
+    [65, 2200, 1700, 2500, 2000, 2800, 2200], [999, 2100, 1700, 2500, 1900, 2800, 2100]];
+  var DGE_SRC = 'DGE-Richtwert Energiezufuhr (Referenzwerte, Stand Ableitung 2015)';
+  function personAge(p, today) { var by = F(p, 'birthYear', null); return by === null ? null : Math.max(0, Number(String(today).slice(0, 4)) - by); }
+  function personKcal(p, today) {
+    var own = F(p, 'kcal', null);
+    if (own !== null) return { kcal: own, source: 'own', age: personAge(p, today) };
+    var age = personAge(p, today); if (age === null) return { kcal: null, source: null, age: null };
+    var row = DGE_KCAL.filter(function (r) { return age < r[0]; })[0], pal = F(p, 'pal', null) || 1.6, sex = F(p, 'sex', null);
+    var col = pal === 1.4 ? 1 : pal === 1.8 ? 5 : 3;
+    if (row[col] === null) col = 3; // 1 bis unter 4 Jahre: kein Wert für PAL 1,8 -> 1,6
+    var m = row[col], w = row[col + 1];
+    return { kcal: sex === 'm' ? m : sex === 'w' ? w : Math.max(m, w), source: 'dge', age: age, pal: pal, sex: sex };
+  }
+  function personNeed(p, dim, today) { return dim === 'kcal' ? personKcal(p, today).kcal : F(p, dim, null); }
+
+  /* ---------- Einfrieren: Lagerdauer bei −18 °C (Richt-/Erfahrungswerte, jeweils unterer Wert) ---------- */
+  var FREEZE = [
+    [/frischk(ä|ae)se|quark/i, 10, 'Verbraucherzentrale NRW: 10–12 Monate'],
+    [/butter/i, 6, 'Verbraucherzentrale NRW: 6–9 Monate'],
+    [/(hart|schnitt)k(ä|ae)se|gouda|emmentaler|bergk(ä|ae)se|parmesan|gerieben|\bk(ä|ae)se\b/i, 2, 'Verbraucherzentrale NRW: 2–4 Monate'],
+    [/hack/i, 1, 'Verbraucherzentrale (lt. Öko-Test): 1–3 Monate (mager), 1 Monat (fett)'],
+    [/rind/i, 10, 'Verbraucherzentrale (lt. Öko-Test): 10–12 Monate'],
+    [/kalb/i, 9, 'Verbraucherzentrale (lt. Öko-Test): 9–12 Monate'],
+    [/schwein/i, 4, 'Verbraucherzentrale (lt. Öko-Test): 6–8 Monate mager, 4 Monate fett'],
+    [/h(ä|ae)hnchen|huhn|geflügel|pute/i, 8, 'Verbraucherzentrale (lt. Öko-Test): 8–10 Monate'],
+    [/lachs|makrele|hering|thunfisch/i, 2, 'BZfE (lt. Öko-Test): fetter Seefisch 2 Monate'],
+    [/kabeljau|scholle|seelachs|seehecht|fisch/i, 5, 'BZfE (lt. Öko-Test): magerer Seefisch 5 Monate'],
+    [/kr(ä|ae)uter|petersilie|schnittlauch|basilikum|dill/i, 3, 'Verbraucherzentrale Niedersachsen: 3–4 Monate']
+  ];
+  var FREEZE_CAT = { 'Gemüse': [6, 'Verbraucherzentrale Niedersachsen: 6–12 Monate'], 'Obst': [9, 'Verbraucherzentrale Niedersachsen: 9–12 Monate'] };
+  function freezeSuggest(name, category) {
+    for (var i = 0; i < FREEZE.length; i++) if (FREEZE[i][0].test(name || '')) return { months: FREEZE[i][1], src: FREEZE[i][2] };
+    if (FREEZE_CAT[category]) return { months: FREEZE_CAT[category][0], src: FREEZE_CAT[category][1] };
+    return null;
+  }
+
   function reach(st, today) {
     var persons = active(st.persons), items = active(st.items), res = {};
     ['kcal', 'liter'].forEach(function (dim) {
@@ -389,8 +443,8 @@
         unrated: [], conflicts: [], excludedExpired: [], missingPersons: [], target: dim === 'kcal' ? st.settings.targetDays : st.settings.targetDaysWater, meetsTarget: null };
       if (persons.length === 0) { r.status = 'not_ratable'; r.reason = 'no_persons'; }
       else {
-        r.missingPersons = persons.filter(function (p) { return F(p, dim, null) === null; }).map(function (p) { return F(p, 'name', ''); });
-        var need = persons.reduce(function (a, p) { return a + (F(p, dim, null) || 0); }, 0);
+        r.missingPersons = persons.filter(function (p) { return personNeed(p, dim, today) === null; }).map(function (p) { return F(p, 'name', ''); });
+        var need = persons.reduce(function (a, p) { return a + (personNeed(p, dim, today) || 0); }, 0);
         if (r.missingPersons.length) { r.status = 'not_ratable'; r.reason = 'person_missing'; }
         else if (need <= EPS) { r.status = 'not_ratable'; r.reason = 'need_zero'; }
         else r.need = round9(need);
@@ -963,7 +1017,14 @@
       shop_title: 'Einkaufsliste', shop_auto: 'Automatisch (unter Mindestbestand)', shop_manual: 'Manuell', shop_add: 'Eintrag hinzufügen', shop_empty: 'Keine Einträge.',
       shop_book: 'Zugang buchen', shop_done: 'Erledigt', shop_need: 'fehlt: {q}',
       household_title: 'Haushalt', person_add: 'Person hinzufügen', person_new: 'Neue Person', person_edit: 'Person bearbeiten', no_persons: 'Noch keine Personen.',
-      p_kcal: 'Tagesbedarf kcal', p_liter: 'Tagesbedarf Liter Trinkwasser', p_hint: 'Werte selbst festlegen. Leer = unbekannt.',
+      p_kcal: 'Eigener kcal-Tagesbedarf (optional)', p_kcal_hint: 'Leer = automatisch nach Alter (DGE-Richtwert). Eigener Wert hat Vorrang.', p_liter: 'Tagesbedarf Liter Trinkwasser', p_hint: 'Der kcal-Bedarf passt sich jedes Jahr automatisch dem Alter an.',
+      p_src: 'Automatische kcal-Werte: {s}. Alter aus dem Geburtsjahr; Wechsel jeweils zum 1. Januar.', p_birthYear: 'Geburtsjahr', p_sex: 'Geschlecht', sex_none: 'keine Angabe (höherer Wert)', sex_m: 'männlich', sex_w: 'weiblich',
+      p_pal: 'Aktivität', pal_14: 'wenig (überwiegend sitzend, PAL 1,4)', pal_16: 'mittel (PAL 1,6)', pal_18: 'viel (überwiegend stehend/gehend, PAL 1,8)',
+      p_kcal_dge: '{k} kcal · DGE-Richtwert, {a} Jahre', p_kcal_own: '{k} kcal · eigener Wert', err_year: 'Jahr zwischen 1900 und heute.',
+      f_freezer: 'Gefrierort (Gefrierschrank/-truhe)', freeze: 'Einfrieren', freeze_title: 'Einfrieren', freeze_months: 'Lagerdauer im Gefrierschrank (Monate)',
+      freeze_hint_src: 'Vorschlag: {m} Monate ({s}, bei −18 °C).', freeze_hint_none: 'Kein Richtwert hinterlegt – bitte selbst festlegen.',
+      freeze_new: 'Neues Datum: {d}', freeze_move: 'Lagerort auf „{l}“ ändern', frozen_on: 'eingefroren am {d}', freeze_ok: 'Eingefroren.',
+      f_freeze_batch: 'Welche Charge?', f_freeze_date: 'Eingefroren am',
       target_days: 'Ziel Lebensmittel: Vorrat für … Tage', target_days_water: 'Ziel Trinkwasser: Vorrat für … Tage', target_days_water_hint: 'Getrennt einstellbar, z. B. kürzer als bei Lebensmitteln. Leer = kein Ziel.', target_days_hint: 'Leer = kein Ziel.', confirm_delete_person: '„{name}“ entfernen?',
       more_title: 'Mehr', locations_title: 'Lagerorte', location_add: 'Lagerort hinzufügen', location_new: 'Neuer Lagerort', no_locations: 'Noch keine Lagerorte.',
       location_in_use: 'Lagerort wird von {n} Artikel(n) verwendet und kann nicht gelöscht werden.', confirm_delete_location: '„{name}“ löschen?',
@@ -1071,7 +1132,7 @@
     kcalPerUnit: kcalPerUnit, kcalExplain: kcalExplain, kcalSuspect: kcalSuspect, contentOf: contentOf, literPerUnit: literPerUnit, blsShortName: blsShortName, CATEGORIES: CATEGORIES, blsCategory: blsCategory, searchBls: searchBls, fold: fold, parseQuantity: parseQuantity,
     parseOffProduct: parseOffProduct, parseProductFront: parseProductFront, findQuantity: findQuantity, parseProductBack: parseProductBack, guessCategory: guessCategory, parseNutritionKcal: parseNutritionKcal, parseReceipt: parseReceipt, matchReceiptLine: matchReceiptLine, receiptKey: receiptKey,
     itemStatus: itemStatus, warnings: warnings, careStatus: careStatus, addMonths: addMonths, usageStats: usageStats, kcalUsage: kcalUsage, monthly: monthly, seasonFactors: seasonFactors, itemSeason: itemSeason, windowFactor: windowFactor,
-    seasonalDays: seasonalDays, advice: advice, supplies: supplies, MONTH_DAYS: MONTH_DAYS, taskList: taskList, kcalRelevant: kcalRelevant, literRelevant: literRelevant, reach: reach, floor1: floor1, shoppingList: shoppingList,
+    seasonalDays: seasonalDays, personKcal: personKcal, personAge: personAge, DGE_SRC: DGE_SRC, freezeSuggest: freezeSuggest, advice: advice, supplies: supplies, MONTH_DAYS: MONTH_DAYS, taskList: taskList, kcalRelevant: kcalRelevant, literRelevant: literRelevant, reach: reach, floor1: floor1, shoppingList: shoppingList,
     buildBackup: buildBackup, parseBackup: parseBackup, planImport: planImport, checksum: checksum, canonical: canonical,
     daysBetween: daysBetween, parseNumber: parseNumber, isDate: isDate, TEXT: TEXT, t: t
   };

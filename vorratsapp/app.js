@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.8.9';
+  var APP_VERSION = '0.9.0';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -463,7 +463,8 @@
       '<dt>' + esc(t('min_label')) + '</dt><dd>' + v(F(it, 'minStock', null)) + '</dd>' + usageFacts(it) + '</dl></section>' +
       '<div class="btnrow"><button class="btn primary" data-act="book" data-kind="in" data-iid="' + esc(iid) + '">+ ' + esc(t('b_in')) + '</button>' +
       '<button class="btn primary" data-act="book" data-kind="out" data-iid="' + esc(iid) + '">− ' + esc(t('b_out')) + '</button>' +
-      '<button class="btn" data-act="book" data-kind="correct" data-iid="' + esc(iid) + '">= ' + esc(t('b_correct')) + '</button></div>' +
+      '<button class="btn" data-act="book" data-kind="correct" data-iid="' + esc(iid) + '">= ' + esc(t('b_correct')) + '</button>' +
+      (it.qty > 0 ? '<button class="btn" data-act="freeze" data-iid="' + esc(iid) + '">❄ ' + esc(t('freeze')) + '</button>' : '') + '</div>' +
       '<div class="btnrow"><button class="btn" data-act="item-edit" data-iid="' + esc(iid) + '">' + esc(t('edit')) + '</button>' +
       '<button class="btn danger-outline" data-act="item-delete" data-iid="' + esc(iid) + '">' + esc(t('delete')) + '</button></div>' +
       careSection(it) +
@@ -559,10 +560,11 @@
       '<section class="card"><h2>' + esc(t('household_title')) + ' <span class="count">' + ps.length + '</span></h2>' +
       '<button class="btn primary wide" data-act="person-new">+ ' + esc(t('person_add')) + '</button>' +
       (ps.length ? '<ul class="list">' + ps.map(function (p) {
-        return '<li class="row"><span class="grow"><strong>' + esc(F(p, 'name')) + '</strong><br><span class="muted">' + esc(v(F(p, 'kcal', null), 'kcal') + ' · ' + v(F(p, 'liter', null), 'l')) + '</span></span>' +
+        var pk = C.personKcal(p, today()), kt = pk.kcal === null ? t('unknown') + ' kcal' : pk.source === 'own' ? t('p_kcal_own', { k: num(pk.kcal) }) : t('p_kcal_dge', { k: num(pk.kcal), a: pk.age });
+        return '<li class="row"><span class="grow"><strong>' + esc(F(p, 'name')) + '</strong><br><span class="muted">' + esc(kt + ' · ' + v(F(p, 'liter', null), 'l')) + '</span></span>' +
           '<button class="btn small" data-act="person-edit" data-pid="' + esc(p.id) + '" aria-label="' + esc(t('edit') + ': ' + F(p, 'name')) + '">' + esc(t('edit')) + '</button>' +
           '<button class="btn small danger-outline" data-act="person-delete" data-pid="' + esc(p.id) + '" aria-label="' + esc(t('delete') + ': ' + F(p, 'name')) + '">✕</button></li>';
-      }).join('') + '</ul>' : '<p class="muted">' + esc(t('no_persons')) + '</p>') +
+      }).join('') + '</ul><p class="hint">' + esc(t('p_src', { s: C.DGE_SRC })) + '</p>' : '<p class="muted">' + esc(t('no_persons')) + '</p>') +
       (r.kcal.need !== null || r.liter.need !== null ? '<p class="muted">' + esc(t('need_per_day', { need: (r.kcal.need !== null ? num(r.kcal.need) + ' kcal' : t('not_ratable')) + ' · ' + (r.liter.need !== null ? num(r.liter.need) + ' l' : t('not_ratable')) })) + '</p>' : '') +
       '</section>';
   }
@@ -924,7 +926,45 @@
   }
 
   function unitVal(f) { var u = f.elements.unit.value; return u === '__newunit' ? (f.elements.newunit.value || '').trim().replace(/\s+/g, ' ') : u; }
-  function batchLabel(bt, unit) { return num(bt.qty) + ' ' + unit + ' · ' + (bt.effMhd ? t('mhd_label') + ' ' + fmtDate(bt.effMhd) : t('no_mhd')); }
+  function batchLabel(bt, unit) { return num(bt.qty) + ' ' + unit + ' · ' + (bt.effMhd ? t('mhd_label') + ' ' + fmtDate(bt.effMhd) : t('no_mhd')) + (bt.frozenOn ? ' · ❄ ' + t('frozen_on', { d: fmtDate(bt.frozenOn) }) : ''); }
+  function freezeDialog(iid) {
+    var it = state.items[iid]; if (!it || it.deleted || !(it.qty > 0)) return;
+    var unit = F(it, 'unit', ''), bts = it.batches || [], sug = C.freezeSuggest(F(it, 'name', ''), F(it, 'category', ''));
+    var freezers = activeSorted(state.locations).filter(function (l) { return F(l, 'freezer', false); });
+    var curLid = F(it, 'lid', null), inFreezer = freezers.some(function (l) { return l.id === curLid; });
+    var body = '<p class="muted">' + esc(F(it, 'name')) + '</p>' +
+      (bts.length > 1 ? field({ name: 'batch', label: t('f_freeze_batch'), type: 'select', value: '0', options: bts.map(function (bt, i) { return [String(i), batchLabel(bt, unit)]; }) }) : '') +
+      field({ name: 'qty', label: t('f_amount') + (unit ? ' (' + unit + ')' : ''), type: 'num', required: true, value: String(bts.length ? bts[0].qty : it.qty).replace('.', ',') }) +
+      field({ name: 'date', label: t('f_freeze_date'), type: 'date', value: today(), required: true }) +
+      field({ name: 'months', label: t('freeze_months'), type: 'int', required: true, value: sug ? sug.months : '', hint: sug ? t('freeze_hint_src', { m: sug.months, s: sug.src }) : t('freeze_hint_none') }) +
+      '<p class="calc" id="freezeNew" aria-live="polite"></p>' +
+      (freezers.length && !inFreezer ? field({ name: 'move', type: 'checkbox', label: t('freeze_move', { l: F(freezers[0], 'name') }), value: bts.length <= 1 }) : '');
+    return openDialog({
+      title: t('freeze_title'), body: body, submitLabel: t('freeze'),
+      onInit: function (f) {
+        function upd() {
+          var m = parseInt(val(f, 'months'), 10), dt = val(f, 'date'), out = f.querySelector('#freezeNew');
+          out.textContent = C.isDate(dt) && m > 0 ? t('freeze_new', { d: fmtDate(C.addMonths(dt, m)) }) : '';
+        }
+        f.addEventListener('input', upd); f.addEventListener('change', upd);
+        if (f.elements.batch) f.elements.batch.addEventListener('change', function () { f.elements.qty.value = String(bts[Number(val(f, 'batch'))].qty).replace('.', ','); });
+        upd();
+      },
+      onSubmit: function (f) {
+        var e = {}, bt = f.elements.batch ? bts[Number(val(f, 'batch'))] : (bts.length === 1 ? bts[0] : null);
+        var q = C.parseNumber(val(f, 'qty')), max = bt ? bt.qty : it.qty, dt = val(f, 'date'), m = optInt(f, 'months', e, 1, 120);
+        if (q === null || isNaN(q) || q <= 0) e.qty = t('err_positive'); else if (q > max + 1e-9) e.qty = t('err_exceeds', { qty: num(max) });
+        if (!C.isDate(dt)) e.date = t('err_date'); else if (dt > today()) e.date = t('err_future');
+        if (!m && !e.months) e.months = t('err_required');
+        if (hasErr(e)) return e;
+        var d = { iid: iid, qty: q, newMhd: C.addMonths(dt, m), date: dt };
+        if (bt) d.mhd = bt.mhd;
+        var list = [mk('stock.freeze', d)];
+        if (f.elements.move && f.elements.move.checked) list.push(mk('item.upsert', { iid: iid, lid: freezers[0].id }));
+        return commit(list, t('freeze_ok'));
+      }
+    });
+  }
   function bookDialog(iid, kind, preset) {
     var it = state.items[iid]; if (!it || it.deleted) return;
     var unit = F(it, 'unit', ''), bts = it.batches || [];
@@ -960,11 +1000,27 @@
     return openDialog({
       title: t(isNew ? 'person_new' : 'person_edit'),
       body: '<p class="hint">' + esc(t('p_hint')) + '</p>' + field({ name: 'name', label: t('f_name'), required: true, value: F(p, 'name', ''), autofocus: true }) +
-        field({ name: 'kcal', label: t('p_kcal'), type: 'num', value: numv('kcal') }) + field({ name: 'liter', label: t('p_liter'), type: 'num', value: numv('liter') }),
+        field({ name: 'birthYear', label: t('p_birthYear'), type: 'int', value: F(p, 'birthYear', null) === null ? '' : String(F(p, 'birthYear')) }) +
+        field({ name: 'sex', label: t('p_sex'), type: 'select', value: F(p, 'sex', null) || '', options: [['', t('sex_none')], ['w', t('sex_w')], ['m', t('sex_m')]] }) +
+        field({ name: 'pal', label: t('p_pal'), type: 'select', value: String(F(p, 'pal', null) || 1.6), options: [['1.4', t('pal_14')], ['1.6', t('pal_16')], ['1.8', t('pal_18')]] }) +
+        '<p class="calc" id="pKcal" aria-live="polite"></p>' +
+        field({ name: 'kcal', label: t('p_kcal'), type: 'num', value: numv('kcal'), hint: t('p_kcal_hint') }) + field({ name: 'liter', label: t('p_liter'), type: 'num', value: numv('liter') }),
+      onInit: function (f) {
+        function upd() {
+          var by = parseInt(val(f, 'birthYear'), 10), own = C.parseNumber(val(f, 'kcal'));
+          var fake = { fields: { birthYear: by >= 1900 ? by : null, sex: val(f, 'sex') || null, pal: Number(val(f, 'pal')), kcal: own !== null && !isNaN(own) ? own : null } };
+          var r = C.personKcal(fake, today()), out = f.querySelector('#pKcal');
+          out.textContent = r.kcal === null ? '' : r.source === 'own' ? t('p_kcal_own', { k: num(r.kcal) }) : t('p_kcal_dge', { k: num(r.kcal), a: r.age });
+        }
+        f.addEventListener('input', upd); f.addEventListener('change', upd); upd();
+      },
       onSubmit: function (f) {
         var e = {}, name = val(f, 'name');
         if (!name) e.name = t('err_required');
-        var d = { pid: isNew ? nid('p') : p.id, name: name, kcal: optNum(f, 'kcal', e), liter: optNum(f, 'liter', e) };
+        var by = optInt(f, 'birthYear', e, 1900, Number(today().slice(0, 4)));
+        if (e.birthYear) e.birthYear = t('err_year');
+        var d = { pid: isNew ? nid('p') : p.id, name: name, kcal: optNum(f, 'kcal', e), liter: optNum(f, 'liter', e),
+          birthYear: by === undefined ? null : by, sex: val(f, 'sex') || null, pal: Number(val(f, 'pal')) };
         if (hasErr(e)) return e;
         return commit([mk('person.upsert', d)], t('saved_ok'));
       }
@@ -974,11 +1030,12 @@
   function locationForm(l) {
     var isNew = !l;
     return openDialog({
-      title: t(isNew ? 'location_new' : 'edit'), body: field({ name: 'name', label: t('f_name'), required: true, value: F(l, 'name', ''), autofocus: true }),
+      title: t(isNew ? 'location_new' : 'edit'), body: field({ name: 'name', label: t('f_name'), required: true, value: F(l, 'name', ''), autofocus: true }) +
+        field({ name: 'freezer', type: 'checkbox', label: t('f_freezer'), value: F(l, 'freezer', false) }),
       onSubmit: function (f) {
         var name = val(f, 'name');
         if (!name) return { name: t('err_required') };
-        return commit([mk('location.upsert', { lid: isNew ? nid('l') : l.id, name: name })], t('saved_ok'));
+        return commit([mk('location.upsert', { lid: isNew ? nid('l') : l.id, name: name, freezer: !!val(f, 'freezer') })], t('saved_ok'));
       }
     });
   }
@@ -1419,6 +1476,7 @@
       case 'item-delete': confirmDialog(t('confirm_delete_item', { name: F(state.items[d.iid], 'name') }), t('delete'), true).then(function (y) {
         if (y) commit([mk('item.delete', { iid: d.iid })], t('deleted_ok')).then(function () { location.hash = '#/stock'; });
       }); break;
+      case 'freeze': freezeDialog(d.iid); break;
       case 'book': bookDialog(d.iid, d.kind, d.qty ? Number(d.qty) : null); break;
       case 'care': careDialog(d.iid, d.kind); break;
       case 'adv-yes': adviceAct(Number(d.i), true); break;

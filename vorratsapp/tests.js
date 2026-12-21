@@ -495,6 +495,28 @@
     ok(!Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'category.upsert', data: { cid: 'c', name: ' ' } }));
   });
 
+  test('P1 kcal-Bedarf nach Alter (DGE), eigener Wert hat Vorrang, Reichweite wächst mit', function () {
+    var P = function (f) { return { fields: f }; };
+    eq(Core.personKcal(P({ birthYear: 2020 }), '2026-12-21').kcal, 1600);           // 6 J., PAL 1,6, Geschlecht unbekannt -> höherer Wert
+    eq(Core.personKcal(P({ birthYear: 2020, sex: 'w' }), '2026-12-21').kcal, 1500);
+    eq(Core.personKcal(P({ birthYear: 2020 }), '2027-01-01').kcal, 1900);           // 7 J. ab neuem Jahr
+    eq(Core.personKcal(P({ birthYear: 2024, pal: 1.8 }), '2026-12-21').kcal, 1300); // 1–<4: kein PAL-1,8-Wert -> 1,6
+    eq(Core.personKcal(P({ birthYear: 1980, sex: 'm', pal: 1.4 }), '2026-12-21').kcal, 2300);
+    eq(Core.personKcal(P({ birthYear: 1980, kcal: 2000 }), '2026-12-21').source, 'own');
+    eq(Core.personKcal(P({}), '2026-12-21').kcal, null);
+    var st = Core.computeState([op('person.upsert', { pid: 'p1', name: 'Kind', birthYear: 2020, sex: 'w', pal: 1.6, kcal: null, liter: 2 })]);
+    eq(Core.reach(st, '2026-12-21').kcal.need, 1500);
+    ok(!Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'person.upsert', data: { pid: 'p', pal: 1.5 } }));
+  });
+  test('F1 Einfrieren: Charge bekommt neues Datum, kein Verbrauch', function () {
+    var st = Core.computeState([op('item.upsert', { iid: 'i1', name: 'Butter' }), op('stock.in', { iid: 'i1', qty: 3, mhd: '2027-01-10' }),
+      op('stock.freeze', { iid: 'i1', qty: 2, mhd: '2027-01-10', newMhd: '2027-06-21', date: '2026-12-21' })]);
+    var b = st.items.i1.batches;
+    deepEq(b.map(function (x) { return [x.mhd, x.qty, x.frozenOn]; }), [['2027-01-10', 1, null], ['2027-06-21', 2, '2026-12-21']]);
+    eq(st.items.i1.qty, 3); eq(Core.usageStats ? st.items.i1.history.filter(function (o) { return o.type === 'stock.out'; }).length : 0, 0);
+    eq(Core.freezeSuggest('Butter', '').months, 6); eq(Core.freezeSuggest('Frischkäse', '').months, 10); eq(Core.freezeSuggest('Brot', ''), null);
+  });
+
   /* ---------- Open Food Facts / Mengen ---------- */
   test('O1 Mengenangaben', function () {
     deepEq(Core.parseQuantity('500 g'), { content: 500, unit: 'g', packs: 1 });

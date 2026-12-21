@@ -484,6 +484,8 @@
     eq(Core.guessCategory('Abtropfgewicht 285 g', 'Mais', BLS.items), K);
     eq(Core.guessCategory('', 'Peperoni mild eingelegt', BLS.items), K);
     eq(Core.guessCategory('', 'Tomatensoße, Bolognese mit Linsen', BLS.items), 'Fertiggerichte, Suppen & Saucen');
+    ['Haltbare Milch 1,5 %', 'Hafermilch', 'Haferdrink', 'Kondensmilch'].forEach(function (n) { eq(Core.guessCategory('', n, BLS.items), 'Milch & Käse', n); });
+    eq(Core.guessCategory('', 'Milchschokolade', BLS.items) === 'Milch & Käse', false);
     var st = Core.computeState([op('category.upsert', { cid: 'c1', name: 'Camping' }), op('category.upsert', { cid: 'c2', name: 'Weg' }), op('category.delete', { cid: 'c2' })]);
     deepEq(Core.active(st.categories).map(function (c) { return Core.field(c, 'name'); }), ['Camping']);
     ok(!Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'category.upsert', data: { cid: 'c', name: ' ' } }));

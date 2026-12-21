@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.5.0';
+  var APP_VERSION = '0.6.0';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -209,7 +209,7 @@
   function renderNav(active) {
     var nav = document.getElementById('nav');
     var icons = { overview: '◎', stock: '▤', shop: '☐', household: '☺', more: '⋯' };
-    var navActive = { item: 'stock', receipt: 'stock', locations: 'more', location: 'more', settings: 'more' }[active] || active;
+    var navActive = { item: 'stock', receipt: 'stock', locations: 'more', location: 'more', settings: 'more', usage: 'more' }[active] || active;
     nav.innerHTML = Object.keys(ROUTES).map(function (r) {
       return '<a href="#/' + r + '"' + (r === navActive ? ' aria-current="page"' : '') + '><span class="ic" aria-hidden="true">' + icons[r] + '</span><span>' + esc(t(ROUTES[r])) + '</span></a>';
     }).join('');
@@ -225,6 +225,7 @@
       case 'shop': html = vShop(); break;
       case 'household': html = vHousehold(); break;
       case 'more': html = vMore(); break;
+      case 'usage': html = vUsage(); break;
       case 'locations': html = vLocations(); break;
       case 'location': html = vLocation(r.arg); break;
       case 'settings': html = vSettings(); break;
@@ -234,6 +235,7 @@
     var keepFocusId = document.activeElement && document.activeElement.id && view.contains(document.activeElement) ? document.activeElement.id : null;
     view.innerHTML = html;
     renderNav(r.name);
+    view.querySelectorAll('[data-w]').forEach(function (el) { el.style.width = el.getAttribute('data-w') + '%'; }); // CSP-konform (kein Inline-Style)
     var key = r.name + '/' + (r.arg || '');
     if (key !== lastRoute) { lastRoute = key; var h = view.querySelector('h1'); if (h) h.focus({ preventScroll: false }); window.scrollTo(0, 0); }
     else if (keepFocusId) { var el = document.getElementById(keepFocusId); if (el) el.focus(); }
@@ -272,6 +274,8 @@
     if (r.unrated.length) sub.push(esc(t('unrated_items', { names: r.unrated.join(', ') })));
     if (r.conflicts.length) sub.push(esc(t('conflict_items', { names: r.conflicts.join(', ') })));
     if (r.excludedExpired.length) sub.push(esc(t('expired_excluded', { names: r.excludedExpired.join(', ') })));
+    if (r.season) sub.push(esc(t('season_note', { d: daysText(r.plainDays) })));
+    if (r.dim === 'kcal') { var ku = C.kcalUsage(state, today()); if (ku.longPerDay !== null) sub.push(esc(t('kcal_used', { k: num(Math.round(ku.longPerDay)) }))); }
     return '<section class="card reach ' + cls + '" aria-label="' + esc(t('reach_title') + ' ' + title) + '"><h2>' + esc(title) + '</h2><p>' + main + '</p><ul class="sub">' +
       sub.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ul></section>';
   }
@@ -293,10 +297,50 @@
     return '<div class="banner" role="status"><p>' + esc(msg) + '</p><button class="btn primary" data-act="export">' + esc(t('backup_now')) + '</button></div>';
   }
 
+  function adviceCard() {
+    var a = C.advice(state, today());
+    if (!a.length) return '';
+    return '<section class="card advice" aria-label="' + esc(t('advice_title')) + '"><h2>' + esc(t('advice_title')) + ' <span class="count">' + a.length + '</span></h2><ul class="list">' + a.map(function (x, i) {
+      var u = x.unit ? ' ' + x.unit : '', txt, b1, b2;
+      if (x.type === 'useNew') { txt = t('adv_useNew', { name: x.name, v: num(round2(x.value)) + u, since: fmtDateTs(x.since), n: x.n }); b1 = t('adv_take'); b2 = t('adv_later'); }
+      else if (x.type === 'useDiff') { txt = t('adv_useDiff', { name: x.name, set: num(x.set) + u, v: num(round2(x.value)) + u, since: fmtDateTs(x.since), n: x.n }); b1 = t('adv_take'); b2 = t('adv_keep'); }
+      else if (x.type === 'useShift') { txt = t('adv_useShift', { name: x.name, w: x.windowDays, v: num(round2(x.value)) + u, long: num(round2(x.long)) + u }) + (x.expected !== null ? t('adv_expected', { e: num(round2(x.expected)) + u + '/Monat' }) : ''); b1 = t('adv_changed'); b2 = t('adv_average'); }
+      else { txt = t('adv_kcalShift', { w: x.windowDays, v: num(Math.round(x.value)), long: num(Math.round(x.long)) }) + (x.expected !== null ? t('adv_expected', { e: num(Math.round(x.expected)) + ' kcal/Tag' }) : ''); b1 = t('adv_kcal_changed'); b2 = t('adv_average'); }
+      return '<li class="careline"><p>' + esc(txt) + '</p><div class="btnrow"><button class="btn small primary" data-act="adv-yes" data-i="' + i + '">' + esc(b1) + '</button>' +
+        '<button class="btn small" data-act="adv-no" data-i="' + i + '">' + esc(b2) + '</button></div></li>';
+    }).join('') + '</ul></section>';
+  }
+  function adviceAct(i, yes) {
+    var x = C.advice(state, today())[i]; if (!x) return;
+    var list = [['advice.ack', { key: x.key, value: Math.round(x.value * 1e6) / 1e6 }]];
+    if (yes) {
+      if (x.type === 'useNew' || x.type === 'useDiff') list.unshift(['item.upsert', { iid: x.iid, usePerMonth: round2(x.value) }]);
+      if (x.type === 'useShift') {
+        var from = new Date(Date.now() - x.windowDays * 86400000), iso = from.getFullYear() + '-' + ('0' + (from.getMonth() + 1)).slice(-2) + '-' + ('0' + from.getDate()).slice(-2);
+        list.unshift(['item.upsert', { iid: x.iid, usePerMonth: round2(x.value) }], ['rate.reset', { key: x.iid, date: iso }]);
+      }
+      if (x.type === 'kcalShift') list.unshift(['rate.reset', { key: 'kcal', date: (function () { var f = new Date(Date.now() - x.windowDays * 86400000); return f.getFullYear() + '-' + ('0' + (f.getMonth() + 1)).slice(-2) + '-' + ('0' + f.getDate()).slice(-2); })() }]);
+    }
+    commit(mkMany(list), t('saved_ok')).then(function () { if (yes && x.type === 'kcalShift') location.hash = '#/household'; });
+  }
+  function round2(x) { return Math.round(x * 100) / 100; }
+  function fmtDateTs(ts) { return ts ? new Date(ts).toLocaleDateString('de-DE') : ''; }
+  function suppliesCard() {
+    var sp = C.supplies(state);
+    if (!sp.length) return '';
+    var tg = state.settings.targetMonthsUse, below = sp.filter(function (x) { return x.meetsTarget === false; }).length;
+    return '<section class="card reach ' + (tg === null ? '' : below ? 'bad' : 'good') + '"><h2>' + esc(t('supplies_title')) + '</h2>' +
+      '<p class="muted">' + esc(tg === null ? t('supplies_target_unset') : below ? t('supplies_below', { n: below, m: tg }) : t('supplies_ok', { m: tg })) + '</p><ul class="list">' +
+      sp.slice(0, 5).map(function (x) {
+        return '<li><a class="row" href="#/item/' + encodeURIComponent(x.iid) + '"><span class="grow">' + esc(x.name) + '<br><span class="muted small">' + esc(t('supplies_line', { q: num(x.qty) + ' ' + x.unit, u: num(x.perMonth) + ' ' + x.unit })) + '</span></span>' +
+          '<span class="qty">' + esc(t('months', { n: nf1.format(C.floor1(x.months)) })) + '</span></a></li>';
+      }).join('') + '</ul>' + (sp.length > 5 ? '<p><a href="#/usage">' + esc(t('usage_all')) + '</a></p>' : '') + '</section>';
+  }
+
   function vOverview() {
     var r = C.reach(state, today()), w = C.warnings(state, today());
     return '<p class="brand">' + esc(t('appName')) + '</p><h1 tabindex="-1">' + esc(t('nav_overview')) + '</h1>' + backupBanner() +
-      '<h2 class="sr-only">' + esc(t('reach_title')) + '</h2>' + reachCard(r.kcal) + reachCard(r.liter) +
+      adviceCard() + '<h2 class="sr-only">' + esc(t('reach_title')) + '</h2>' + reachCard(r.kcal) + reachCard(r.liter) + suppliesCard() +
       '<section class="card"><h2>' + esc(t('warnings_title')) + ' <span class="count">' + w.length + '</span></h2>' +
       (w.length ? '<ul class="list">' + w.map(function (x) {
         var cls = x.kind === 'conflict' ? 'b-conflict' : (x.kind === 'expired' || x.kind === 'careOverdue' || x.kind === 'taskOverdue') ? 'b-bad' : 'b-warn';
@@ -352,7 +396,7 @@
       '<dt>' + esc(t('kcal_label')) + '</dt><dd>' + v(C.kcalPerUnit(it) === null ? null : Math.round(C.kcalPerUnit(it))) + (F(it, 'kcal', null) !== null ? ' <span class="muted small">(' + esc(t('fixed')) + ')</span>' : '') + '</dd>' +
       '<dt>' + esc(t('f_barcode')) + '</dt><dd>' + (F(it, 'barcode', null) ? esc(F(it, 'barcode')) : '<span class="muted">–</span>') + '</dd>' +
       '<dt>' + esc(t('liter_label')) + '</dt><dd>' + v(C.literPerUnit(it)) + (F(it, 'liter', null) === null && C.literPerUnit(it) !== null ? ' <span class="muted small">(' + esc(t('liter_derived')) + ')</span>' : '') + '</dd>' +
-      '<dt>' + esc(t('min_label')) + '</dt><dd>' + v(F(it, 'minStock', null)) + '</dd></dl></section>' +
+      '<dt>' + esc(t('min_label')) + '</dt><dd>' + v(F(it, 'minStock', null)) + '</dd>' + usageFacts(it) + '</dl></section>' +
       '<div class="btnrow"><button class="btn primary" data-act="book" data-kind="in" data-iid="' + esc(iid) + '">+ ' + esc(t('b_in')) + '</button>' +
       '<button class="btn primary" data-act="book" data-kind="out" data-iid="' + esc(iid) + '">− ' + esc(t('b_out')) + '</button>' +
       '<button class="btn" data-act="book" data-kind="correct" data-iid="' + esc(iid) + '">= ' + esc(t('b_correct')) + '</button></div>' +
@@ -366,6 +410,12 @@
       }).join('') + '</ol>' : '<p class="muted">' + esc(t('no_history')) + '</p>') + '</section>';
   }
 
+  function usageFacts(it) {
+    var u = C.usageStats(state, it.id, today()), set = F(it, 'usePerMonth', null), unit = F(it, 'unit', '');
+    var learned = u.longPerMonth !== null ? t('usage_learned', { v: num(round2(u.longPerMonth)) + ' ' + unit, n: u.n, since: fmtDateTs(u.since) }) : t('usage_few', { n: u.n, d: state.settings.adviceMinDays });
+    return '<dt>' + esc(t('usage_label')) + '</dt><dd>' + (set !== null ? esc(t('usage_set', { v: num(set) + ' ' + unit })) + ' · ' + esc(t('months', { n: nf1.format(C.floor1(it.qty / set)) })) + '<br>' : '') +
+      '<span class="muted small">' + esc(learned) + '</span></dd>';
+  }
   function careSection(it) {
     var cs = C.careStatus(it, state.settings, today());
     if (!cs.length && !it.careHistory.length) return '';
@@ -400,7 +450,7 @@
     var l = C.shoppingList(state);
     return '<h1 tabindex="-1">' + esc(t('shop_title')) + '</h1>' +
       '<section class="card"><h2>' + esc(t('shop_auto')) + '</h2>' + (l.auto.length ? '<ul class="list">' + l.auto.map(function (a) {
-        return '<li class="row"><span class="grow"><strong>' + esc(a.name) + '</strong><br><span class="muted">' + esc(t('shop_need', { q: num(a.qty) + ' ' + a.unit })) + '</span></span>' +
+        return '<li class="row"><span class="grow"><strong>' + esc(a.name) + '</strong><br><span class="muted">' + esc(t(a.reason === 'target' ? 'shop_need_target' : 'shop_need', { q: num(a.qty) + ' ' + a.unit, m: state.settings.targetMonthsUse })) + '</span></span>' +
           '<button class="btn small" data-act="book" data-kind="in" data-iid="' + esc(a.iid) + '" data-qty="' + a.qty + '" aria-label="' + esc(t('shop_book') + ': ' + a.name) + '">' + esc(t('shop_book')) + '</button></li>';
       }).join('') + '</ul>' : '<p class="muted">' + esc(t('shop_empty')) + '</p>') + '</section>' +
       '<section class="card"><h2>' + esc(t('shop_manual')) + '</h2><button class="btn primary wide" data-act="shop-add">+ ' + esc(t('shop_add')) + '</button>' +
@@ -418,6 +468,7 @@
     return '<h1 tabindex="-1">' + esc(t('household_title')) + '</h1>' +
       '<section class="card"><form id="targetForm" novalidate>' + field({ name: 'targetDays', label: t('target_days'), type: 'int', value: state.settings.targetDays, hint: t('target_days_hint') }) +
       field({ name: 'targetDaysWater', label: t('target_days_water'), type: 'int', value: state.settings.targetDaysWater, hint: t('target_days_water_hint') }) +
+      field({ name: 'targetMonthsUse', label: t('target_months_use'), type: 'int', value: state.settings.targetMonthsUse, hint: t('target_months_use_hint') }) +
       '<button class="btn primary" type="submit">' + esc(t('save')) + '</button></form></section>' +
       '<section class="card"><h2>' + esc(t('household_title')) + ' <span class="count">' + ps.length + '</span></h2>' +
       '<button class="btn primary wide" data-act="person-new">+ ' + esc(t('person_add')) + '</button>' +
@@ -433,6 +484,7 @@
   function vMore() {
     return '<h1 tabindex="-1">' + esc(t('more_title')) + '</h1><ul class="list card">' +
       '<li><a class="row" href="#/locations"><span class="grow">' + esc(t('locations_title')) + '</span><span aria-hidden="true">›</span></a></li>' +
+      '<li><a class="row" href="#/usage"><span class="grow">' + esc(t('usage_title')) + '</span><span aria-hidden="true">›</span></a></li>' +
       '<li><a class="row" href="#/settings"><span class="grow">' + esc(t('settings_title')) + '</span><span aria-hidden="true">›</span></a></li>' +
       '<li><a class="row" href="tests.html"><span class="grow">' + esc(t('tests_link')) + '</span><span aria-hidden="true">›</span></a></li></ul>' +
       '<section class="card"><h2>' + esc(t('info_title')) + '</h2><p class="muted">' + esc(t('info_device', { d: device })) + '<br>' + esc(t('info_ops', { n: ops.length })) + '<br>' +
@@ -451,6 +503,31 @@
       }).join('') + '</ul>' : '<p class="muted">' + esc(t('no_locations')) + '</p>');
   }
 
+  var MONTHS = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+  function bars(rows, unit) {
+    var max = rows.reduce(function (m, r) { return Math.max(m, r.value); }, 0) || 1;
+    return '<ul class="bars">' + rows.map(function (r) {
+      var p = r.ym.split('-');
+      return '<li><span class="bl">' + MONTHS[Number(p[1]) - 1] + ' ' + p[0].slice(2) + '</span><span class="bt"><span class="bf" data-w="' + Math.round(r.value / max * 100) + '"></span></span><span class="bv">' + esc(num(Math.round(r.value)) + (unit ? ' ' + unit : '')) + '</span></li>';
+    }).join('') + '</ul>';
+  }
+  function vUsage() {
+    var td = today(), ku = C.kcalUsage(state, td), sf = C.seasonFactors(state, td), sp = C.supplies(state);
+    var items = activeSorted(state.items).map(function (it) { return { it: it, u: C.usageStats(state, it.id, td) }; }).filter(function (x) { return x.u.n > 0; });
+    return '<p><a class="back" href="#/more">‹ ' + esc(t('back')) + '</a></p><h1 tabindex="-1">' + esc(t('usage_title')) + '</h1>' +
+      '<section class="card"><h2>' + esc(t('usage_kcal_month')) + '</h2>' +
+      (ku.longPerDay !== null ? '<p>' + esc(t('kcal_used', { k: num(Math.round(ku.longPerDay)) })) + (ku.recentPerDay !== null ? '<br><span class="muted">' + esc(t('usage_recent_kcal', { w: ku.windowDays, k: num(Math.round(ku.recentPerDay)) })) + '</span>' : '') + '</p>' : '<p class="muted">' + esc(t('usage_kcal_few', { d: state.settings.adviceMinDays })) + '</p>') +
+      bars(C.monthly(state, 'kcal', td, 12), 'kcal') + '<p class="hint">' + esc(t('usage_kcal_hint')) + '</p></section>' +
+      '<section class="card"><h2>' + esc(t('season_title')) + '</h2>' + (sf ? '<p>' + sf.map(function (f, i) { return MONTHS[i] + ' ' + (f >= 1 ? '+' : '−') + Math.abs(Math.round((f - 1) * 100)) + ' %'; }).join(' · ') + '</p><p class="hint">' + esc(t('season_active')) + '</p>' : '<p class="muted">' + esc(t('season_inactive')) + '</p>') + '</section>' +
+      '<section class="card"><h2>' + esc(t('usage_items')) + '</h2>' + (items.length ? '<ul class="list">' + items.map(function (x) {
+        var unit = F(x.it, 'unit', ''), set = F(x.it, 'usePerMonth', null);
+        return '<li><a class="row" href="#/item/' + encodeURIComponent(x.it.id) + '"><span class="grow"><strong>' + esc(F(x.it, 'name')) + '</strong><br><span class="muted small">' +
+          esc((x.u.longPerMonth !== null ? t('usage_learned', { v: num(round2(x.u.longPerMonth)) + ' ' + unit, n: x.u.n, since: fmtDateTs(x.u.since) }) : t('usage_few', { n: x.u.n, d: state.settings.adviceMinDays })) +
+          (set !== null ? ' · ' + t('usage_set', { v: num(set) + ' ' + unit }) : '')) + '</span></span><span aria-hidden="true">›</span></a></li>';
+      }).join('') + '</ul>' : '<p class="muted">' + esc(t('usage_none')) + '</p>') + '</section>' +
+      (sp.length ? '<section class="card"><h2>' + esc(t('supplies_title')) + '</h2><ul class="list">' + sp.map(function (x) {
+        return '<li class="row"><span class="grow">' + esc(x.name) + '</span><span class="qty">' + esc(t('months', { n: nf1.format(C.floor1(x.months)) })) + '</span></li>'; }).join('') + '</ul></section>' : '');
+  }
   function vLocation(lid) {
     var l = state.locations[lid];
     if (!l || l.deleted) return '<p><a class="back" href="#/locations">‹ ' + esc(t('back')) + '</a></p><p class="muted">' + esc(t('no_locations')) + '</p>';
@@ -516,6 +593,8 @@
       '<section class="card"><form id="settingsForm" novalidate>' +
       field({ name: 'expiryWarnDays', label: t('s_expiry'), type: 'int', value: s.expiryWarnDays }) +
       field({ name: 'backupReminderDays', label: t('s_backupDays'), type: 'int', value: s.backupReminderDays }) +
+      field({ name: 'adviceDeviation', label: t('s_adviceDev'), type: 'int', value: s.adviceDeviation }) +
+      field({ name: 'adviceMinDays', label: t('s_adviceDays'), type: 'int', value: s.adviceMinDays }) +
       field({ name: 'countExpired', label: t('s_countExpired'), type: 'checkbox', value: s.countExpired }) +
       field({ name: 'theme', label: t('s_theme'), type: 'select', value: meta.theme || 'auto', options: [['auto', t('theme_auto')], ['light', t('theme_light')], ['dark', t('theme_dark')]] }) +
       '<button class="btn primary" type="submit">' + esc(t('save')) + '</button></form></section>' +
@@ -568,6 +647,7 @@
       field({ name: 'lid', label: t('f_location'), type: 'select', value: g('lid', ''), options: [['', t('f_none')]].concat(locs) }) +
       field({ name: 'mhd', label: t('f_mhd'), type: 'date', value: g('mhd', '') || '' }) +
       field({ name: 'minStock', label: t('f_minStock'), type: 'num', value: nv(g('minStock', null)) }) +
+      field({ name: 'usePerMonth', label: t('f_usePerMonth'), type: 'num', value: nv(g('usePerMonth', null)), hint: t('hint_usePerMonth') }) +
       // Austausch/Reinigung je Artikel (v0.4.0) nur noch anzeigen, wenn schon Werte gesetzt sind – neu über Lagerort-Aufgaben
       (g('exchangeMonths', null) !== null || g('cleanMonths', null) !== null ? '<fieldset><legend>' + esc(t('care_title')) + '</legend><p class="hint">' + esc(t('hint_care_legacy')) + '</p>' +
       field({ name: 'exchangeMonths', label: t('f_exchangeMonths'), type: 'int', value: g('exchangeMonths', null) }) +
@@ -655,7 +735,7 @@
         var cat = val(f, 'category'), kcalOn = C.kcalRelevant(cat), literOn = C.literRelevant(cat);
         var content = optNum(f, 'content', e, true), k100 = kcalOn ? optNum(f, 'kcal100', e) : null;
         var d = { iid: iid, name: name, category: val(f, 'category'), unit: val(f, 'unit'), lid: val(f, 'lid') || null, mhd: mhd,
-          kcal: kcalOn ? optNum(f, 'kcal', e) : null, liter: literOn ? optNum(f, 'liter', e) : null, minStock: optNum(f, 'minStock', e),
+          kcal: kcalOn ? optNum(f, 'kcal', e) : null, liter: literOn ? optNum(f, 'liter', e) : null, minStock: optNum(f, 'minStock', e), usePerMonth: optNum(f, 'usePerMonth', e, true),
           exchangeMonths: f.elements.exchangeMonths ? optInt(f, 'exchangeMonths', e, 1, 240) : g('exchangeMonths', null),
           cleanMonths: f.elements.cleanMonths ? optInt(f, 'cleanMonths', e, 1, 240) : g('cleanMonths', null),
           content: content, contentUnit: content === null ? null : val(f, 'contentUnit'), kcal100: k100,
@@ -678,7 +758,7 @@
     var unit = F(it, 'unit', '');
     var body = '<p class="muted">' + esc(F(it, 'name')) + ' – ' + esc(t('qty_label')) + ': ' + esc(num(it.qty) + ' ' + unit) + '</p>' +
       field({ name: 'qty', label: (kind === 'correct' ? t('f_counted') : t('f_amount')) + (unit ? ' (' + unit + ')' : ''), type: 'num', required: true, value: preset ? String(preset).replace('.', ',') : '', autofocus: true }) +
-      field({ name: 'note', label: t('f_note'), value: '' });
+      field({ name: 'note', label: t('f_note'), value: '' }) + (kind === 'out' ? '<p class="hint">' + esc(t('hint_out_open')) + '</p>' : '');
     return openDialog({
       title: t('b_' + kind), body: body, submitLabel: t('b_' + kind),
       onSubmit: function (f) {
@@ -1089,6 +1169,8 @@
       }); break;
       case 'book': bookDialog(d.iid, d.kind, d.qty ? Number(d.qty) : null); break;
       case 'care': careDialog(d.iid, d.kind); break;
+      case 'adv-yes': adviceAct(Number(d.i), true); break;
+      case 'adv-no': adviceAct(Number(d.i), false); break;
       case 'task-new': taskForm(d.lid, null); break;
       case 'task-edit': var tke = state.tasks[d.tid]; if (tke) taskForm(F(tke, 'lid'), tke); break;
       case 'task-done': taskDoneDialog(d.tid); break;
@@ -1130,17 +1212,20 @@
     var f = ev.target;
     if (f.id === 'targetForm') {
       ev.preventDefault();
-      var e = {}, v = optInt(f, 'targetDays', e, 1, 3650), vw = optInt(f, 'targetDaysWater', e, 1, 3650);
+      var e = {}, v = optInt(f, 'targetDays', e, 1, 3650), vw = optInt(f, 'targetDaysWater', e, 1, 3650), vm = optInt(f, 'targetMonthsUse', e, 1, 120);
       showInlineErrors(f, e);
       if (hasErr(e)) return;
       var tl = [];
       if (v !== state.settings.targetDays) tl.push(['settings.set', { key: 'targetDays', value: v }]);
       if (vw !== state.settings.targetDaysWater) tl.push(['settings.set', { key: 'targetDaysWater', value: vw }]);
+      if (vm !== state.settings.targetMonthsUse) tl.push(['settings.set', { key: 'targetMonthsUse', value: vm }]);
       if (tl.length) commit(mkMany(tl), t('saved_ok')); else toast(t('saved_ok'));
     }
     if (f.id === 'settingsForm') {
       ev.preventDefault();
       var er = {}, x = optInt(f, 'expiryWarnDays', er, 0, 3650), y = optInt(f, 'backupReminderDays', er, 1, 365);
+      var ad = optInt(f, 'adviceDeviation', er, 5, 500), am = optInt(f, 'adviceMinDays', er, 7, 365);
+      if (ad === null) er.adviceDeviation = t('err_required'); if (am === null) er.adviceMinDays = t('err_required');
       if (x === null) er.expiryWarnDays = t('err_required');
       if (y === null) er.backupReminderDays = t('err_required');
       showInlineErrors(f, er);
@@ -1148,6 +1233,8 @@
       var list = [], s = state.settings, ce = val(f, 'countExpired');
       if (x !== s.expiryWarnDays) list.push(['settings.set', { key: 'expiryWarnDays', value: x }]);
       if (y !== s.backupReminderDays) list.push(['settings.set', { key: 'backupReminderDays', value: y }]);
+      if (ad !== s.adviceDeviation) list.push(['settings.set', { key: 'adviceDeviation', value: ad }]);
+      if (am !== s.adviceMinDays) list.push(['settings.set', { key: 'adviceMinDays', value: am }]);
       if (ce !== s.countExpired) list.push(['settings.set', { key: 'countExpired', value: ce }]);
       var theme = val(f, 'theme');
       var p = theme !== (meta.theme || 'auto') ? Store.setMeta({ theme: theme }).then(function () { meta.theme = theme; applyTheme(); }) : Promise.resolve();

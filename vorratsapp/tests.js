@@ -346,6 +346,70 @@
     ok(!Core.kcalRelevant('Trinkwasser') && Core.kcalRelevant('Getränke') && Core.kcalRelevant(''));
     ok(Core.literRelevant('Getränke') && Core.literRelevant('') && !Core.literRelevant('Fette & Öle'));
   });
+  /* ---------- Verbrauch lernen ---------- */
+  var D0 = Date.UTC(2025, 0, 1), DAYMS = 86400000;
+  function isoOf(day) { return new Date(D0 + day * DAYMS).toISOString().slice(0, 10); }
+  function outAt(iid, day, qty, n) { return { id: 'o-' + iid + '-' + n, ts: D0 + day * DAYMS + 12 * 3600000, device: 'D1', type: 'stock.out', data: { iid: iid, qty: qty } }; }
+  test('V1 Zucker: 1 Packung alle 91 Tage (beim Öffnen gebucht) = 3/273 × 30,4375 = 0,3345 Packungen/Monat', function () {
+    var ops = [{ id: 'z0', ts: D0 - DAYMS, device: 'D1', type: 'item.upsert', data: { iid: 'z', name: 'Zucker', unit: 'Packung' } }, { id: 'z1', ts: D0 - DAYMS + 1, device: 'D1', type: 'stock.in', data: { iid: 'z', qty: 10 } }];
+    [0, 91, 182, 273].forEach(function (d, i) { ops.push(outAt('z', d, 1, i)); });
+    var u = Core.usageStats(Core.computeState(ops), 'z', isoOf(280));
+    near(u.longPerMonth, Math.round(3 / 273 * Core.MONTH_DAYS * 1e9) / 1e9); eq(u.recentPerMonth, null, 'zu wenig Historie für Vergleichsfenster (2 × 273 Tage)');
+    var a = Core.advice(Core.computeState(ops), isoOf(280));
+    deepEq(a.map(function (x) { return x.type; }), ['useNew']);
+    // Weniger als 30 Tage Daten: kein Hinweis
+    eq(Core.usageStats(Core.computeState(ops.slice(0, 3).concat([outAt('z', 20, 1, 9)])), 'z', isoOf(25)).longPerMonth, null);
+  });
+  test('V2 Seife: Änderung in den letzten 30 Tagen → Frage; Bestätigen/„neu beginnen“ wirken', function () {
+    var ops = [{ id: 's0', ts: D0 - DAYMS, device: 'D1', type: 'item.upsert', data: { iid: 's', name: 'Seife', unit: 'Stück', usePerMonth: 4.3 } }, { id: 's1', ts: D0 - DAYMS + 1, device: 'D1', type: 'stock.in', data: { iid: 's', qty: 100 } }], n = 0, d;
+    for (d = 0; d <= 140; d += 7) ops.push(outAt('s', d, 1, n++));      // 21 Stück, 1 pro Woche
+    for (d = 142; d <= 170; d += 2) ops.push(outAt('s', d, 1, n++));    // 15 Stück, alle 2 Tage
+    var st = Core.computeState(ops), today = isoOf(170), u = Core.usageStats(st, 's', today);
+    // lang: 35 Stück / 170 Tage × 30,4375 = 6,267; Fenster 30 Tage (Ø-Abstand 4,9 Tage): 15 / 30 × 30,4375 = 15,22
+    near(u.longPerMonth, Math.round(35 / 170 * Core.MONTH_DAYS * 1e9) / 1e9); eq(u.windowDays, 30); near(u.recentPerMonth, Math.round(15 / 30 * Core.MONTH_DAYS * 1e9) / 1e9);
+    var types = Core.advice(st, today).map(function (x) { return x.type; });
+    deepEq(types, ['useDiff', 'useShift']); // eingestellt 4,3 vs. Ø 6,27 (> 25 %); letzte 30 Tage vs. Ø
+    // „Im Schnitt einfließen lassen“ = Bestätigung des aktuellen Werts -> Frage verschwindet
+    st = Core.computeState(ops.concat([op('advice.ack', { key: 'useShift:s', value: u.recentPerMonth }), op('advice.ack', { key: 'useDiff:s', value: u.longPerMonth })]));
+    deepEq(Core.advice(st, today), []);
+    // „Grundlegend geändert“ = Lernen ab Änderungsdatum neu beginnen
+    st = Core.computeState(ops.concat([op('rate.reset', { key: 's', date: isoOf(140) })]));
+    var u2 = Core.usageStats(st, 's', today); eq(u2.n, 16); near(u2.longPerMonth, Math.round(15 / 30 * Core.MONTH_DAYS * 1e9) / 1e9); // ab Tag 140: 15 Stück / 30 Tage
+  });
+  test('V3 Kalorien: Saisonfaktoren erst ab 12 vollen Monaten; Dezember doppelt → kürzere Reichweite', function () {
+    var ops = household().concat([{ id: 'm0', ts: D0 - DAYMS, device: 'D1', type: 'item.upsert', data: { iid: 'm', name: 'Mehl', unit: 'kg', kcal: 3500 } },
+      { id: 'm1', ts: D0 - DAYMS + 1, device: 'D1', type: 'stock.in', data: { iid: 'm', qty: 10000 } }]), n = 0;
+    for (var d = 0; d < 760; d++) { var mo = new Date(D0 + d * DAYMS).getUTCMonth(); ops.push(outAt('m', d, mo === 11 ? 0.2 : 0.1, n++)); } // 350 kcal/Tag, Dez. 700
+    var today = isoOf(760); // 31.01.2027
+    var st = Core.computeState(ops), f = Core.seasonFactors(st, today);
+    ok(f && f.length === 12); ok(f[11] > 1.8 && f[11] < 2.0, 'Dez. ' + (f && f[11])); ok(f[6] > 0.9 && f[6] < 1, 'Juli ' + (f && f[6])); // Mittel = (11×350 + 700)/12 = 379,2 -> Dez 1,846, sonst 0,923
+    eq(Core.seasonFactors(Core.computeState(ops.slice(0, 300)), isoOf(298)), null, 'unter 12 Monaten keine Faktoren');
+    // Reichweite ab 01.12. mit Bedarf 3500/Tag und Vorrat 31 × 3500: mit Dezember-Faktor ca. 16,8 Tage statt 31
+    var days = Core.seasonalDays(31 * 3500, 3500, f, '2026-12-01');
+    ok(days > 16 && days < 17.5, String(days));
+    var k = Core.kcalUsage(st, today); ok(k.longPerDay > 370 && k.longPerDay < 385, String(k.longPerDay));
+  });
+  test('V5 Saisonal erwartete Änderung (Dezember) löst keine Frage aus, untypische schon', function () {
+    var base = household().concat([{ id: 'm0', ts: D0 - DAYMS, device: 'D1', type: 'item.upsert', data: { iid: 'm', name: 'Mehl', unit: 'kg', kcal: 3500, usePerMonth: 3.5 } },
+      { id: 'm1', ts: D0 - DAYMS + 1, device: 'D1', type: 'stock.in', data: { iid: 'm', qty: 10000 } }]);
+    function run(decFactor, julyFactor) {
+      var ops = base.slice(), n = 0;
+      for (var d = 0; d < 730; d++) { var mo = new Date(D0 + d * DAYMS).getUTCMonth(); ops.push(outAt('m', d, mo === 11 ? 0.1 * decFactor : mo === 6 && d > 700 ? 0.1 * julyFactor : 0.1, n++)); }
+      return ops;
+    }
+    // 2 Jahre, Dezember jeweils doppelt; Stichtag 31.12.2026: letzte 30 Tage liegen im Dezember -> saisonal erwartet, keine Frage
+    var a = Core.advice(Core.computeState(run(2, 1)), isoOf(729)).map(function (x) { return x.type; });
+    ok(a.indexOf('useShift') < 0 && a.indexOf('kcalShift') < 0, a.join());
+    // Ohne Saisonmuster würde dieselbe Dezember-Menge eine Frage auslösen: nur 300 Tage Historie
+    var b = Core.advice(Core.computeState(run(2, 1).slice(0, 4 + 300).concat([])), isoOf(299)).map(function (x) { return x.type; });
+    ok(b.indexOf('useShift') < 0, 'kein Dezember im 300-Tage-Fenster: ' + b.join());
+  });
+  test('V4 Verbrauchsartikel: Reichweite in Monaten, Ziel und Einkaufsliste', function () {
+    var ops = item('s', 'Seife', 6, { unit: 'Stück', usePerMonth: 2 }).concat(item('p', 'Pflaster', 50, { usePerMonth: 5 }), [op('settings.set', { key: 'targetMonthsUse', value: 6 })]);
+    var st = Core.computeState(ops), sp = Core.supplies(st);
+    deepEq(sp.map(function (x) { return x.name + ':' + x.months + ':' + x.meetsTarget + ':' + x.missing; }), ['Seife:3:false:6', 'Pflaster:10:true:0']);
+    var l = Core.shoppingList(st).auto; eq(l.length, 1); eq(l[0].qty, 6); eq(l[0].reason, 'target'); // 6 Monate × 2 − 6 = 6
+  });
   /* ---------- BLS ---------- */
   test('L1 BLS-Daten vollständig geladen (7140 Lebensmittel, kcal je 100 g)', function () {
     eq(BLS.items.length, 7140); ok(/Max Rubner-Institut/.test(BLS.source));

@@ -6,7 +6,7 @@
   'use strict';
 
   var FORMAT = 'notvorrat-backup';
-  var FORMAT_VERSION = 5; // 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle; 4: eigenes Wasser-Ziel; 5: Aufgaben je Lagerort
+  var FORMAT_VERSION = 6; // 6: Verbrauch pro Monat, Lernhinweise; 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle; 4: eigenes Wasser-Ziel; 5: Aufgaben je Lagerort
   var EPS = 1e-9;
 
   var DEFAULT_SETTINGS = {
@@ -14,7 +14,10 @@
     targetDaysWater: null,     // Ziel-Tage Trinkwasser, getrennt einstellbar
     expiryWarnDays: 30,        // Warnschwelle "bald ablaufend" (Tage)
     countExpired: false,       // Abgelaufenes in Reichweite einrechnen
-    backupReminderDays: 14     // Backup-Hinweis nach X Tagen ohne Export
+    backupReminderDays: 14,    // Backup-Hinweis nach X Tagen ohne Export
+    targetMonthsUse: null,     // Ziel Verbrauchsartikel: Vorrat für … Monate
+    adviceDeviation: 25,       // Hinweis ab Abweichung in % zwischen eingestelltem und erfasstem Verbrauch
+    adviceMinDays: 30          // Mindestzeitraum in Tagen, bevor erfasster Verbrauch bewertet wird
   };
 
   /* ---------- Hilfsfunktionen ---------- */
@@ -63,7 +66,7 @@
       lid: function (v) { return isNullOr(v, isId); }, mhd: function (v) { return isNullOr(v, isDate); },
       kcal: function (v) { return isNullOr(v, isNonNeg); }, liter: function (v) { return isNullOr(v, isNonNeg); }, minStock: function (v) { return isNullOr(v, isNonNeg); },
       content: function (v) { return isNullOr(v, isPos); }, contentUnit: isUnit, kcal100: function (v) { return isNullOr(v, isNonNeg); }, kcalBasis: isUnit,
-      exchangeMonths: isMonths, cleanMonths: isMonths,
+      exchangeMonths: isMonths, cleanMonths: isMonths, usePerMonth: function (v) { return isNullOr(v, isPos); },
       kcalSrc: function (v) { return isNullOr(v, function (x) { return isStr(x, 200); }); }, barcode: function (v) { return v === null || (typeof v === 'string' && /^\d{8,14}$/.test(v)); }
     },
     location: { name: function (v) { return isStr(v, 100); } },
@@ -77,6 +80,9 @@
     targetDaysWater: function (v) { return v === null || (Number.isInteger(v) && v >= 1 && v <= 3650); },
     expiryWarnDays: function (v) { return Number.isInteger(v) && v >= 0 && v <= 3650; },
     countExpired: function (v) { return typeof v === 'boolean'; },
+    targetMonthsUse: function (v) { return v === null || (Number.isInteger(v) && v >= 1 && v <= 120); },
+    adviceDeviation: function (v) { return Number.isInteger(v) && v >= 5 && v <= 500; },
+    adviceMinDays: function (v) { return Number.isInteger(v) && v >= 7 && v <= 365; },
     backupReminderDays: function (v) { return Number.isInteger(v) && v >= 1 && v <= 365; }
   };
   var ENT_KEY = { person: 'pid', item: 'iid', location: 'lid', shop: 'sid', task: 'tid' };
@@ -98,6 +104,8 @@
     'location.delete': function (d) { return isId(d.lid); },
     'task.upsert': function (d) { return isId(d.tid) && validFields('task', d, 'tid'); },
     'task.delete': function (d) { return isId(d.tid); },
+    'advice.ack': function (d) { return typeof d.key === 'string' && d.key.length > 0 && d.key.length <= 120 && isNonNeg(d.value); },
+    'rate.reset': function (d) { return (d.key === 'kcal' || isId(d.key)) && isDate(d.date); },
     'task.done': function (d) { return isId(d.tid) && isDate(d.date) && (d.note === undefined || isStr(d.note, 500)); },
     'shop.add': function (d) { return isId(d.sid) && isStr(d.name, 200) && d.name.trim() !== '' && validFields('shop', d, 'sid'); },
     'shop.done': function (d) { return isId(d.sid) && typeof d.done === 'boolean'; },
@@ -140,7 +148,7 @@
 
   /* ---------- Zustand aus Journal ---------- */
   function computeState(ops) {
-    var st = { persons: {}, items: {}, locations: {}, shop: {}, stock: {}, aliases: {}, care: {}, tasks: {}, taskDone: {}, settings: Object.assign({}, DEFAULT_SETTINGS), opCount: 0 };
+    var st = { persons: {}, items: {}, locations: {}, shop: {}, stock: {}, aliases: {}, care: {}, tasks: {}, taskDone: {}, acks: {}, rateReset: {}, settings: Object.assign({}, DEFAULT_SETTINGS), opCount: 0 };
     var colls = { person: st.persons, item: st.items, location: st.locations, shop: st.shop, task: st.tasks };
     var list = normalize(ops);
     st.opCount = list.length;
@@ -158,6 +166,8 @@
       var t = op.type.split('.'), kind = t[0], act = t[1], d = op.data;
       if (kind === 'settings') { st.settings[d.key] = d.value; return; }
       if (kind === 'alias') { st.aliases[d.key] = d.iid; return; }
+      if (kind === 'advice') { st.acks[d.key] = d.value; return; }
+      if (kind === 'rate') { if (!st.rateReset[d.key] || d.date > st.rateReset[d.key]) st.rateReset[d.key] = d.date; return; }
       if (kind === 'care') { // jüngstes Datum gewinnt, unabhängig von der Buchungsreihenfolge
         var c = st.care[d.iid] || (st.care[d.iid] = { exchange: null, clean: null, history: [] });
         if (!c[d.kind] || d.date > c[d.kind]) c[d.kind] = d.date;
@@ -340,6 +350,10 @@
       if (r.status === 'ok' && rated === 0 && r.unrated.length > 0) { r.status = 'not_ratable'; r.reason = 'no_values'; }
       if (r.status === 'ok') {
         r.days = r.supply / r.need;
+        if (dim === 'kcal' && today) {
+          var sf = seasonFactors(st, today);
+          if (sf) { r.plainDays = r.days; r.days = seasonalDays(r.supply, r.need, sf, today); r.season = sf; }
+        }
         r.lowerBound = r.unrated.length > 0 || r.conflicts.length > 0;
         if (r.target !== null) r.meetsTarget = r.days >= r.target - EPS ? true : (r.lowerBound ? null : false);
       }
@@ -347,15 +361,156 @@
     });
     return res;
   }
+  /* ---------- Verbrauch lernen ----------
+     Entnahmen werden beim Öffnen gebucht. Der Verbrauch ergibt sich aus den Abständen zwischen Entnahmen:
+     (Summe aller Entnahmen außer der ersten) / (Zeit zwischen erster und letzter Entnahme). */
+  var DAY = 86400000, MONTH_DAYS = 365.25 / 12;
+  function dayTs(iso) { var p = iso.split('-').map(Number); return Date.UTC(p[0], p[1] - 1, p[2]); }
+  function endTs(today) { return dayTs(today) + DAY; }
+  function dev(a, b) { return Math.abs(a - b) / Math.max(Math.abs(b), 1e-9); }
+  function outsOf(st, iid) {
+    var it = st.items[iid], from = st.rateReset[iid] ? dayTs(st.rateReset[iid]) : 0;
+    return (it && it.history || []).filter(function (o) { return o.type === 'stock.out' && o.ts >= from; });
+  }
+  function usageStats(st, iid, today) {
+    var outs = outsOf(st, iid), n = outs.length, now = endTs(today), minD = st.settings.adviceMinDays;
+    var r = { n: n, since: n ? outs[0].ts : null, spanDays: 0, longPerMonth: null, recentPerMonth: null, windowDays: null };
+    if (n < 2) return r;
+    var span = (outs[n - 1].ts - outs[0].ts) / DAY;
+    r.spanDays = span;
+    if (span < minD) return r;
+    var sum = 0; for (var i = 1; i < n; i++) sum += outs[i].data.qty;
+    r.longPerMonth = round9(sum / span * MONTH_DAYS);
+    var W = Math.max(minD, 3 * span / (n - 1));
+    if ((now - outs[0].ts) / DAY >= 2 * W) {
+      var rs = 0; outs.forEach(function (o) { if (o.ts > now - W * DAY) rs += o.data.qty; });
+      r.windowDays = Math.round(W); r.recentPerMonth = round9(rs / W * MONTH_DAYS);
+    }
+    return r;
+  }
+  function kcalEvents(st) {
+    var from = st.rateReset.kcal ? dayTs(st.rateReset.kcal) : 0, ev = [];
+    Object.keys(st.items).forEach(function (iid) {
+      var it = st.items[iid], k = kcalPerUnit(it);
+      if (k === null || k === 0) return;
+      (it.history || []).forEach(function (o) { if (o.type === 'stock.out' && o.ts >= from) ev.push({ ts: o.ts, kcal: o.data.qty * k }); });
+    });
+    return ev.sort(function (a, b) { return a.ts - b.ts; });
+  }
+  function kcalUsage(st, today) {
+    var ev = kcalEvents(st), now = endTs(today), minD = st.settings.adviceMinDays;
+    var r = { n: ev.length, since: ev.length ? ev[0].ts : null, longPerDay: null, recentPerDay: null, windowDays: minD };
+    if (!ev.length) return r;
+    var total = (now - ev[0].ts) / DAY, sum = ev.reduce(function (a, e) { return a + e.kcal; }, 0);
+    if (total >= minD) r.longPerDay = sum / total;
+    if (total >= 2 * minD) r.recentPerDay = ev.filter(function (e) { return e.ts > now - minD * DAY; }).reduce(function (a, e) { return a + e.kcal; }, 0) / minD;
+    return r;
+  }
+  /* Verbrauch je Kalendermonat (letzte n Monate): key = 'kcal' oder Artikel-ID */
+  function monthly(st, key, today, n) {
+    var ev = key === 'kcal' ? kcalEvents(st) : outsOf(st, key).map(function (o) { return { ts: o.ts, kcal: o.data.qty }; });
+    var p = today.split('-').map(Number), out = [];
+    for (var i = (n || 12) - 1; i >= 0; i--) {
+      var d = new Date(Date.UTC(p[0], p[1] - 1 - i, 1)), ym = d.getUTCFullYear() + '-' + ('0' + (d.getUTCMonth() + 1)).slice(-2);
+      out.push({ ym: ym, value: 0 });
+    }
+    ev.forEach(function (e) {
+      var d = new Date(e.ts), ym = d.getUTCFullYear() + '-' + ('0' + (d.getUTCMonth() + 1)).slice(-2);
+      out.forEach(function (m) { if (m.ym === ym) m.value = round9(m.value + e.kcal); });
+    });
+    return out;
+  }
+  /* Saisonfaktoren je Monat aus dem kcal-Verbrauch des Vorrats; erst ab 12 vollständigen Monaten Daten. */
+  function seasonFactors(st, today) { return factorsFromEvents(kcalEvents(st), today); }
+  /* Saisonfaktoren für einen Artikel: nur bei häufigen Entnahmen (mind. 24) über mind. 12 Monate sinnvoll */
+  function itemSeason(st, iid, today) {
+    var outs = outsOf(st, iid);
+    if (outs.length < 24) return null;
+    return factorsFromEvents(outs.map(function (o) { return { ts: o.ts, kcal: o.data.qty }; }), today);
+  }
+  /* mittlerer Saisonfaktor der letzten w Tage */
+  function windowFactor(f, today, w) {
+    if (!f) return 1;
+    var end = dayTs(today), sum = 0;
+    for (var i = 0; i < w; i++) sum += f[new Date(end - i * DAY).getUTCMonth()];
+    return sum / w;
+  }
+  function factorsFromEvents(ev, today) {
+    if (!ev.length) return null;
+    var first = new Date(ev[0].ts), firstFull = Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 1);
+    var p = today.split('-').map(Number), curStart = Date.UTC(p[0], p[1] - 1, 1);
+    var perMonth = {}; // 'YYYY-MM' -> kcal/Tag, nur vollständige Monate
+    ev.forEach(function (e) {
+      if (e.ts < firstFull || e.ts >= curStart) return;
+      var d = new Date(e.ts), k = d.getUTCFullYear() + '-' + d.getUTCMonth();
+      perMonth[k] = (perMonth[k] || 0) + e.kcal;
+    });
+    var byM = [], cnt = [];
+    for (var m = 0; m < 12; m++) { byM[m] = 0; cnt[m] = 0; }
+    for (var t = firstFull; t < curStart;) {
+      var d2 = new Date(t), y = d2.getUTCFullYear(), mo = d2.getUTCMonth(), days = new Date(Date.UTC(y, mo + 1, 0)).getUTCDate();
+      byM[mo] += (perMonth[y + '-' + mo] || 0) / days; cnt[mo]++;
+      t = Date.UTC(y, mo + 1, 1);
+    }
+    if (cnt.some(function (c) { return c === 0; })) return null;
+    var avg = byM.map(function (v, i) { return v / cnt[i]; }), mean = avg.reduce(function (a, b) { return a + b; }, 0) / 12;
+    if (mean <= 0) return null;
+    return avg.map(function (v) { return Math.min(3, Math.max(0.3, round9(v / mean))); });
+  }
+  function seasonalDays(supply, needPerDay, f, today) {
+    var p = today.split('-').map(Number), t = Date.UTC(p[0], p[1] - 1, p[2]), left = supply, days = 0;
+    while (days < 36500) {
+      var use = needPerDay * f[new Date(t).getUTCMonth()];
+      if (use >= left) return days + left / use;
+      left -= use; days++; t += DAY;
+    }
+    return days;
+  }
+  /* Hinweise zum Verbrauch (nie automatisch übernommen). Bestätigte Werte unterdrücken den Hinweis, bis sich der Wert erneut deutlich ändert. */
+  function advice(st, today) {
+    var thr = st.settings.adviceDeviation / 100, out = [];
+    function acked(key, v) { return has(st.acks, key) && dev(v, st.acks[key]) <= thr; }
+    active(st.items).forEach(function (it) {
+      var u = usageStats(st, it.id, today), set = F(it, 'usePerMonth', null), name = F(it, 'name', ''), unit = F(it, 'unit', '');
+      if (u.longPerMonth !== null) {
+        if (set === null && !acked('useNew:' + it.id, u.longPerMonth)) out.push({ type: 'useNew', key: 'useNew:' + it.id, iid: it.id, name: name, unit: unit, value: u.longPerMonth, since: u.since, n: u.n });
+        else if (set !== null && dev(u.longPerMonth, set) > thr && !acked('useDiff:' + it.id, u.longPerMonth)) out.push({ type: 'useDiff', key: 'useDiff:' + it.id, iid: it.id, name: name, unit: unit, set: set, value: u.longPerMonth, since: u.since, n: u.n });
+      }
+      if (u.recentPerMonth !== null && u.longPerMonth !== null) {
+        var fi = itemSeason(st, it.id, today), expI = u.longPerMonth * windowFactor(fi, today, u.windowDays); // saisonal erwarteter Wert
+        if (dev(u.recentPerMonth, expI) > thr && !acked('useShift:' + it.id, u.recentPerMonth))
+          out.push({ type: 'useShift', key: 'useShift:' + it.id, iid: it.id, name: name, unit: unit, long: u.longPerMonth, expected: fi ? expI : null, value: u.recentPerMonth, windowDays: u.windowDays });
+      }
+    });
+    var k = kcalUsage(st, today);
+    if (k.recentPerDay !== null && k.longPerDay !== null) {
+      var fk = seasonFactors(st, today), expK = k.longPerDay * windowFactor(fk, today, k.windowDays);
+      if (dev(k.recentPerDay, expK) > thr && !acked('kcalShift', k.recentPerDay))
+        out.push({ type: 'kcalShift', key: 'kcalShift', long: k.longPerDay, expected: fk ? expK : null, value: k.recentPerDay, windowDays: k.windowDays });
+    }
+    return out;
+  }
+  /* Verbrauchsartikel: Reichweite je Artikel in Monaten (eingestellter Verbrauch pro Monat) */
+  function supplies(st) {
+    var target = st.settings.targetMonthsUse;
+    return active(st.items).filter(function (it) { return F(it, 'usePerMonth', null) !== null; }).map(function (it) {
+      var u = F(it, 'usePerMonth'), months = it.qty / u;
+      return { iid: it.id, name: F(it, 'name', ''), unit: F(it, 'unit', ''), qty: it.qty, perMonth: u, months: months, conflict: it.conflict,
+        meetsTarget: target === null ? null : months >= target - EPS, missing: target === null ? 0 : Math.max(0, round9(target * u - it.qty)) };
+    }).sort(function (a, b) { return a.months - b.months; });
+  }
+
   function floor1(x) { return Math.floor(x * 10 + 1e-6) / 10; }
 
   /* ---------- Einkaufsliste ---------- */
   function shoppingList(st) {
-    var auto = active(st.items).filter(function (it) {
-      var m = F(it, 'minStock', null); return m !== null && m > 0 && it.qty < m - EPS;
-    }).map(function (it) {
-      return { auto: true, iid: it.id, name: F(it, 'name', ''), qty: round9(F(it, 'minStock', 0) - it.qty), unit: F(it, 'unit', '') };
-    }).sort(function (a, b) { return a.name < b.name ? -1 : 1; });
+    var target = st.settings.targetMonthsUse;
+    var auto = active(st.items).map(function (it) {
+      var m = F(it, 'minStock', null), u = F(it, 'usePerMonth', null);
+      var a = m !== null && m > 0 && it.qty < m - EPS ? round9(m - it.qty) : 0;
+      var b = target !== null && u !== null && it.qty < target * u - EPS ? round9(target * u - it.qty) : 0;
+      return { auto: true, iid: it.id, name: F(it, 'name', ''), qty: Math.max(a, b), unit: F(it, 'unit', ''), reason: b > a ? 'target' : 'min' };
+    }).filter(function (x) { return x.qty > 0; }).sort(function (a, b) { return a.name < b.name ? -1 : 1; });
     var manual = active(st.shop).map(function (e) {
       return { auto: false, sid: e.id, name: F(e, 'name', ''), qty: F(e, 'qty', null), unit: F(e, 'unit', ''), note: F(e, 'note', ''), done: !!F(e, 'done', false), ts: e.createdTs };
     }).sort(function (a, b) { return (a.done - b.done) || (a.ts - b.ts); });
@@ -691,7 +846,23 @@
       w_careOverdue_exchange: 'Austausch überfällig seit {n} Tagen', w_careOverdue_clean: 'Reinigung überfällig seit {n} Tagen',
       w_careSoon_exchange: 'Austausch fällig in {n} Tagen', w_careSoon_clean: 'Reinigung fällig in {n} Tagen',
       w_careUnknown_exchange: 'Datum des letzten Austauschs eintragen', w_careUnknown_clean: 'Datum der letzten Reinigung eintragen',
-      err_future: 'Datum liegt in der Zukunft.', hint_care_legacy: 'Ältere Einstellung je Artikel. Neu: Aufgaben beim Lagerort (Mehr → Lagerorte). Felder leeren, um sie hier zu entfernen.', task_s_clean: 'Reinigen', task_s_water: 'Wasser tauschen', task_s_defrost: 'Abtauen', task_s_check: 'Kontrolle',
+      err_future: 'Datum liegt in der Zukunft.', f_usePerMonth: 'Verbrauch pro Monat (optional)', hint_usePerMonth: 'In der Einheit des Artikels. Wird aus Entnahmen gelernt und zur Übernahme vorgeschlagen.',
+      hint_out_open: 'Bitte beim Öffnen buchen, nicht beim Wegwerfen – so lernt die App den Verbrauch richtig.',
+      usage_label: 'Verbrauch', usage_set: 'eingestellt {v}/Monat', usage_learned: 'erfasst Ø {v}/Monat ({n} Entnahmen seit {since})', usage_few: 'erfasst: {n} Entnahmen – für einen Schnitt nötig: mind. 2 über {d} Tage',
+      months: '{n} Monate', supplies_title: 'Verbrauchsartikel', supplies_target_unset: 'Ziel in Monaten unter Haushalt festlegen.', supplies_below: '{n} Artikel unter Ziel ({m} Monate)', supplies_ok: 'Alle erreichen das Ziel ({m} Monate)',
+      supplies_line: '{q} · {u}/Monat', usage_all: 'Alle anzeigen', target_months_use: 'Ziel Verbrauchsartikel: Vorrat für … Monate', target_months_use_hint: 'Für Artikel mit „Verbrauch pro Monat“, z. B. Seife, Medikamente. Leer = kein Ziel.',
+      shop_need_target: 'für Ziel {m} Monate: {q}', s_adviceDev: 'Hinweis bei Abweichung ab … %', s_adviceDays: 'Verbrauch frühestens bewerten nach … Tagen',
+      advice_title: 'Hinweise zum Verbrauch', adv_take: 'Übernehmen', adv_later: 'Nicht jetzt', adv_keep: 'Eingestellten Wert behalten', adv_changed: 'Ja, grundlegend geändert – neuen Wert übernehmen',
+      adv_average: 'Nein, im Gesamtschnitt einfließen lassen', adv_kcal_changed: 'Ja, geändert – Haushalt prüfen',
+      adv_useNew: '{name}: erfasster Verbrauch Ø {v}/Monat ({n} Entnahmen seit {since}). Als Verbrauch pro Monat übernehmen?',
+      adv_useDiff: '{name}: eingestellt {set}/Monat, erfasst Ø {v}/Monat ({n} Entnahmen seit {since}). Erfassten Wert übernehmen?',
+      adv_useShift: '{name}: In den letzten {w} Tagen {v}/Monat, im Gesamtschnitt {long}/Monat. Hat sich grundlegend etwas geändert?', adv_expected: ' (Für diese Jahreszeit erwartet: {e}.)',
+      adv_kcalShift: 'Kalorien aus dem Vorrat: letzte {w} Tage Ø {v} kcal/Tag, Gesamtschnitt {long} kcal/Tag. Hat sich etwas verändert (z. B. neues Familienmitglied)?',
+      kcal_used: 'Aus dem Vorrat verbraucht: Ø {k} kcal/Tag', season_note: 'Inkl. Saisonverlauf (ohne: {d})', usage_title: 'Verbrauch', usage_kcal_month: 'Kalorien aus dem Vorrat je Monat',
+      usage_recent_kcal: 'Letzte {w} Tage: Ø {k} kcal/Tag', usage_kcal_few: 'Noch zu wenige Daten (mind. {d} Tage).', usage_kcal_hint: 'Nur Entnahmen aus dem Vorrat mit kcal-Angabe; frische Lebensmittel sind nicht enthalten.',
+      season_title: 'Saisonverlauf', season_active: 'Wird in der Kalorien-Reichweite berücksichtigt.', season_inactive: 'Wird ab 12 vollständigen Monaten mit Entnahmen berechnet und dann in der Reichweite berücksichtigt.',
+      usage_items: 'Verbrauch je Artikel', usage_none: 'Noch keine Entnahmen gebucht.',
+      hint_care_legacy: 'Ältere Einstellung je Artikel. Neu: Aufgaben beim Lagerort (Mehr → Lagerorte). Felder leeren, um sie hier zu entfernen.', task_s_clean: 'Reinigen', task_s_water: 'Wasser tauschen', task_s_defrost: 'Abtauen', task_s_check: 'Kontrolle',
       tasks_title: 'Aufgaben', task_add: 'Aufgabe hinzufügen', task_new: 'Neue Aufgabe', task_edit: 'Aufgabe bearbeiten', task_name: 'Aufgabe',
       task_months: 'Alle … Monate', task_last: 'Zuletzt erledigt am (optional)', task_done: 'Erledigt', task_done_title: 'Erledigt: {n}',
       no_tasks: 'Keine Aufgaben. Z. B. „Reinigen“ alle 12 Monate oder „Wasser tauschen“ alle 6 Monate.', tasks_hint: 'Intervalle selbst festlegen.',
@@ -736,7 +907,8 @@
     validateOp: validateOp, makeOp: makeOp, normalize: normalize, computeState: computeState, field: F, active: active,
     kcalPerUnit: kcalPerUnit, literPerUnit: literPerUnit, blsShortName: blsShortName, CATEGORIES: CATEGORIES, blsCategory: blsCategory, searchBls: searchBls, fold: fold, parseQuantity: parseQuantity,
     parseOffProduct: parseOffProduct, parseNutritionKcal: parseNutritionKcal, parseReceipt: parseReceipt, matchReceiptLine: matchReceiptLine, receiptKey: receiptKey,
-    itemStatus: itemStatus, warnings: warnings, careStatus: careStatus, addMonths: addMonths, taskList: taskList, kcalRelevant: kcalRelevant, literRelevant: literRelevant, reach: reach, floor1: floor1, shoppingList: shoppingList,
+    itemStatus: itemStatus, warnings: warnings, careStatus: careStatus, addMonths: addMonths, usageStats: usageStats, kcalUsage: kcalUsage, monthly: monthly, seasonFactors: seasonFactors, itemSeason: itemSeason, windowFactor: windowFactor,
+    seasonalDays: seasonalDays, advice: advice, supplies: supplies, MONTH_DAYS: MONTH_DAYS, taskList: taskList, kcalRelevant: kcalRelevant, literRelevant: literRelevant, reach: reach, floor1: floor1, shoppingList: shoppingList,
     buildBackup: buildBackup, parseBackup: parseBackup, planImport: planImport, checksum: checksum, canonical: canonical,
     daysBetween: daysBetween, parseNumber: parseNumber, isDate: isDate, TEXT: TEXT, t: t
   };

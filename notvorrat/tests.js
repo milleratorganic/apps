@@ -288,6 +288,13 @@
     eq(Core.parseBackup(JSON.stringify(b3)).code, 'too_new');
   });
 
+  test('K4 Trinkwasser: Liter je Einheit aus Einheit „Liter“/ml oder Inhalt; sonst unbekannt', function () {
+    var st = Core.computeState(household().concat(item('t', 'Trinkwasser', 400, { unit: 'Liter', category: 'Trinkwasser', kcal100: 0, kcalBasis: 'g' }),
+      item('f', 'Flaschen', 6, { unit: 'Flasche', category: 'Trinkwasser', content: 1500, contentUnit: 'ml' }), item('s', 'Saft', 4, { unit: 'Liter', category: 'Getränke' })));
+    eq(Core.literPerUnit(st.items.t), 1); eq(Core.literPerUnit(st.items.f), 1.5); eq(Core.literPerUnit(st.items.s), null);
+    var r = Core.reach(st, TODAY); near(r.liter.supply, 409); deepEq(r.liter.unrated, ['Saft']); // 400 + 9 l; Saft ohne Angabe
+    eq(Core.blsShortName('Zucker weiß (Raffinadezucker/Weißzucker)'), 'Zucker weiß');
+  });
   /* ---------- BLS ---------- */
   test('L1 BLS-Daten vollständig geladen (7140 Lebensmittel, kcal je 100 g)', function () {
     eq(BLS.items.length, 7140); ok(/Max Rubner-Institut/.test(BLS.source));

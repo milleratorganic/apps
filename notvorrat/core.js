@@ -190,6 +190,19 @@
   }
   function active(map) { return Object.keys(map).map(function (k) { return map[k]; }).filter(function (e) { return !e.deleted; }); }
 
+  /* Liter Trinkwasser je Einheit: 1. eingetragener Wert, 2. bei Kategorie Trinkwasser aus der Einheit (l/ml)
+     oder dem Inhalt in ml (reine Maßumrechnung), 3. sonst unbekannt. */
+  function literPerUnit(it) {
+    var direct = F(it, 'liter', null);
+    if (direct !== null) return direct;
+    if (F(it, 'category', '') !== 'Trinkwasser') return null;
+    var u = String(F(it, 'unit', '')).trim().toLowerCase();
+    if (u === 'l' || u === 'liter' || u === 'ltr') return 1;
+    if (u === 'ml' || u === 'milliliter') return 0.001;
+    if (F(it, 'contentUnit', null) === 'ml' && F(it, 'content', null) !== null) return round9(F(it, 'content') / 1000);
+    return null;
+  }
+
   /* ---------- Status / Warnungen ---------- */
   function itemStatus(it, settings, today) {
     var s = { expired: false, expiringSoon: false, belowMin: false, conflict: !!it.conflict, empty: it.qty <= EPS, daysLeft: null };
@@ -237,10 +250,10 @@
       var rated = 0;
       items.forEach(function (it) {
         var name = F(it, 'name', '');
-        if (it.conflict && (dim === 'kcal' ? kcalPerUnit(it) : F(it, 'liter', null)) !== null) r.conflicts.push(name); // Konflikt => Untergrenze, auch bei 0
+        if (it.conflict && (dim === 'kcal' ? kcalPerUnit(it) : literPerUnit(it)) !== null) r.conflicts.push(name); // Konflikt => Untergrenze, auch bei 0
         if (it.qty <= EPS) return;
         if (!st.settings.countExpired && itemStatus(it, st.settings, today).expired) { r.excludedExpired.push(name); return; }
-        var v = dim === 'kcal' ? kcalPerUnit(it) : F(it, 'liter', null);
+        var v = dim === 'kcal' ? kcalPerUnit(it) : literPerUnit(it);
         if (v === null) { r.unrated.push(name); return; }
         rated++;
         r.supply = round9(r.supply + it.qty * v);
@@ -284,6 +297,7 @@
     if (code[0] === 'N' && /wasser/i.test(name) && !/(tonic|zucker|gesüßt|aroma)/i.test(name)) return 'Trinkwasser';
     return BLS_GROUPS[code[0]] || '';
   }
+  function blsShortName(name) { return String(name).split(' (')[0].trim(); } // "Zucker weiß (Raffinadezucker/Weißzucker)" -> "Zucker weiß"
   function fold(s) {
     return String(s || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, ' ').trim();
   }
@@ -596,7 +610,7 @@
       bls_ml_hint: 'BLS-Werte gelten je 100 g. Bei Inhalt in ml wird nicht umgerechnet – Wert vom Etikett verwenden.',
       source: 'Quelle: {s}', src_manual: 'manuell', src_label: 'Etikett (Foto, bitte prüfen)', src_from_kj: '(aus kJ umgerechnet)', per_unit: 'Einheit',
       kcal_calc: '= {k} kcal je {u}', kcal_basis_mismatch: 'Nicht berechenbar: Inhalt und kcal-Bezug passen nicht (g ↔ ml).', kcal_need_content: 'Für die Berechnung fehlt der Inhalt je Einheit.',
-      kcal_unknown: 'kcal je Einheit: nicht bewertbar', fixed: 'festgelegt', kcal100_label: 'kcal je 100 {b}',
+      kcal_unknown: 'kcal je Einheit: nicht bewertbar', fixed: 'festgelegt', liter_derived: 'aus Einheit/Inhalt', kcal100_label: 'kcal je 100 {b}',
       f_barcode: 'Strichcode (EAN)', err_barcode: 'Ungültiger Strichcode (Prüfziffer).', err_barcode_dup: 'Dieser Strichcode gehört bereits zu einem anderen Artikel.',
       label_photo: 'Nährwerttabelle fotografieren', label_found: 'Erkannt: {k} kcal je {b} – bitte prüfen.', label_none: 'Kein kcal-Wert erkannt. Bitte von Hand eintragen.', basis_unknown: '100 g/ml (Bezug prüfen)',
       ocr_running: 'Texterkennung läuft … {p} %', ocr_failed: 'Texterkennung fehlgeschlagen. Beim ersten Mal ist eine Internetverbindung nötig.', ocr_first_hint: 'Beim ersten Mal werden die Erkennungsdaten (ca. 5 MB) geladen.',
@@ -627,7 +641,7 @@
   return {
     FORMAT: FORMAT, FORMAT_VERSION: FORMAT_VERSION, DEFAULT_SETTINGS: DEFAULT_SETTINGS, OP_TYPES: Object.keys(OP_TYPES),
     validateOp: validateOp, makeOp: makeOp, normalize: normalize, computeState: computeState, field: F, active: active,
-    kcalPerUnit: kcalPerUnit, CATEGORIES: CATEGORIES, blsCategory: blsCategory, searchBls: searchBls, fold: fold, parseQuantity: parseQuantity,
+    kcalPerUnit: kcalPerUnit, literPerUnit: literPerUnit, blsShortName: blsShortName, CATEGORIES: CATEGORIES, blsCategory: blsCategory, searchBls: searchBls, fold: fold, parseQuantity: parseQuantity,
     parseOffProduct: parseOffProduct, parseNutritionKcal: parseNutritionKcal, parseReceipt: parseReceipt, matchReceiptLine: matchReceiptLine, receiptKey: receiptKey,
     itemStatus: itemStatus, warnings: warnings, reach: reach, floor1: floor1, shoppingList: shoppingList,
     buildBackup: buildBackup, parseBackup: parseBackup, planImport: planImport, checksum: checksum, canonical: canonical,

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.2.0';
+  var APP_VERSION = '0.2.1';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -346,7 +346,7 @@
       '<dt>' + esc(t('kcal100_label', { b: F(it, 'kcalBasis', 'g') })) + '</dt><dd>' + v(F(it, 'kcal100', null)) + (F(it, 'kcalSrc', null) ? '<br><span class="muted small">' + esc(t('source', { s: F(it, 'kcalSrc') })) + '</span>' : '') + '</dd>' +
       '<dt>' + esc(t('kcal_label')) + '</dt><dd>' + v(C.kcalPerUnit(it) === null ? null : Math.round(C.kcalPerUnit(it))) + (F(it, 'kcal', null) !== null ? ' <span class="muted small">(' + esc(t('fixed')) + ')</span>' : '') + '</dd>' +
       '<dt>' + esc(t('f_barcode')) + '</dt><dd>' + (F(it, 'barcode', null) ? esc(F(it, 'barcode')) : '<span class="muted">–</span>') + '</dd>' +
-      '<dt>' + esc(t('liter_label')) + '</dt><dd>' + v(F(it, 'liter', null)) + '</dd>' +
+      '<dt>' + esc(t('liter_label')) + '</dt><dd>' + v(C.literPerUnit(it)) + (F(it, 'liter', null) === null && C.literPerUnit(it) !== null ? ' <span class="muted small">(' + esc(t('liter_derived')) + ')</span>' : '') + '</dd>' +
       '<dt>' + esc(t('min_label')) + '</dt><dd>' + v(F(it, 'minStock', null)) + '</dd></dl></section>' +
       '<div class="btnrow"><button class="btn primary" data-act="book" data-kind="in" data-iid="' + esc(iid) + '">+ ' + esc(t('b_in')) + '</button>' +
       '<button class="btn primary" data-act="book" data-kind="out" data-iid="' + esc(iid) + '">− ' + esc(t('b_out')) + '</button>' +
@@ -506,7 +506,9 @@
           var r = BLS.items.filter(function (x) { return x[0] === b.dataset.bls; })[0]; if (!r) return;
           el('kcal100').value = String(r[2]).replace('.', ','); el('kcalBasis').value = 'g';
           src = 'BLS 4.0: ' + r[1] + ' (' + r[0] + ')';
-          if (!el('name').value.trim()) el('name').value = r[1];
+          // Eingetipptes Suchwort durch die BLS-Bezeichnung ersetzen, wenn es nur deren Anfang ist (z. B. „Trin“ -> „Trinkwasser“)
+          var typed = C.fold(el('name').value), short = C.blsShortName(r[1]);
+          if (!typed || C.fold(short).indexOf(typed) === 0 || C.fold(r[1]).indexOf(typed) === 0) el('name').value = short;
           if (!el('category').value) el('category').value = C.blsCategory(r[0], r[1]);
           if (el('contentUnit').value === 'ml' && r[2] > 0) toast(t('bls_ml_hint'));
           box.innerHTML = ''; preview(); el('content').focus();

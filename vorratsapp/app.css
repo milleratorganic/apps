@@ -170,3 +170,7 @@ details summary { min-height: var(--tap); display: flex; align-items: center; cu
 details.photos { border: 1px solid var(--line); border-radius: 10px; padding: 4px 12px; margin-bottom: 12px; }
 .calc-details summary { min-height: 40px; font-size: .95rem; } .calc-details li a { color: inherit; }
 .batches { margin: 0; padding-left: 18px; } .batches li { margin: 2px 0; }
+.rhead { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 8px; }
+.rhead input[type=checkbox] { width: 30px; height: 30px; margin-top: 2px; }
+.rline.ticked { border-color: var(--good); background: color-mix(in srgb, var(--good) 8%, var(--surface)); }
+.sticky-actions { position: sticky; bottom: calc(68px + env(safe-area-inset-bottom)); background: var(--bg); padding: 8px 0; z-index: 3; }

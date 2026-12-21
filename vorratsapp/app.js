@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.8.0';
+  var APP_VERSION = '0.8.1';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -670,7 +670,9 @@
       '<p class="hint" id="photoStatus" role="status" aria-live="polite"></p></fieldset>' : '') +
       field({ name: 'name', label: t('f_name'), required: true, value: g('name', ''), autofocus: !pre.focusQty, hint: t('hint_bls') }) +
       '<div id="blsBox" class="suggest"></div>' +
-      (isNew ? field({ name: 'qty', label: t('f_qty'), type: 'num', value: nv(pre.qty), autofocus: !!pre.focusQty }) : '') +
+      (isNew ? '<div class="pair">' + field({ name: 'qty', label: t('f_qty'), type: 'num', value: nv(pre.qty), autofocus: !!pre.focusQty }) +
+        field({ name: 'mhd', label: t('mhd_label'), type: 'date', value: pre.mhd || '' }) + '</div>'
+        : (F(it, 'mhd', null) ? field({ name: 'mhd', label: t('f_mhd_legacy'), type: 'date', value: F(it, 'mhd', '') }) : '')) +
       field({ name: 'category', label: t('f_category'), type: 'select', value: cur, options: [['', t('f_none')]].concat(cats.map(function (c) { return [c, c]; })) }) +
       '<div class="grid2">' + field({ name: 'unit', label: t('f_unit'), value: g('unit', ''), list: 'dl_unit' }) + datalist('dl_unit', units) +
       '<div class="pair">' + field({ name: 'content', label: t('f_content'), type: 'num', value: nv(g('content', null)) }) +
@@ -687,9 +689,7 @@
       '<div class="pair">' + field({ name: 'barcode', label: t('f_barcode'), type: 'int', value: g('barcode', '') || '' }) +
       '<div class="field"><span class="lbl-spacer" aria-hidden="true">&nbsp;</span><button type="button" class="btn" id="scanInForm">' + esc(t('scan_btn')) + '</button></div></div>' +
       field({ name: 'lid', label: t('f_location'), type: 'select', value: g('lid', ''), options: [['', t('f_none')]].concat(locs) }) +
-      // Neu: MHD gilt für die Anfangsmenge (eigene Charge). Bearbeiten: nur noch das ältere Artikel-MHD für Bestand ohne eigenes Datum
-      (isNew ? field({ name: 'mhd', label: t('f_mhd_initial'), type: 'date', value: pre.mhd || '' })
-        : (F(it, 'mhd', null) ? field({ name: 'mhd', label: t('f_mhd_legacy'), type: 'date', value: F(it, 'mhd', '') }) : '')) +
+
       field({ name: 'minStock', label: t('f_minStock'), type: 'num', value: nv(g('minStock', null)) }) +
       field({ name: 'usePerMonth', label: t('f_usePerMonth'), type: 'num', value: nv(g('usePerMonth', null)), hint: t('hint_usePerMonth') }) +
       // Austausch/Reinigung je Artikel (v0.4.0) nur noch anzeigen, wenn schon Werte gesetzt sind – neu über Lagerort-Aufgaben
@@ -1128,7 +1128,7 @@
       var lines = C.parseReceipt(text).map(function (l) {
         var m = C.matchReceiptLine(l, state);
         return { raw: l.raw, name: l.name, key: l.key, price: l.price, qty: l.qty, qtyUnit: l.qtyUnit, status: m.status,
-          choice: m.status === 'ignore' ? '__ignore' : (m.iid || '') };
+          choice: m.status === 'ignore' ? '__ignore' : (m.iid || ''), checked: false, mhd: null };
       });
       ui.receipt = { status: 'review', lines: lines, text: text };
       render();
@@ -1139,45 +1139,57 @@
     if (!R) return head + '<p class="muted">' + esc(t('receipt_none')) + '</p>';
     if (R.status === 'ocr') return head + '<p role="status">' + esc(t('receipt_ocr')) + '</p><progress id="ocrProg" max="1" value="' + (R.progress || 0) + '">0 %</progress><p class="hint">' + esc(t('ocr_first_hint')) + '</p>';
     if (R.status === 'error') return head + '<p role="alert" class="errbox">' + esc(t('ocr_failed')) + '</p>';
-    var items = activeSorted(state.items);
-    var open = R.lines.filter(function (l) { return !l.choice; }).length;
-    return head + '<p>' + esc(t('receipt_found', { n: R.lines.length })) + (open ? ' <strong>' + esc(t('receipt_open', { n: open })) + '</strong>' : '') + '</p>' +
-      (R.lines.length ? '<ol class="list rlines">' + R.lines.map(function (l, i) {
+    var items = activeSorted(state.items), checked = R.lines.filter(function (l) { return l.checked; }).length;
+    return head + '<p>' + esc(t('receipt_found', { n: R.lines.length })) + ' ' + esc(t('receipt_tick_hint')) + '</p>' +
+      (R.lines.length ? '<div class="btnrow"><button class="btn small" data-act="receipt-all">' + esc(t('receipt_all')) + '</button></div><ol class="list rlines">' + R.lines.map(function (l, i) {
         var badgeKey = l.choice === '__ignore' ? ['b-muted', 'rs_ignore'] : !l.choice ? ['b-bad', 'rs_unknown'] : l.status === 'alias' ? ['b-good', 'rs_alias'] : l.status === 'new' ? ['b-good', 'rs_new'] : ['b-warn', 'rs_suggest'];
-        return '<li class="card rline"><p><code>' + esc(l.raw) + '</code> ' + badge(badgeKey[0], t(badgeKey[1])) + '</p>' +
-          field({ name: 'r' + i + '_item', label: t('receipt_item'), type: 'select', value: l.choice, options: [['', t('receipt_choose')], ['__new', t('receipt_new')], ['__ignore', t('receipt_ignore')]].concat(items.map(function (it) { return [it.id, F(it, 'name') + (F(it, 'unit', '') ? ' (' + F(it, 'unit') + ')' : '')]; })) }) +
-          (l.choice && l.choice !== '__ignore' ? field({ name: 'r' + i + '_qty', label: t('f_amount') + (l.qtyUnit ? ' (' + t('receipt_weight', { q: num(l.qty) }) + ')' : ''), type: 'num', value: String(l.qty).replace('.', ',') }) : '') + '</li>';
+        var ign = l.choice === '__ignore', it = l.choice && state.items[l.choice];
+        var title = it ? F(it, 'name') : prettyName(l.name);
+        return '<li class="card rline' + (l.checked ? ' ticked' : '') + '">' +
+          '<div class="rhead">' + (ign ? '' : '<input type="checkbox" id="f_r' + i + '_check"' + (l.checked ? ' checked' : '') + ' aria-label="' + esc(t('receipt_tick') + ': ' + title) + '">') +
+          '<label for="f_r' + i + '_check" class="grow"><strong>' + esc(title) + '</strong> ' + badge(badgeKey[0], t(badgeKey[1])) + '<br><code class="small">' + esc(l.raw) + '</code></label></div>' +
+          field({ name: 'r' + i + '_item', label: t('receipt_item'), type: 'select', value: l.choice, options: [['', t('receipt_choose')], ['__new', t('receipt_new')], ['__ignore', t('receipt_ignore')]].concat(items.map(function (x) { return [x.id, F(x, 'name') + (F(x, 'unit', '') ? ' (' + F(x, 'unit') + ')' : '')]; })) }) +
+          (l.choice && !ign ? '<div class="pair">' + field({ name: 'r' + i + '_qty', label: t('f_amount') + (l.qtyUnit ? ' (' + t('receipt_weight', { q: num(l.qty) }) + ')' : ''), type: 'num', value: String(l.qty).replace('.', ',') }) +
+            field({ name: 'r' + i + '_mhd', label: t('mhd_label'), type: 'date', value: l.mhd || '' }) + '</div>' : '') + '</li>';
       }).join('') + '</ol>' : '<p class="muted">' + esc(t('receipt_nolines')) + '</p>') +
-      '<div class="btnrow"><button class="btn primary" data-act="receipt-book">' + esc(t('receipt_book')) + '</button><button class="btn" data-act="receipt-discard">' + esc(t('receipt_discard')) + '</button></div>' +
+      '<div class="btnrow sticky-actions"><button class="btn primary" data-act="receipt-book">' + esc(t('receipt_book_n', { n: checked })) + '</button><button class="btn" data-act="receipt-discard">' + esc(t('receipt_discard')) + '</button></div>' +
       '<details class="card"><summary>' + esc(t('receipt_text')) + '</summary><pre class="ocrtext">' + esc(R.text) + '</pre></details>';
   }
   function receiptChange(el) {
-    var m = el.id.match(/^f_r(\d+)_(item|qty)$/); if (!m || !ui.receipt) return false;
+    var m = el.id.match(/^f_r(\d+)_(item|qty|mhd|check)$/); if (!m || !ui.receipt) return false;
     var l = ui.receipt.lines[Number(m[1])];
     if (m[2] === 'qty') { var q = C.parseNumber(el.value); if (q !== null && !isNaN(q) && q > 0) l.qty = q; return true; }
+    if (m[2] === 'mhd') { l.mhd = C.isDate(el.value) ? el.value : null; if (l.mhd && l.choice && l.choice !== '__ignore' && !l.checked) { l.checked = true; render(); } return true; }
+    if (m[2] === 'check') {
+      l.checked = el.checked;
+      if (l.checked && !l.choice) { toast(t('receipt_need_item'), true); }
+      render(); return true;
+    }
     if (el.value === '__new') {
       el.value = l.choice;
-      itemForm(null, { name: prettyName(l.name), stay: true }).then(function (iid) { if (iid) { l.choice = iid; l.status = 'new'; } render(); });
+      itemForm(null, { name: prettyName(l.name), stay: true, mhd: l.mhd || '' }).then(function (iid) { if (iid) { l.choice = iid; l.status = 'new'; l.checked = true; } render(); });
       return true;
     }
     l.choice = el.value; if (l.status === 'unknown' && el.value && el.value !== '__ignore') l.status = 'suggest';
+    if (el.value === '__ignore') l.checked = false;
     render(); return true;
   }
   function receiptBook() {
-    var R = ui.receipt, open = R.lines.filter(function (l) { return !l.choice; });
-    if (open.length) {
-      toast(t('receipt_open', { n: open.length }), true);
-      var i = R.lines.indexOf(open[0]), el = document.getElementById('f_r' + i + '_item'); if (el) el.focus();
+    var R = ui.receipt, bad = R.lines.filter(function (l) { return l.checked && (!l.choice || l.choice === '__ignore'); });
+    if (bad.length) {
+      toast(t('receipt_need_item'), true);
+      var i = R.lines.indexOf(bad[0]), el = document.getElementById('f_r' + i + '_item'); if (el) el.focus();
       return;
     }
     var list = [], booked = 0;
     R.lines.forEach(function (l) {
       if (l.choice === '__ignore') { if (state.aliases[l.key] !== null) list.push(['alias.set', { key: l.key, iid: null }]); return; }
-      if (!state.items[l.choice] || state.items[l.choice].deleted) return;
-      list.push(['stock.in', { iid: l.choice, qty: l.qty, note: t('receipt_note') + ': ' + l.name }]); booked++;
+      if (!l.checked || !state.items[l.choice] || state.items[l.choice].deleted) return;
+      var d = { iid: l.choice, qty: l.qty, note: t('receipt_note') + ': ' + l.name }; if (l.mhd) d.mhd = l.mhd;
+      list.push(['stock.in', d]); booked++;
       if (state.aliases[l.key] !== l.choice) list.push(['alias.set', { key: l.key, iid: l.choice }]);
     });
-    if (!list.length) { ui.receipt = null; location.hash = '#/stock'; return; }
+    if (!list.length) { toast(t('receipt_none_ticked'), true); return; }
     commit(mkMany(list), t('receipt_booked', { n: booked })).then(function (okd) { if (okd) { ui.receipt = null; location.hash = '#/stock'; } });
   }
   function preloadOcr() {
@@ -1294,6 +1306,7 @@
       case 'item-new': itemForm(null); break;
       case 'scan-in': scanAndStore(); break;
       case 'receipt-book': receiptBook(); break;
+      case 'receipt-all': if (ui.receipt) { ui.receipt.lines.forEach(function (l) { if (l.choice && l.choice !== '__ignore') l.checked = true; }); render(); } break;
       case 'receipt-discard': ui.receipt = null; location.hash = '#/stock'; break;
       case 'ocr-preload': preloadOcr(); break;
       case 'item-edit': itemForm(state.items[d.iid]); break;

@@ -728,7 +728,7 @@
     ['Energie & Licht', /(batterie|akku|\bmah\b|\blr\s?6\b|\blr\s?03\b|\bkerze|teelicht|leuchtmittel|taschenlampe)/i],
     ['Hygiene', /(\baqua\b|\bparfum\b|ingredients|handcreme|hautcreme|duschgel|shampoo|spülung|seife|zahnpasta|zahncreme|deodorant|\bdeo\b|bodylotion|toilettenpapier|taschentücher|rasier|binden|tampons|windeln|kosmetik)/i],
     ['Getränke', /(fruchtsaft|direktsaft|nektar|limonade|erfrischungsgetränk|\bsaft\b|eistee)/i],
-    ['Konserven & Eingelegtes', /(konserve|\bdose\b|\bdosen|abtropfgewicht|eingelegt|essiggurke|gewürzgurke|gurken|peperoni|pfefferoni|sauerkraut|rote bete|\bin lake\b|aufguss)/i],
+    ['Konserven & Eingelegtes', /(konserve|\bdose\b|\bdosen|abtropfgewicht|eingelegt|essiggurke|gewürzgurke|gurken|peperoni|pfefferoni|sauerkraut|rote bete|\bin lake\b|aufguss|süß-?sauer|sauer eingelegt)/i],
     ['Fertiggerichte, Suppen & Saucen', /(so(ß|ss)e|sauce|\bsugo|bolognese|eintopf|suppe|ravioli|fertiggericht|chili con)/i]
   ];
   function guessCategory(text, name, blsItems) {

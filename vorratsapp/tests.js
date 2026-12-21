@@ -281,6 +281,17 @@
     var r = Core.reach(Core.computeState(household().concat(item('b', 'Öl', 1, { content: 1000, contentUnit: 'ml', kcal100: 900, kcalBasis: 'g' }))), TODAY);
     eq(r.kcal.status, 'not_ratable'); deepEq(r.kcal.unrated, ['Öl']);
   });
+  test('K5 Tomatensoße: 352 kcal/100 g × 350 g = 1232 kcal je Glas; Einheit „g“ ohne Inhalt; Verdacht „je 100 g“ als Wert je Einheit', function () {
+    var a = Core.computeState(item('t', 'Tomatensoße', 2, { unit: 'Glas', content: 350, contentUnit: 'g', kcal100: 352, kcalBasis: 'g' })).items.t;
+    near(Core.kcalPerUnit(a), 1232); eq(Core.kcalExplain(a).method, 'calc');
+    var b = Core.computeState(item('m', 'Mehl', 1500, { unit: 'g', kcal100: 340, kcalBasis: 'g' })).items.m;   // Einheit g: 1 g je Einheit
+    near(Core.kcalPerUnit(b), 3.4); eq(Core.kcalExplain(b).method, 'unit');
+    var c = Core.computeState(item('k', 'Reis', 2, { unit: 'kg', kcal100: 350, kcalBasis: 'g' })).items.k;      // Einheit kg: 1000 g
+    near(Core.kcalPerUnit(c), 3500);
+    var d = Core.computeState(item('s', 'Soße alt', 2, { unit: 'Glas', content: 350, contentUnit: 'g', kcal: 352 })).items.s;
+    var sp = Core.kcalSuspect(d); near(sp.per100, 352 / 350 * 100); eq(sp.value, 352);
+    eq(Core.kcalSuspect(a), null);
+  });
   test('K3 Format: neue Felder validiert; v1-Backup wird angenommen; zu neue Version abgelehnt', function () {
     ok(!Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'item.upsert', data: { iid: 'i', contentUnit: 'kg' } }));
     ok(!Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'item.upsert', data: { iid: 'i', barcode: '12ab' } }));

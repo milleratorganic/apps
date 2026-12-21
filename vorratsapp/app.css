@@ -168,3 +168,4 @@ details summary { min-height: var(--tap); display: flex; align-items: center; cu
 .advice { border-left: 6px solid #c88a00; }
 .autofill { border-color: #c88a00 !important; background: var(--warn-bg) !important; color: var(--text); }
 details.photos { border: 1px solid var(--line); border-radius: 10px; padding: 4px 12px; margin-bottom: 12px; }
+.calc-details summary { min-height: 40px; font-size: .95rem; } .calc-details li a { color: inherit; }

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.7.0';
+  var APP_VERSION = '0.7.1';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -277,7 +277,7 @@
     if (r.season) sub.push(esc(t('season_note', { d: daysText(r.plainDays) })));
     if (r.dim === 'kcal') { var ku = C.kcalUsage(state, today()); if (ku.longPerDay !== null) sub.push(esc(t('kcal_used', { k: num(Math.round(ku.longPerDay)) }))); }
     return '<section class="card reach ' + cls + '" aria-label="' + esc(t('reach_title') + ' ' + title) + '"><h2>' + esc(title) + '</h2><p>' + main + '</p><ul class="sub">' +
-      sub.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ul></section>';
+      sub.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ul>' + (r.dim === 'kcal' ? calcDetails() : '') + '</section>';
   }
 
   function warningText(w) {
@@ -297,6 +297,19 @@
     return '<div class="banner" role="status"><p>' + esc(msg) + '</p><button class="btn primary" data-act="export">' + esc(t('backup_now')) + '</button></div>';
   }
 
+  function calcDetails() {
+    var td = today(), total = 0, rows = activeSorted(state.items).filter(function (it) {
+      return it.qty > 0 && C.kcalRelevant(F(it, 'category', '')) && (state.settings.countExpired || !C.itemStatus(it, state.settings, td).expired);
+    }).map(function (it) {
+      var k = C.kcalPerUnit(it), unit = F(it, 'unit', '');
+      if (k === null) return '<li><a href="#/item/' + encodeURIComponent(it.id) + '">' + esc(F(it, 'name')) + '</a>: ' + esc(calcText(it)) + '</li>';
+      total += it.qty * k;
+      return '<li><a href="#/item/' + encodeURIComponent(it.id) + '">' + esc(F(it, 'name')) + '</a>: ' + esc(t('calc_line', { n: '', q: num(it.qty) + ' ' + unit, k: num(Math.round(k)), t: num(Math.round(it.qty * k)) }).replace(/^: /, '')) +
+        (C.kcalSuspect(it) ? ' ' + badge('b-warn', t('suspect_short')) : '') + '</li>';
+    });
+    if (!rows.length) return '';
+    return '<details class="calc-details"><summary>' + esc(t('calc_title')) + '</summary><ul class="sub">' + rows.join('') + '</ul><p class="small"><strong>' + esc(t('calc_sum', { t: num(Math.round(total)) })) + '</strong></p></details>';
+  }
   function adviceCard() {
     var a = C.advice(state, today());
     if (!a.length) return '';
@@ -385,7 +398,7 @@
     var unit = F(it, 'unit', ''), v = function (x) { return x === null || x === undefined ? '<span class="muted">' + esc(t('unknown')) + '</span>' : esc(num(x)); };
     var hist = it.history.slice().reverse();
     return '<p><a class="back" href="#/stock">‹ ' + esc(t('back')) + '</a></p><h1 tabindex="-1">' + esc(F(it, 'name')) + '</h1><p>' + statusBadges(it) + '</p>' +
-      (it.conflict ? '<div class="banner conflict" role="alert"><p>' + esc(t('conflict_explain', { raw: num(it.raw) + ' ' + unit })) + '</p></div>' : '') +
+      suspectBanner(it) + (it.conflict ? '<div class="banner conflict" role="alert"><p>' + esc(t('conflict_explain', { raw: num(it.raw) + ' ' + unit })) + '</p></div>' : '') +
       '<section class="card"><dl class="facts">' +
       '<dt>' + esc(t('qty_label')) + '</dt><dd class="qty">' + esc(num(it.qty)) + ' ' + esc(unit) + '</dd>' +
       '<dt>' + esc(t('f_category')) + '</dt><dd>' + esc(F(it, 'category', '')) + '</dd>' +
@@ -393,7 +406,7 @@
       '<dt>' + esc(t('mhd_label')) + '</dt><dd>' + (F(it, 'mhd', null) ? esc(fmtDate(F(it, 'mhd'))) : '<span class="muted">' + esc(t('unknown')) + '</span>') + '</dd>' +
       '<dt>' + esc(t('f_content')) + '</dt><dd>' + (F(it, 'content', null) !== null ? esc(num(F(it, 'content')) + ' ' + F(it, 'contentUnit', '')) : '<span class="muted">' + esc(t('unknown')) + '</span>') + '</dd>' +
       '<dt>' + esc(t('kcal100_label', { b: F(it, 'kcalBasis', 'g') })) + '</dt><dd>' + v(F(it, 'kcal100', null)) + (F(it, 'kcalSrc', null) ? '<br><span class="muted small">' + esc(t('source', { s: F(it, 'kcalSrc') })) + '</span>' : '') + '</dd>' +
-      '<dt>' + esc(t('kcal_label')) + '</dt><dd>' + v(C.kcalPerUnit(it) === null ? null : Math.round(C.kcalPerUnit(it))) + (F(it, 'kcal', null) !== null ? ' <span class="muted small">(' + esc(t('fixed')) + ')</span>' : '') + '</dd>' +
+      '<dt>' + esc(t('kcal_label')) + '</dt><dd>' + v(C.kcalPerUnit(it) === null ? null : Math.round(C.kcalPerUnit(it))) + '<br><span class="muted small">' + esc(t('calc_title') + ': ' + calcText(it)) + '</span></dd>' +
       '<dt>' + esc(t('f_barcode')) + '</dt><dd>' + (F(it, 'barcode', null) ? esc(F(it, 'barcode')) : '<span class="muted">–</span>') + '</dd>' +
       '<dt>' + esc(t('liter_label')) + '</dt><dd>' + v(C.literPerUnit(it)) + (F(it, 'liter', null) === null && C.literPerUnit(it) !== null ? ' <span class="muted small">(' + esc(t('liter_derived')) + ')</span>' : '') + '</dd>' +
       '<dt>' + esc(t('min_label')) + '</dt><dd>' + v(F(it, 'minStock', null)) + '</dd>' + usageFacts(it) + '</dl></section>' +
@@ -410,6 +423,19 @@
       }).join('') + '</ol>' : '<p class="muted">' + esc(t('no_history')) + '</p>') + '</section>';
   }
 
+  function calcText(it) {
+    var x = C.kcalExplain(it), r = function (n) { return num(Math.round(n * 10) / 10); };
+    if (x.method === 'direct') return t('calc_direct', { v: r(x.value) });
+    if (x.method === 'zero') return t('calc_zero');
+    if (x.method === 'calc' || x.method === 'unit') return t('calc_' + x.method, { k: r(x.k100), u: x.unit, c: r(x.content), v: r(x.value) });
+    return t('calc_' + x.reason, { k: x.k100 === undefined ? '' : r(x.k100), u: x.unit || '', b: x.basis || '' });
+  }
+  function suspectBanner(it) {
+    var sp = C.kcalSuspect(it);
+    if (!sp) return '';
+    return '<div class="banner" role="status"><p>' + esc(t('suspect', { v: num(sp.value), c: num(sp.content), u: sp.unit, p: num(Math.round(sp.per100 * 10) / 10) })) + '</p>' +
+      '<button class="btn primary" data-act="suspect-fix" data-iid="' + esc(it.id) + '">' + esc(t('suspect_fix', { v: num(sp.value), u: sp.unit })) + '</button></div>';
+  }
   function usageFacts(it) {
     var u = C.usageStats(state, it.id, today()), set = F(it, 'usePerMonth', null), unit = F(it, 'unit', '');
     var learned = u.longPerMonth !== null ? t('usage_learned', { v: num(round2(u.longPerMonth)) + ' ' + unit, n: u.n, since: fmtDateTs(u.since) }) : t('usage_few', { n: u.n, d: state.settings.adviceMinDays });
@@ -626,10 +652,11 @@
     if (cur && cats.indexOf(cur) < 0) cats.push(cur);
     var src = g('kcalSrc', null), literAuto = false;
     var body = (pre.notice ? '<p class="note" role="status">' + esc(pre.notice) + '</p>' : '') +
-      '<details class="photos"' + (pre.notice ? ' open' : '') + '><summary>' + esc(t('photo_read')) + '</summary><p class="hint">' + esc(t('photo_hint')) + '</p>' +
+      // Fotos auslesen nur, wenn der Strichcode in keiner Datenbank gefunden wurde
+      (pre.showPhotos ? '<fieldset class="photos"><legend>' + esc(t('photo_read')) + '</legend><p class="hint">' + esc(t('photo_hint')) + '</p>' +
       '<div class="btnrow"><label class="btn" for="photoFront">' + esc(t('photo_front')) + '</label><input type="file" id="photoFront" class="visually-hidden-file" accept="image/*" capture="environment">' +
       '<label class="btn" for="photoBack">' + esc(t('photo_back')) + '</label><input type="file" id="photoBack" class="visually-hidden-file" accept="image/*" capture="environment"></div>' +
-      '<p class="hint" id="photoStatus" role="status" aria-live="polite"></p></details>' +
+      '<p class="hint" id="photoStatus" role="status" aria-live="polite"></p></fieldset>' : '') +
       field({ name: 'name', label: t('f_name'), required: true, value: g('name', ''), autofocus: !pre.focusQty, hint: t('hint_bls') }) +
       '<div id="blsBox" class="suggest"></div>' +
       (isNew ? field({ name: 'qty', label: t('f_qty'), type: 'num', value: nv(pre.qty), autofocus: !!pre.focusQty }) : '') +
@@ -664,7 +691,7 @@
           var srcLine = f.querySelector('#srcLine');
           srcLine.textContent = src ? t('source', { s: src }) : (C.parseNumber(el('kcal100').value) !== null ? t('source', { s: t('src_manual') }) : '');
           var fake = { fields: { kcal: C.parseNumber(el('kcal').value), kcal100: C.parseNumber(el('kcal100').value), content: C.parseNumber(el('content').value),
-            contentUnit: el('contentUnit').value, kcalBasis: el('kcalBasis').value } };
+            contentUnit: el('content').value.trim() ? el('contentUnit').value : null, kcalBasis: el('kcalBasis').value, unit: el('unit').value } };
           Object.keys(fake.fields).forEach(function (k) { if (typeof fake.fields[k] === 'number' && isNaN(fake.fields[k])) fake.fields[k] = null; });
           var k = C.kcalPerUnit(fake), p = f.querySelector('#kcalPreview'), unit = el('unit').value || t('per_unit');
           if (k !== null) p.textContent = t('kcal_calc', { k: num(Math.round(k)), u: unit });
@@ -730,8 +757,10 @@
             st.textContent = filled.length ? t('photo_filled', { f: filled.join(', ') }) : d.text.replace(/\s/g, '').length > 20 ? t('photo_nomore') : t('photo_nothing');
           }).catch(function (e) { console.error(e); st.textContent = t('ocr_failed'); });
         }
-        f.querySelector('#photoFront').addEventListener('change', function (ev) { photo('front', ev); });
-        f.querySelector('#photoBack').addEventListener('change', function (ev) { photo('back', ev); });
+        if (f.querySelector('#photoFront')) {
+          f.querySelector('#photoFront').addEventListener('change', function (ev) { photo('front', ev); });
+          f.querySelector('#photoBack').addEventListener('change', function (ev) { photo('back', ev); });
+        }
         f.addEventListener('input', function (ev) { if (ev.target.classList) ev.target.classList.remove('autofill'); });
         f.querySelector('#scanInForm').addEventListener('click', function () {
           scanBarcode().then(function (code) { if (code) el('barcode').value = code; });
@@ -1057,6 +1086,7 @@
         var pre = { barcode: code, focusQty: true, stay: true, unit: 'Packung' };
         if (res.data) Object.keys(res.data).forEach(function (k) { if (res.data[k] !== null && k !== 'packs') pre[k] = res.data[k]; });
         if (res.data && res.data.packs > 1) pre.notice = t('off_multipack', { n: res.data.packs });
+        if (res.source !== 'off' && res.source !== 'local') pre.showPhotos = true;
         pre.notice = (pre.notice ? pre.notice + ' ' : '') + t('lookup_' + res.source, { db: res.db || '' }) + (res.checked ? ' (' + res.checked.join(' · ') + ', ' + t('db_code', { c: code }) + ')' : '');
         return itemForm(null, pre);
       });
@@ -1250,6 +1280,8 @@
       case 'book': bookDialog(d.iid, d.kind, d.qty ? Number(d.qty) : null); break;
       case 'care': careDialog(d.iid, d.kind); break;
       case 'adv-yes': adviceAct(Number(d.i), true); break;
+      case 'suspect-fix': var si = state.items[d.iid], sp = si && C.kcalSuspect(si);
+        if (sp) commit([mk('item.upsert', { iid: d.iid, kcal: null, kcal100: sp.value, kcalBasis: sp.unit, kcalSrc: t('src_manual') })], t('saved_ok')); break;
       case 'adv-no': adviceAct(Number(d.i), false); break;
       case 'task-new': taskForm(d.lid, null); break;
       case 'task-edit': var tke = state.tasks[d.tid]; if (tke) taskForm(F(tke, 'lid'), tke); break;

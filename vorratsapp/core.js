@@ -210,14 +210,32 @@
 
   /* kcal je Einheit: 1. direkt eingetragener Wert, 2. kcal je 100 × Inhalt/100, wenn Bezug (g/ml) passt, 3. sonst unbekannt.
      Keine Umrechnung zwischen g und ml (Dichte unbekannt). */
-  function kcalPerUnit(it) {
-    var direct = F(it, 'kcal', null);
-    if (direct !== null) return direct;
-    var k100 = F(it, 'kcal100', null), c = F(it, 'content', null), cu = F(it, 'contentUnit', null), kb = F(it, 'kcalBasis', null);
-    if (k100 === null) return null;
-    if (k100 === 0) return 0;
-    if (c === null || !cu || cu !== kb) return null;
-    return round9(k100 * c / 100);
+  // Einheit des Artikels ist selbst ein Maß (z. B. „g“, „kg“, „l“): Inhalt je Einheit ergibt sich daraus
+  var MEASURE_UNITS = { g: [1, 'g'], gramm: [1, 'g'], kg: [1000, 'g'], kilogramm: [1000, 'g'], ml: [1, 'ml'], milliliter: [1, 'ml'], l: [1000, 'ml'], liter: [1000, 'ml'], ltr: [1000, 'ml'] };
+  function contentOf(it) {
+    var c = F(it, 'content', null), cu = F(it, 'contentUnit', null);
+    if (c !== null && cu) return { content: c, unit: cu, from: 'content' };
+    var m = MEASURE_UNITS[String(F(it, 'unit', '')).trim().toLowerCase()];
+    return m ? { content: m[0], unit: m[1], from: 'unit' } : null;
+  }
+  /* Rechenweg für kcal je Einheit (auch für die Anzeige): { value, method, k100, content, unit, reason } */
+  function kcalExplain(it) {
+    var direct = F(it, 'kcal', null), k100 = F(it, 'kcal100', null), kb = F(it, 'kcalBasis', null), c = contentOf(it);
+    if (direct !== null) return { value: direct, method: 'direct' };
+    if (k100 === null) return { value: null, method: null, reason: 'no_kcal' };
+    if (k100 === 0) return { value: 0, method: 'zero', k100: 0 };
+    if (!c) return { value: null, method: null, reason: 'no_content', k100: k100 };
+    if (c.unit !== kb) return { value: null, method: null, reason: 'basis', k100: k100, content: c.content, unit: c.unit, basis: kb };
+    return { value: round9(k100 * c.content / 100), method: c.from === 'unit' ? 'unit' : 'calc', k100: k100, content: c.content, unit: c.unit };
+  }
+  /* kcal je Einheit: 1. festgelegter Wert, 2. kcal je 100 × Inhalt / 100 (Inhalt aus Feld oder aus Einheit g/kg/ml/l),
+     3. sonst unbekannt. Keine Umrechnung zwischen g und ml (Dichte unbekannt). */
+  function kcalPerUnit(it) { return kcalExplain(it).value; }
+  /* Verdacht: festgelegter Wert je Einheit ist eigentlich ein Wert je 100 g/ml */
+  function kcalSuspect(it) {
+    var direct = F(it, 'kcal', null), c = contentOf(it);
+    if (direct === null || F(it, 'kcal100', null) !== null || !c || c.content === 100) return null;
+    return { per100: round9(direct / c.content * 100), content: c.content, unit: c.unit, value: direct };
   }
   function active(map) { return Object.keys(map).map(function (k) { return map[k]; }).filter(function (e) { return !e.deleted; }); }
 
@@ -916,6 +934,11 @@
       w_careSoon_exchange: 'Austausch fällig in {n} Tagen', w_careSoon_clean: 'Reinigung fällig in {n} Tagen',
       w_careUnknown_exchange: 'Datum des letzten Austauschs eintragen', w_careUnknown_clean: 'Datum der letzten Reinigung eintragen',
       err_future: 'Datum liegt in der Zukunft.',
+      calc_title: 'Rechenweg', calc_direct: '{v} kcal je Einheit (festgelegt)', calc_calc: '{k} kcal/100 {u} × {c} {u} = {v} kcal je Einheit', calc_zero: '0 kcal',
+      calc_unit: '{k} kcal/100 {u} × {c} {u} (aus Einheit) = {v} kcal je Einheit', calc_no_kcal: 'kein kcal-Wert', calc_no_content: '{k} kcal/100 – Inhalt je Einheit fehlt',
+      calc_basis: '{k} kcal je 100 {b}, Inhalt in {u} – g/ml nicht umrechenbar', calc_line: '{n}: {q} × {k} = {t} kcal', calc_sum: 'Summe: {t} kcal',
+      suspect: 'Prüfen: {v} kcal je Einheit festgelegt. Bei {c} {u} Inhalt wären das nur {p} kcal je 100 {u}. Ist {v} eigentlich der Wert je 100 {u}?',
+      suspect_fix: 'Ja, {v} kcal je 100 {u} – umrechnen', suspect_short: 'prüfen',
       photo_read: 'Aus Fotos ausfüllen', photo_front: 'Vorderseite fotografieren', photo_back: 'Rückseite fotografieren',
       photo_hint: 'Name und Menge von vorn, Nährwerte/Zutaten von hinten. Erkannte Werte bitte prüfen.',
       photo_filled: 'Übernommen: {f} – bitte prüfen.', photo_nomore: 'Text erkannt, aber keine weiteren Angaben für leere Felder gefunden.', photo_nothing: 'Nichts Verwertbares erkannt. Näher heran, gerade und scharf fotografieren.',
@@ -978,7 +1001,7 @@
   return {
     FORMAT: FORMAT, FORMAT_VERSION: FORMAT_VERSION, DEFAULT_SETTINGS: DEFAULT_SETTINGS, OP_TYPES: Object.keys(OP_TYPES),
     validateOp: validateOp, makeOp: makeOp, normalize: normalize, computeState: computeState, field: F, active: active,
-    kcalPerUnit: kcalPerUnit, literPerUnit: literPerUnit, blsShortName: blsShortName, CATEGORIES: CATEGORIES, blsCategory: blsCategory, searchBls: searchBls, fold: fold, parseQuantity: parseQuantity,
+    kcalPerUnit: kcalPerUnit, kcalExplain: kcalExplain, kcalSuspect: kcalSuspect, contentOf: contentOf, literPerUnit: literPerUnit, blsShortName: blsShortName, CATEGORIES: CATEGORIES, blsCategory: blsCategory, searchBls: searchBls, fold: fold, parseQuantity: parseQuantity,
     parseOffProduct: parseOffProduct, parseProductFront: parseProductFront, findQuantity: findQuantity, parseProductBack: parseProductBack, guessCategory: guessCategory, parseNutritionKcal: parseNutritionKcal, parseReceipt: parseReceipt, matchReceiptLine: matchReceiptLine, receiptKey: receiptKey,
     itemStatus: itemStatus, warnings: warnings, careStatus: careStatus, addMonths: addMonths, usageStats: usageStats, kcalUsage: kcalUsage, monthly: monthly, seasonFactors: seasonFactors, itemSeason: itemSeason, windowFactor: windowFactor,
     seasonalDays: seasonalDays, advice: advice, supplies: supplies, MONTH_DAYS: MONTH_DAYS, taskList: taskList, kcalRelevant: kcalRelevant, literRelevant: literRelevant, reach: reach, floor1: floor1, shoppingList: shoppingList,

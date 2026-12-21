@@ -322,6 +322,30 @@
     ok(!Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'care.done', data: { iid: 't', kind: 'putzen', date: '2026-01-01' } }));
     ok(!Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'item.upsert', data: { iid: 't', exchangeMonths: 0 } }));
   });
+  test('A2 Aufgaben je Lagerort: Status, Warnungen, Löschmarker, gelöschter Lagerort', function () {
+    var ops = [op('location.upsert', { lid: 'k', name: 'Kühlschrank' }), op('location.upsert', { lid: 'w', name: 'Wassertank' }),
+      op('task.upsert', { tid: 't1', lid: 'k', name: 'Reinigen', months: 3 }), op('task.upsert', { tid: 't2', lid: 'w', name: 'Wasser tauschen', months: 6 }),
+      op('task.upsert', { tid: 't3', lid: 'w', name: 'Reinigen', months: 12 }),
+      op('task.done', { tid: 't1', date: '2026-08-01' }),   // +3 Monate = 01.11.2026 -> überfällig seit 49 Tagen (Testdatum 20.12.2026)
+      op('task.done', { tid: 't2', date: '2026-07-10' })];  // +6 Monate = 10.01.2027 -> fällig in 21 Tagen
+    var st = Core.computeState(ops), tl = Core.taskList(st, TODAY);
+    deepEq(tl.map(function (x) { return x.name + ':' + x.state + ':' + x.days; }), ['Reinigen:overdue:-49', 'Reinigen:unknown:null', 'Wasser tauschen:soon:21']);
+    var w = Core.warnings(st, TODAY).map(function (x) { return x.kind + ':' + x.name; });
+    deepEq(w, ['taskOverdue:Kühlschrank: Reinigen', 'taskSoon:Wassertank: Wasser tauschen', 'taskUnknown:Wassertank: Reinigen']);
+    st = Core.computeState(ops.concat([op('task.delete', { tid: 't3' }), op('location.delete', { lid: 'k' })]));
+    deepEq(Core.taskList(st, TODAY).map(function (x) { return x.tid; }), ['t2']);
+    ok(!Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'task.upsert', data: { tid: 't', lid: 'k', name: '', months: 3 } }));
+    ok(!Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'task.upsert', data: { tid: 't', lid: 'k', name: 'X', months: 0 } }));
+  });
+  test('R9 Nicht-Lebensmittel (Hygiene, Trinkwasser …) zählen nicht für kcal; Lebensmittel nicht für Wasser', function () {
+    var ops = household().concat(item('r', 'Reis', 1, { kcal: 3500, category: 'Getreide, Mehl & Reis' }), item('h', 'Seife', 5, { category: 'Hygiene' }),
+      item('w', 'Wasser', 10, { unit: 'Liter', category: 'Trinkwasser' }), item('u', 'Ohne Kategorie', 1));
+    var r = Core.reach(Core.computeState(ops), TODAY);
+    deepEq(r.kcal.unrated, ['Ohne Kategorie']); near(r.kcal.days, 1);
+    deepEq(r.liter.unrated, []); near(r.liter.days, 10 / 3.5);
+    ok(!Core.kcalRelevant('Trinkwasser') && Core.kcalRelevant('Getränke') && Core.kcalRelevant(''));
+    ok(Core.literRelevant('Getränke') && Core.literRelevant('') && !Core.literRelevant('Fette & Öle'));
+  });
   /* ---------- BLS ---------- */
   test('L1 BLS-Daten vollständig geladen (7140 Lebensmittel, kcal je 100 g)', function () {
     eq(BLS.items.length, 7140); ok(/Max Rubner-Institut/.test(BLS.source));

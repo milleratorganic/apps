@@ -6,7 +6,7 @@
   'use strict';
 
   var FORMAT = 'notvorrat-backup';
-  var FORMAT_VERSION = 4; // 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle; 4: eigenes Wasser-Ziel
+  var FORMAT_VERSION = 5; // 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle; 4: eigenes Wasser-Ziel; 5: Aufgaben je Lagerort
   var EPS = 1e-9;
 
   var DEFAULT_SETTINGS = {
@@ -67,6 +67,7 @@
       kcalSrc: function (v) { return isNullOr(v, function (x) { return isStr(x, 200); }); }, barcode: function (v) { return v === null || (typeof v === 'string' && /^\d{8,14}$/.test(v)); }
     },
     location: { name: function (v) { return isStr(v, 100); } },
+    task: { lid: isId, name: function (v) { return isStr(v, 100) && v.trim() !== ''; }, months: function (v) { return Number.isInteger(v) && v >= 1 && v <= 240; } },
     shop: { name: function (v) { return isStr(v, 200); }, qty: function (v) { return isNullOr(v, isPos); }, unit: function (v) { return isStr(v, 40); }, note: function (v) { return isStr(v, 500); } }
   };
   function isMonths(v) { return v === null || (Number.isInteger(v) && v >= 1 && v <= 240); }
@@ -78,7 +79,7 @@
     countExpired: function (v) { return typeof v === 'boolean'; },
     backupReminderDays: function (v) { return Number.isInteger(v) && v >= 1 && v <= 365; }
   };
-  var ENT_KEY = { person: 'pid', item: 'iid', location: 'lid', shop: 'sid' };
+  var ENT_KEY = { person: 'pid', item: 'iid', location: 'lid', shop: 'sid', task: 'tid' };
 
   function validFields(kind, data, idKey) {
     var rules = FIELD_RULES[kind];
@@ -95,6 +96,9 @@
     'item.delete': function (d) { return isId(d.iid); },
     'location.upsert': function (d) { return isId(d.lid) && validFields('location', d, 'lid'); },
     'location.delete': function (d) { return isId(d.lid); },
+    'task.upsert': function (d) { return isId(d.tid) && validFields('task', d, 'tid'); },
+    'task.delete': function (d) { return isId(d.tid); },
+    'task.done': function (d) { return isId(d.tid) && isDate(d.date) && (d.note === undefined || isStr(d.note, 500)); },
     'shop.add': function (d) { return isId(d.sid) && isStr(d.name, 200) && d.name.trim() !== '' && validFields('shop', d, 'sid'); },
     'shop.done': function (d) { return isId(d.sid) && typeof d.done === 'boolean'; },
     'shop.delete': function (d) { return isId(d.sid); },
@@ -136,8 +140,8 @@
 
   /* ---------- Zustand aus Journal ---------- */
   function computeState(ops) {
-    var st = { persons: {}, items: {}, locations: {}, shop: {}, stock: {}, aliases: {}, care: {}, settings: Object.assign({}, DEFAULT_SETTINGS), opCount: 0 };
-    var colls = { person: st.persons, item: st.items, location: st.locations, shop: st.shop };
+    var st = { persons: {}, items: {}, locations: {}, shop: {}, stock: {}, aliases: {}, care: {}, tasks: {}, taskDone: {}, settings: Object.assign({}, DEFAULT_SETTINGS), opCount: 0 };
+    var colls = { person: st.persons, item: st.items, location: st.locations, shop: st.shop, task: st.tasks };
     var list = normalize(ops);
     st.opCount = list.length;
 
@@ -158,6 +162,11 @@
         var c = st.care[d.iid] || (st.care[d.iid] = { exchange: null, clean: null, history: [] });
         if (!c[d.kind] || d.date > c[d.kind]) c[d.kind] = d.date;
         c.history.push(op); return;
+      }
+      if (kind === 'task' && act === 'done') { // jüngstes Datum gewinnt
+        var td = st.taskDone[d.tid] || (st.taskDone[d.tid] = { last: null, history: [] });
+        if (!td.last || d.date > td.last) td.last = d.date;
+        td.history.push(op); return;
       }
       if (kind === 'stock') {
         var s = stockOf(d.iid);
@@ -217,6 +226,10 @@
 
   var DRINK_CATEGORIES = ['Trinkwasser', 'Getränke'];
   function isDrink(it) { return DRINK_CATEGORIES.indexOf(F(it, 'category', '')) >= 0; }
+  // Kategorien ohne Kalorienbezug für Menschen: kcal wird dort nicht abgefragt und zählt nicht
+  var NO_KCAL_CATEGORIES = ['Trinkwasser', 'Tiernahrung', 'Hygiene', 'Medizin & Erste Hilfe', 'Energie & Licht', 'Werkzeug & Sonstiges'];
+  function kcalRelevant(category) { return NO_KCAL_CATEGORIES.indexOf(category || '') < 0; }
+  function literRelevant(category) { return !category || DRINK_CATEGORIES.indexOf(category) >= 0; }
 
   /* ---------- Status / Warnungen ---------- */
   function itemStatus(it, settings, today) {
@@ -254,6 +267,22 @@
     return out;
   }
 
+  /* Aufgaben je Lagerort (z. B. Reinigung, Wasserwechsel): aktive Aufgaben aktiver Lagerorte mit Status */
+  function taskList(st, today, lid) {
+    return active(st.tasks).filter(function (tk) {
+      var l = st.locations[F(tk, 'lid', '')];
+      return l && !l.deleted && (!lid || l.id === lid);
+    }).map(function (tk) {
+      var done = st.taskDone[tk.id] || { last: null, history: [] }, m = F(tk, 'months', 1);
+      var r = { tid: tk.id, lid: F(tk, 'lid'), name: F(tk, 'name', ''), months: m, last: done.last, history: done.history, due: null, days: null, state: 'unknown' };
+      if (r.last) {
+        r.due = addMonths(r.last, m); r.days = daysBetween(today, r.due);
+        r.state = r.days < 0 ? 'overdue' : r.days <= st.settings.expiryWarnDays ? 'soon' : 'ok';
+      }
+      return r;
+    }).sort(function (a, b) { return a.name.localeCompare(b.name); });
+  }
+
   function warnings(st, today) {
     var out = [];
     active(st.items).forEach(function (it) {
@@ -267,7 +296,12 @@
         out.push({ kind: c.state === 'overdue' ? 'careOverdue' : c.state === 'soon' ? 'careSoon' : 'careUnknown', care: c.kind, iid: it.id, name: F(it, 'name', ''), days: c.days, due: c.due });
       });
     });
-    var order = { conflict: 0, expired: 1, careOverdue: 2, expiring: 3, careSoon: 4, belowMin: 5, careUnknown: 6 };
+    taskList(st, today).forEach(function (tk) {
+      if (tk.state === 'ok') return;
+      out.push({ kind: tk.state === 'overdue' ? 'taskOverdue' : tk.state === 'soon' ? 'taskSoon' : 'taskUnknown', lid: tk.lid, tid: tk.tid,
+        name: F(st.locations[tk.lid], 'name', '') + ': ' + tk.name, days: tk.days, due: tk.due });
+    });
+    var order = { conflict: 0, expired: 1, careOverdue: 2, taskOverdue: 2, expiring: 3, careSoon: 4, taskSoon: 4, belowMin: 5, careUnknown: 6, taskUnknown: 6 };
     return out.sort(function (a, b) { return order[a.kind] - order[b.kind] || (a.days || 0) - (b.days || 0) || (a.name < b.name ? -1 : 1); });
   }
 
@@ -298,7 +332,7 @@
         var v = dim === 'kcal' ? kcalPerUnit(it) : literPerUnit(it);
         // Trinkwasser: nur Trinkwasser/Getränke und Artikel mit Literangabe zählen; Lebensmittel sind dafür nicht relevant
         if (v === null && dim === 'liter' && !isDrink(it)) return;
-        if (v === null && dim === 'kcal' && F(it, 'category', '') === 'Trinkwasser') return; // Trinkwasser ohne kcal-Angabe: für Kalorien nicht relevant
+        if (v === null && dim === 'kcal' && !kcalRelevant(F(it, 'category', ''))) return; // z. B. Trinkwasser, Hygiene: für Kalorien nicht relevant
         if (v === null) { r.unrated.push(name); return; }
         rated++;
         r.supply = round9(r.supply + it.qty * v);
@@ -657,7 +691,12 @@
       w_careOverdue_exchange: 'Austausch überfällig seit {n} Tagen', w_careOverdue_clean: 'Reinigung überfällig seit {n} Tagen',
       w_careSoon_exchange: 'Austausch fällig in {n} Tagen', w_careSoon_clean: 'Reinigung fällig in {n} Tagen',
       w_careUnknown_exchange: 'Datum des letzten Austauschs eintragen', w_careUnknown_clean: 'Datum der letzten Reinigung eintragen',
-      err_future: 'Datum liegt in der Zukunft.',
+      err_future: 'Datum liegt in der Zukunft.', hint_care_legacy: 'Ältere Einstellung je Artikel. Neu: Aufgaben beim Lagerort (Mehr → Lagerorte). Felder leeren, um sie hier zu entfernen.', task_s_clean: 'Reinigen', task_s_water: 'Wasser tauschen', task_s_defrost: 'Abtauen', task_s_check: 'Kontrolle',
+      tasks_title: 'Aufgaben', task_add: 'Aufgabe hinzufügen', task_new: 'Neue Aufgabe', task_edit: 'Aufgabe bearbeiten', task_name: 'Aufgabe',
+      task_months: 'Alle … Monate', task_last: 'Zuletzt erledigt am (optional)', task_done: 'Erledigt', task_done_title: 'Erledigt: {n}',
+      no_tasks: 'Keine Aufgaben. Z. B. „Reinigen“ alle 12 Monate oder „Wasser tauschen“ alle 6 Monate.', tasks_hint: 'Intervalle selbst festlegen.',
+      confirm_delete_task: 'Aufgabe „{name}“ löschen?', task_hist: 'erledigt am {d}', tasks_due: '{n} fällig',
+      w_taskOverdue: 'überfällig seit {n} Tagen', w_taskSoon: 'fällig in {n} Tagen', w_taskUnknown: 'Datum der letzten Erledigung eintragen',
       f_content: 'Inhalt je Einheit', f_contentUnit: 'Maß', energy: 'Energie', f_kcal100: 'kcal je 100', f_basis: 'Bezug', per100g: 'je 100 g', per100ml: 'je 100 ml',
       f_kcal_override: 'kcal je Einheit festlegen (optional)', hint_kcal_override: 'Nur ausfüllen, wenn der Wert abweichend festgelegt werden soll. Leer = aus Inhalt berechnet.',
       hint_bls: 'Beim Tippen werden Lebensmittel aus dem Bundeslebensmittelschlüssel vorgeschlagen.', bls_pick: 'Standardwert übernehmen (BLS 4.0, je 100 g):',
@@ -697,7 +736,7 @@
     validateOp: validateOp, makeOp: makeOp, normalize: normalize, computeState: computeState, field: F, active: active,
     kcalPerUnit: kcalPerUnit, literPerUnit: literPerUnit, blsShortName: blsShortName, CATEGORIES: CATEGORIES, blsCategory: blsCategory, searchBls: searchBls, fold: fold, parseQuantity: parseQuantity,
     parseOffProduct: parseOffProduct, parseNutritionKcal: parseNutritionKcal, parseReceipt: parseReceipt, matchReceiptLine: matchReceiptLine, receiptKey: receiptKey,
-    itemStatus: itemStatus, warnings: warnings, careStatus: careStatus, addMonths: addMonths, reach: reach, floor1: floor1, shoppingList: shoppingList,
+    itemStatus: itemStatus, warnings: warnings, careStatus: careStatus, addMonths: addMonths, taskList: taskList, kcalRelevant: kcalRelevant, literRelevant: literRelevant, reach: reach, floor1: floor1, shoppingList: shoppingList,
     buildBackup: buildBackup, parseBackup: parseBackup, planImport: planImport, checksum: checksum, canonical: canonical,
     daysBetween: daysBetween, parseNumber: parseNumber, isDate: isDate, TEXT: TEXT, t: t
   };

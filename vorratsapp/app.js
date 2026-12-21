@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.6.2';
+  var APP_VERSION = '0.6.3';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -964,21 +964,21 @@
       return Promise.resolve({ source: 'local', data: o });
     }
     if (navigator.onLine === false) return Promise.resolve({ source: 'offline' });
-    var errors = 0;
+    var errors = 0, checked = [];
     // Es wird nur der Strichcode übertragen (keine Bestands- oder Haushaltsdaten, keine Cookies, kein Referrer).
     function tryDb(i) {
-      if (i >= PRODUCT_DBS.length) return { source: errors === PRODUCT_DBS.length ? 'error' : 'notfound' };
+      if (i >= PRODUCT_DBS.length) return { source: errors === PRODUCT_DBS.length ? 'error' : 'notfound', checked: checked };
       var db = PRODUCT_DBS[i], ctl = window.AbortController ? new AbortController() : null, tm = setTimeout(function () { if (ctl) ctl.abort(); }, 8000);
       return fetch(db.host + '/api/v2/product/' + encodeURIComponent(code) + '.json?fields=product_name,product_name_de,brands,quantity,product_quantity,product_quantity_unit,nutriments',
         { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: ctl ? ctl.signal : undefined })
         .then(function (r) { return r.json(); })
         .then(function (j) {
           clearTimeout(tm); var p = C.parseOffProduct(j);
-          if (!p || !p.name) return tryDb(i + 1);
+          if (!p || !p.name) { checked.push(db.name + ': ' + t('db_notfound')); return tryDb(i + 1); }
           if (p.kcalSrc) p.kcalSrc = p.kcalSrc.replace('Open Food Facts', db.name);
           if (db.category) p.category = db.category;
           return { source: 'off', db: db.name, data: p };
-        }, function () { clearTimeout(tm); errors++; return tryDb(i + 1); });
+        }, function () { clearTimeout(tm); errors++; checked.push(db.name + ': ' + t('db_error')); return tryDb(i + 1); });
     }
     return Promise.resolve(tryDb(0));
   }
@@ -994,7 +994,7 @@
         var pre = { barcode: code, focusQty: true, stay: true, unit: 'Packung' };
         if (res.data) Object.keys(res.data).forEach(function (k) { if (res.data[k] !== null && k !== 'packs') pre[k] = res.data[k]; });
         if (res.data && res.data.packs > 1) pre.notice = t('off_multipack', { n: res.data.packs });
-        pre.notice = (pre.notice ? pre.notice + ' ' : '') + t('lookup_' + res.source, { db: res.db || '' });
+        pre.notice = (pre.notice ? pre.notice + ' ' : '') + t('lookup_' + res.source, { db: res.db || '' }) + (res.checked ? ' (' + res.checked.join(' · ') + ', ' + t('db_code', { c: code }) + ')' : '');
         return itemForm(null, pre);
       });
     });

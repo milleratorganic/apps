@@ -883,7 +883,7 @@
       scan_photo_fail: 'Kein Strichcode erkannt. Näher heran, scharf und waagerecht fotografieren oder Nummer eingeben.', scan_manual: 'Nummer eingeben',
       lookup_running: 'Produkt wird gesucht …', lookup_local: 'Daten aus einem früheren Artikel übernommen.', lookup_off: 'Daten von {db} – bitte prüfen.',
       lookup_notfound: 'Produkt in den offenen Produktdatenbanken nicht gefunden. Bitte Angaben ergänzen – beim nächsten Scan erkennt die App es dann selbst.', lookup_offline: 'Offline: Produkt kann nicht nachgeschlagen werden. Bitte Angaben ergänzen.',
-      lookup_error: 'Produktdatenbank nicht erreichbar. Bitte Angaben ergänzen.', off_multipack: 'Mehrfachpackung ({n} Stück) – Inhalt gilt je Einzelpackung.',
+      lookup_error: 'Produktdatenbanken nicht erreichbar. Bitte Angaben ergänzen.', db_notfound: 'nicht gefunden', db_error: 'nicht erreichbar', db_code: 'Code {c}', off_multipack: 'Mehrfachpackung ({n} Stück) – Inhalt gilt je Einzelpackung.',
       receipt_btn: 'Kassenbon', receipt_title: 'Kassenbon', receipt_none: 'Kein Kassenbon geladen.', receipt_ocr: 'Kassenbon wird gelesen …',
       receipt_found: '{n} Positionen erkannt.', receipt_open: '{n} noch offen – bitte zuordnen oder ignorieren.', receipt_item: 'Artikel', receipt_choose: '– bitte wählen –',
       receipt_new: '+ Neuer Artikel …', receipt_ignore: 'Ignorieren (merken)', receipt_weight: 'Bon: {q} kg', receipt_book: 'Einbuchen', receipt_discard: 'Verwerfen',

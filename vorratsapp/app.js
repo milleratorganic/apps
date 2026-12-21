@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.8.8';
+  var APP_VERSION = '0.8.9';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -833,9 +833,14 @@
           var st = f.querySelector('#photoStatus'), filled = [];
           function put(name, value, label) { if (value === null || value === undefined || value === '') return; el(name).value = value; if (name === 'mhd') dateToParts(el(name)); el(name).classList.add('autofill'); if (filled.indexOf(label) < 0) filled.push(label); }
           st.textContent = t('ocr_running', { p: 0 });
-          ocrFileData(file, 'label', function (p) { st.textContent = t('ocr_running', { p: Math.round(p * 100) }); }).then(function (d) {
+          var needFn = kind === 'front' ? function (d) { return d.score < 40 || !C.guessCategory(d.text, el('name').value); }
+            : function (d) { var b = C.parseProductBack(d.text, today()); return d.score < 40 || (!b.mhd && !el('mhd').value); };
+          ocrFileData(file, 'label', function (p) { st.textContent = t('ocr_running', { p: Math.round(p * 100) }); }, needFn).then(function (d) {
             if (kind === 'front') {
-              var fr = C.parseProductFront(d.lines, d.text);
+              // nur sicher erkannte Zeilen (bunte Packungen liefern viel Rauschen); Name erst ab 5 Buchstaben
+              var sure = d.lines.filter(function (l) { return l.conf >= 70 && (String(l.text).match(/[A-Za-zÄÖÜäöüß0-9]/g) || []).length >= 3; });
+              var fr = C.parseProductFront(sure, sure.map(function (l) { return l.text; }).join('\n'));
+              if (fr.name && (fr.name.match(/[A-Za-zÄÖÜäöüß]/g) || []).length < 5) fr.name = null;
               if (!el('name').value.trim()) put('name', fr.name, t('fld_name'));
               if (!el('content').value && fr.content) { put('content', String(fr.content).replace('.', ','), t('fld_content')); el('contentUnit').value = fr.contentUnit; }
             } else {
@@ -1116,7 +1121,7 @@
   }
   function ocrFile(file, mode, progress) { return ocrFileData(file, mode, progress).then(function (d) { return d.text; }); }
   /* Text plus Zeilen mit Schrifthöhe (für Produktname = größte Schrift) */
-  function ocrFileData(file, mode, progress) {
+  function ocrFileData(file, mode, progress, need) {
     function shape(data) {
       var lines = data.lines;
       if (!lines && data.blocks) { lines = []; data.blocks.forEach(function (b) { (b.paragraphs || []).forEach(function (pg) { lines.push.apply(lines, pg.lines || []); }); }); }
@@ -1125,14 +1130,21 @@
       var score = lines.reduce(function (a, l) { return a + (l.conf >= 50 ? (String(l.text).match(/[A-Za-zÄÖÜäöüß]/g) || []).length * l.conf / 100 : 0); }, 0);
       return { text: data.text || '', lines: lines, score: score };
     }
-    // Schräg/hochkant gehaltene Packungen: bei schwachem Ergebnis auch um 90° und 270° gedreht lesen, das beste nehmen
+    // Versuche nacheinander: normal, verstreuter Text (PSM 11, z. B. bunte Vorderseiten), 90°, 270° (hochkant gedruckte Angaben).
+    // Weiter, solange need() noch etwas vermisst (Standard: schwache Güte). Text aller Versuche wird zusammengeführt.
+    need = need || function (d) { return d.score < 40; };
     return fileToCanvas(file, 2000, true).then(function (cv) {
-      return ocrCanvas(cv, mode, progress).then(shape).then(function (best) {
-        if (best.score >= 40) return best;
-        return [90, 270].reduce(function (pr, deg) {
-          return pr.then(function (b) { return ocrCanvas(rotateCanvas(cv, deg), mode, progress).then(shape).then(function (r) { return r.score > b.score ? r : b; }); });
-        }, Promise.resolve(best));
-      });
+      var tries = mode === 'receipt' ? [[0, null], [90, null], [270, null]] : [[0, null], [0, '11'], [90, null], [270, null]];
+      return tries.reduce(function (pr, tr) {
+        return pr.then(function (acc) {
+          if (acc && !need(acc)) return acc;
+          return ocrCanvas(tr[0] ? rotateCanvas(cv, tr[0]) : cv, mode, progress, tr[1]).then(shape).then(function (r) {
+            if (!acc) return r;
+            var best = r.score > acc.score ? r : acc;
+            return { text: acc.text + '\n' + r.text, lines: best.lines, score: best.score };
+          });
+        });
+      }, Promise.resolve(null));
     });
   }
   function rotateCanvas(cv, deg) {
@@ -1140,9 +1152,9 @@
     var x = c.getContext('2d'); x.translate(c.width / 2, c.height / 2); x.rotate(deg * Math.PI / 180); x.drawImage(cv, -cv.width / 2, -cv.height / 2);
     return c;
   }
-  function ocrCanvas(cv, mode, progress) {
+  function ocrCanvas(cv, mode, progress, psm) {
     return getOcr().then(function (w) {
-      return w.setParameters({ tessedit_pageseg_mode: mode === 'receipt' ? '6' : '3', preserve_interword_spaces: '1' }).then(function () {
+      return w.setParameters({ tessedit_pageseg_mode: psm || (mode === 'receipt' ? '6' : '3'), preserve_interword_spaces: '1' }).then(function () {
         ocrProgress = progress; return w.recognize(cv);
       });
     }).then(function (res) { ocrProgress = null; return (res && res.data) || { text: '' }; }, function (e) { ocrProgress = null; throw e; });
@@ -1155,7 +1167,7 @@
       });
     }).then(function (res) { ocrProgress = null; return (res && res.data) || { text: '' }; }, function (e) { ocrProgress = null; throw e; });
   }
-  window.NVOcr = { ocrFile: ocrFile, ocrFileData: function (f, m) { return ocrFileData(f, m); } }; // für automatische Tests
+  window.NVOcr = { ocrFile: ocrFile, ocrFileData: function (f, m, n) { return ocrFileData(f, m, null, n); } }; // für automatische Tests
 
   /* ---------- Produktsuche per Strichcode ---------- */
   // Offene Produktdatenbanken (alle Open-Food-Facts-Projekte): Lebensmittel, Kosmetik/Hygiene, Tiernahrung, sonstige Produkte

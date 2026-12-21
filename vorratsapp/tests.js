@@ -484,6 +484,10 @@
     eq(Core.guessCategory('Abtropfgewicht 285 g', 'Mais', BLS.items), K);
     eq(Core.guessCategory('', 'Peperoni mild eingelegt', BLS.items), K);
     eq(Core.guessCategory('', 'Tomatensoße, Bolognese mit Linsen', BLS.items), 'Fertiggerichte, Suppen & Saucen');
+    eq(Core.parseProductBack('Verwenden vor/\n09/2031 Mm', '2026-12-21').mhd, '2031-09-30');
+    eq(Core.parseProductBack('Mindestens haltbar bis Ende: 02.2028', '2026-12-21').mhd, '2028-02-29');
+    eq(Core.parseProductBack('MHD 12.03.2027', '2026-12-21').mhd, '2027-03-12');
+    eq(Core.guessCategory('Paradies POWER ALKALIN MIGNON LR6 - 15V', 'Power Alkaline'), 'Energie & Licht');
     ['Haltbare Milch 1,5 %', 'Hafermilch', 'Haferdrink', 'Kondensmilch'].forEach(function (n) { eq(Core.guessCategory('', n, BLS.items), 'Milch & Käse', n); });
     eq(Core.guessCategory('', 'Milchschokolade', BLS.items) === 'Milch & Käse', false);
     var st = Core.computeState([op('category.upsert', { cid: 'c1', name: 'Camping' }), op('category.upsert', { cid: 'c2', name: 'Weg' }), op('category.delete', { cid: 'c2' })]);

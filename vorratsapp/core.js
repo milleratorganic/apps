@@ -672,6 +672,7 @@
     while ((m = re.exec(t))) {
       var before = t.slice(Math.max(0, m.index - 14), m.index).toLowerCase();
       if (/(je|pro|per|in|of)\s*$/.test(before)) continue;
+      if (m.index > 0 && !/[\s(:\/]/.test(t[m.index - 1])) continue; // Zahl muss frei stehen (kein Lesemüll wie „“7L“)
       var q = parseQuantity(m[0]); if (!q) continue;
       var sc = /(inhalt|füllmenge|nettofüllmenge|netto|abtropfgewicht|gewicht)\W*$/.test(before) ? 3 : 0;
       if (/^\s*[e℮]\b/.test(t.slice(m.index + m[0].length, m.index + m[0].length + 3))) sc += 2;
@@ -725,7 +726,7 @@
     ['Tiernahrung', /(alleinfuttermittel|ergänzungsfuttermittel|für (hunde|katzen)|katzenfutter|hundefutter)/i],
     ['Babynahrung', /(säuglings|babynahrung|folgemilch|anfangsmilch|nach dem \d+\.? monat)/i],
     ['Medizin & Erste Hilfe', /(arzneimittel|packungsbeilage|wirkstoff|tabletten|kapseln|pflaster|verband|apotheke|schmerz)/i],
-    ['Energie & Licht', /(batterie|akku|\bmah\b|\blr\s?6\b|\blr\s?03\b|\bkerze|teelicht|leuchtmittel|taschenlampe)/i],
+    ['Energie & Licht', /(batterie|baterij|akku|alkaline|mignon|\bmicro\b|\bmonozelle|\bbabyzelle|\bmah\b|\blr\s?6\b|\blr\s?03\b|\bkerze|teelicht|leuchtmittel|taschenlampe)/i],
     ['Hygiene', /(\baqua\b|\bparfum\b|ingredients|handcreme|hautcreme|duschgel|shampoo|spülung|seife|zahnpasta|zahncreme|deodorant|\bdeo\b|bodylotion|toilettenpapier|taschentücher|rasier|binden|tampons|windeln|kosmetik)/i],
     ['Getränke', /(fruchtsaft|direktsaft|nektar|limonade|erfrischungsgetränk|\bsaft\b|eistee)/i],
     ['Milch & Käse', /(\bh-?milch|haltbare (voll)?milch|\bmilch\b|milchpulver|kondensmilch|(hafer|soja|mandel|reis|dinkel|erbsen)-?(milch|drink))/i],
@@ -766,12 +767,19 @@
   /* Rückseite: kcal je 100, Menge, MHD (nur mit Stichwort), Kategorie-Hinweise */
   function parseProductBack(text, today) {
     var t = String(text || ''), r = { kcal: parseNutritionKcal(t), quantity: findQuantity(t), mhd: null };
-    var m = t.match(/(mindestens haltbar bis|haltbar bis|mhd|zu verbrauchen bis|exp\.?)[^0-9]{0,20}(\d{1,2})[.\/](\d{1,2})[.\/](\d{2,4})/i);
-    if (m) {
-      var y = Number(m[4]); if (y < 100) y += 2000;
-      var iso = y + '-' + ('0' + m[3]).slice(-2) + '-' + ('0' + m[2]).slice(-2);
-      if (isDate(iso) && (!today || iso >= today)) r.mhd = iso;
+    var KW = '(mindestens haltbar bis|haltbar bis|mhd|zu verbrauchen bis|verwenden vor|verwendbar bis|best before|use by|exp\\.?)';
+    var m = t.match(new RegExp(KW + '[^0-9]{0,25}(\\d{1,2})[.\\/](\\d{1,2})[.\\/](\\d{2,4})', 'i'));
+    var iso = null, y;
+    if (m) { y = Number(m[4]); if (y < 100) y += 2000; iso = y + '-' + ('0' + m[3]).slice(-2) + '-' + ('0' + m[2]).slice(-2); }
+    else { // nur Monat/Jahr (z. B. Batterien „Verwenden vor 09/2031“): letzter Tag des Monats
+      m = t.match(new RegExp(KW + '(?:\\s*ende)?[^0-9]{0,25}(\\d{1,2})[.\\/\\-](\\d{4}|\\d{2})(?!\\d)', 'i'));
+      if (m && Number(m[2]) >= 1 && Number(m[2]) <= 12) {
+        y = Number(m[3]); if (y < 100) y += 2000;
+        var last = new Date(Date.UTC(y, Number(m[2]), 0)).getUTCDate();
+        iso = y + '-' + ('0' + m[2]).slice(-2) + '-' + last;
+      }
     }
+    if (iso && isDate(iso) && (!today || iso >= today)) r.mhd = iso;
     return r;
   }
 

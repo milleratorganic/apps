@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.6.0';
+  var APP_VERSION = '0.6.1';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -861,7 +861,7 @@
             var k = Math.min(1, 1280 / cw);
             canvas.width = Math.round(cw * k); canvas.height = Math.round(ch * k);
             ctx2.drawImage(video, (w - cw) / 2, (h - ch) / 2, cw, ch, 0, 0, canvas.width, canvas.height);
-            var r = decodeCanvas(canvas, 16);
+            var r = decodeCanvas(canvas, 32);
             if (r) hit(r.code, r.hits);
           }
         }
@@ -878,8 +878,9 @@
         var file = ev.target.files && ev.target.files[0]; ev.target.value = '';
         if (!file) return;
         status.textContent = t('scan_photo_running');
-        fileToCanvas(file, 1800, false).then(function (cv) {
-          var r = decodeCanvas(cv, 40);
+        fileToCanvas(file, 2000, false).then(function (cv) {
+          var d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height); // Foto: dicht über das ganze Bild prüfen
+          var r = Barcode.decode(Barcode.rgbaToLum(d.data, cv.width, cv.height), cv.width, cv.height, { lines: Math.round(cv.height / 6), full: true, stopAt: 3 });
           if (r) finish(normCode(r.code)); else status.textContent = t('scan_photo_fail');
         }).catch(function () { status.textContent = t('scan_photo_fail'); });
       });

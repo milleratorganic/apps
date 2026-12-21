@@ -9,7 +9,7 @@
   var L = [[3, 2, 1, 1], [2, 2, 2, 1], [2, 1, 2, 2], [1, 4, 1, 1], [1, 1, 3, 2], [1, 2, 3, 1], [1, 1, 1, 4], [1, 3, 1, 2], [1, 2, 1, 3], [3, 1, 1, 2]];
   var G = L.map(function (p) { return p.slice().reverse(); });
   var PARITY = ['LLLLLL', 'LLGLGG', 'LLGGLG', 'LLGGGL', 'LGLLGG', 'LGGLLG', 'LGGGLL', 'LGLGLG', 'LGLGGL', 'LGGLGL'];
-  var MAX_ERR = 1.3;
+  var MAX_ERR = 1.5;
 
   function checkDigitOk(code) {
     if (!/^\d{8}$|^\d{12,14}$/.test(code)) return false;
@@ -101,7 +101,20 @@
     var runs = [edges[k].pos]; // Ruhezone
     for (var j = k + 1; j < edges.length; j++) runs.push(edges[j].pos - edges[j - 1].pos);
     runs.push(n - edges[edges.length - 1].pos);
-    return runs;
+    return mergeTiny(runs);
+  }
+
+  // Glanzpunkte/Rauschen erzeugen winzige Läufe mitten in Strichen: mit den Nachbarn zusammenfassen
+  function mergeTiny(runs) {
+    if (runs.length < 8) return runs;
+    var inner = runs.slice(1, -1).slice().sort(function (a, b) { return a - b; }), med = inner[Math.floor(inner.length / 2)], lim = Math.max(0.6, med * 0.3);
+    var out = runs.slice(0, 1);
+    for (var i = 1; i < runs.length - 1; i++) {
+      if (runs[i] < lim && out.length > 1 && i + 1 < runs.length - 1) { out[out.length - 1] += runs[i] + runs[i + 1]; i++; }
+      else out.push(runs[i]);
+    }
+    out.push(runs[runs.length - 1]);
+    return out;
   }
 
   function scanLine(line) {
@@ -123,21 +136,22 @@
   /* lum: Helligkeit je Pixel (Länge w*h). Liefert { code, hits } oder null. */
   function decode(lum, w, h, opts) {
     opts = opts || {};
-    var lines = opts.lines || 24, counts = {}, best = null, y, x, k, line;
-    for (k = 0; k < lines; k++) { // Zeilen
-      y = Math.round(h * (0.15 + 0.7 * k / (lines - 1)));
+    // lines: Anzahl Prüflinien je Richtung (Foto: dicht über das ganze Bild, Video: mittlerer Bereich)
+    var lines = opts.lines || 24, from = opts.full ? 0.03 : 0.15, span = opts.full ? 0.94 : 0.7, counts = {}, best = null, k, x, y, line, a;
+    for (k = 0; k < lines; k++) { // Zeilen, je 5 Pixelzeilen gemittelt (weniger Rauschen, keine Unschärfe quer zu den Strichen)
+      y = Math.round(h * (from + span * k / (lines - 1)));
       line = new Float32Array(w);
-      var y0 = Math.max(0, y - 1), y2 = Math.min(h - 1, y + 1); // 3 Zeilen mitteln: weniger Rauschen, keine Unschärfe quer
-      for (x = 0; x < w; x++) line[x] = (lum[y0 * w + x] + lum[y * w + x] + lum[y2 * w + x]) / 3;
+      for (x = 0; x < w; x++) { a = 0; for (var dy = -2; dy <= 2; dy++) a += lum[Math.min(h - 1, Math.max(0, y + dy)) * w + x]; line[x] = a / 5; }
       add(scanLine(line));
+      if (opts.stopAt && best && best.hits >= opts.stopAt) return best;
     }
     if (!best || best.hits < 2) {
       for (k = 0; k < lines; k++) { // Spalten (gedrehter Code)
-        x = Math.round(w * (0.15 + 0.7 * k / (lines - 1)));
+        x = Math.round(w * (from + span * k / (lines - 1)));
         line = new Float32Array(h);
-        var x0 = Math.max(0, x - 1), x2 = Math.min(w - 1, x + 1);
-        for (y = 0; y < h; y++) line[y] = (lum[y * w + x0] + lum[y * w + x] + lum[y * w + x2]) / 3;
+        for (y = 0; y < h; y++) { a = 0; for (var dx = -2; dx <= 2; dx++) a += lum[y * w + Math.min(w - 1, Math.max(0, x + dx))]; line[y] = a / 5; }
         add(scanLine(line));
+        if (opts.stopAt && best && best.hits >= opts.stopAt) return best;
       }
     }
     return best;

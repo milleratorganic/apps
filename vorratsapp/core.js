@@ -6,11 +6,12 @@
   'use strict';
 
   var FORMAT = 'notvorrat-backup';
-  var FORMAT_VERSION = 3; // 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle
+  var FORMAT_VERSION = 4; // 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle; 4: eigenes Wasser-Ziel
   var EPS = 1e-9;
 
   var DEFAULT_SETTINGS = {
-    targetDays: null,          // Ziel-Bedarfstage, vom Nutzer festzulegen
+    targetDays: null,          // Ziel-Tage Lebensmittel (kcal), vom Nutzer festzulegen
+    targetDaysWater: null,     // Ziel-Tage Trinkwasser, getrennt einstellbar
     expiryWarnDays: 30,        // Warnschwelle "bald ablaufend" (Tage)
     countExpired: false,       // Abgelaufenes in Reichweite einrechnen
     backupReminderDays: 14     // Backup-Hinweis nach X Tagen ohne Export
@@ -72,6 +73,7 @@
   function isUnit(v) { return v === null || v === 'g' || v === 'ml'; }
   var SETTING_RULES = {
     targetDays: function (v) { return v === null || (Number.isInteger(v) && v >= 1 && v <= 3650); },
+    targetDaysWater: function (v) { return v === null || (Number.isInteger(v) && v >= 1 && v <= 3650); },
     expiryWarnDays: function (v) { return Number.isInteger(v) && v >= 0 && v <= 3650; },
     countExpired: function (v) { return typeof v === 'boolean'; },
     backupReminderDays: function (v) { return Number.isInteger(v) && v >= 1 && v <= 365; }
@@ -278,7 +280,7 @@
     var persons = active(st.persons), items = active(st.items), res = {};
     ['kcal', 'liter'].forEach(function (dim) {
       var r = { dim: dim, status: 'ok', reason: null, days: null, need: null, supply: 0, lowerBound: false,
-        unrated: [], conflicts: [], excludedExpired: [], missingPersons: [], target: st.settings.targetDays, meetsTarget: null };
+        unrated: [], conflicts: [], excludedExpired: [], missingPersons: [], target: dim === 'kcal' ? st.settings.targetDays : st.settings.targetDaysWater, meetsTarget: null };
       if (persons.length === 0) { r.status = 'not_ratable'; r.reason = 'no_persons'; }
       else {
         r.missingPersons = persons.filter(function (p) { return F(p, dim, null) === null; }).map(function (p) { return F(p, 'name', ''); });
@@ -296,6 +298,7 @@
         var v = dim === 'kcal' ? kcalPerUnit(it) : literPerUnit(it);
         // Trinkwasser: nur Trinkwasser/Getränke und Artikel mit Literangabe zählen; Lebensmittel sind dafür nicht relevant
         if (v === null && dim === 'liter' && !isDrink(it)) return;
+        if (v === null && dim === 'kcal' && F(it, 'category', '') === 'Trinkwasser') return; // Trinkwasser ohne kcal-Angabe: für Kalorien nicht relevant
         if (v === null) { r.unrated.push(name); return; }
         rated++;
         r.supply = round9(r.supply + it.qty * v);
@@ -623,7 +626,7 @@
       shop_book: 'Zugang buchen', shop_done: 'Erledigt', shop_need: 'fehlt: {q}',
       household_title: 'Haushalt', person_add: 'Person hinzufügen', person_new: 'Neue Person', person_edit: 'Person bearbeiten', no_persons: 'Noch keine Personen.',
       p_kcal: 'Tagesbedarf kcal', p_liter: 'Tagesbedarf Liter Trinkwasser', p_hint: 'Werte selbst festlegen. Leer = unbekannt.',
-      target_days: 'Bedarf für Anzahl Tage', target_days_hint: 'Leer = kein Ziel.', confirm_delete_person: '„{name}“ entfernen?',
+      target_days: 'Ziel Lebensmittel: Vorrat für … Tage', target_days_water: 'Ziel Trinkwasser: Vorrat für … Tage', target_days_water_hint: 'Getrennt einstellbar, z. B. kürzer als bei Lebensmitteln. Leer = kein Ziel.', target_days_hint: 'Leer = kein Ziel.', confirm_delete_person: '„{name}“ entfernen?',
       more_title: 'Mehr', locations_title: 'Lagerorte', location_add: 'Lagerort hinzufügen', location_new: 'Neuer Lagerort', no_locations: 'Noch keine Lagerorte.',
       location_in_use: 'Lagerort wird von {n} Artikel(n) verwendet und kann nicht gelöscht werden.', confirm_delete_location: '„{name}“ löschen?',
       settings_title: 'Einstellungen', s_expiry: 'Warnung „bald ablaufend“ ab Tagen vor MHD', s_countExpired: 'Abgelaufene Artikel in Reichweite einrechnen',

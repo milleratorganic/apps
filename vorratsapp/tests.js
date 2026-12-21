@@ -298,6 +298,14 @@
     var r = Core.reach(st, TODAY); near(r.liter.supply, 409); deepEq(r.liter.unrated, ['Saft']); // 400 + 9 l; Saft ohne Angabe
     eq(Core.blsShortName('Zucker weiß (Raffinadezucker/Weißzucker)'), 'Zucker weiß');
   });
+  test('R8 Getrennte Ziel-Tage für Lebensmittel und Trinkwasser: 400 l / 10,5 l = 38,1 Tage, Wasser-Ziel 30 erreicht, kcal-Ziel 180 nicht', function () {
+    var ops = [op('person.upsert', { pid: 'p', name: 'A', kcal: 2000, liter: 10.5 })].concat(item('t', 'Tank', 400, { unit: 'Liter', category: 'Trinkwasser' }), item('r', 'Reis', 10, { kcal: 3500 }),
+      [op('settings.set', { key: 'targetDays', value: 180 }), op('settings.set', { key: 'targetDaysWater', value: 30 })]);
+    var r = Core.reach(Core.computeState(ops), TODAY);
+    near(r.liter.days, 400 / 10.5); eq(r.liter.target, 30); eq(r.liter.meetsTarget, true);
+    eq(r.kcal.target, 180); eq(r.kcal.meetsTarget, false); // 35000 / 2000 = 17,5 Tage
+    eq(Core.reach(Core.computeState(ops.slice(0, -1)), TODAY).liter.target, null, 'ohne Wasser-Ziel kein Ziel');
+  });
   test('A1 Austausch/Reinigung: Monatsrechnung, fällig/überfällig/unbekannt, jüngstes Datum gewinnt', function () {
     eq(Core.addMonths('2026-01-31', 1), '2026-02-28'); eq(Core.addMonths('2024-01-31', 1), '2024-02-29'); eq(Core.addMonths('2026-11-15', 6), '2027-05-15'); eq(Core.addMonths('2026-12-21', 12), '2027-12-21');
     var ops = item('t', 'Tankwasser', 400, { unit: 'Liter', category: 'Trinkwasser', exchangeMonths: 6, cleanMonths: 12 });

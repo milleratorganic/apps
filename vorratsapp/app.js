@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.4.0';
+  var APP_VERSION = '0.4.1';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -414,6 +414,7 @@
     var v = function (x, u) { return x === null || x === undefined ? t('unknown') : num(x) + ' ' + u; };
     return '<h1 tabindex="-1">' + esc(t('household_title')) + '</h1>' +
       '<section class="card"><form id="targetForm" novalidate>' + field({ name: 'targetDays', label: t('target_days'), type: 'int', value: state.settings.targetDays, hint: t('target_days_hint') }) +
+      field({ name: 'targetDaysWater', label: t('target_days_water'), type: 'int', value: state.settings.targetDaysWater, hint: t('target_days_water_hint') }) +
       '<button class="btn primary" type="submit">' + esc(t('save')) + '</button></form></section>' +
       '<section class="card"><h2>' + esc(t('household_title')) + ' <span class="count">' + ps.length + '</span></h2>' +
       '<button class="btn primary wide" data-act="person-new">+ ' + esc(t('person_add')) + '</button>' +
@@ -1052,10 +1053,13 @@
     var f = ev.target;
     if (f.id === 'targetForm') {
       ev.preventDefault();
-      var e = {}, v = optInt(f, 'targetDays', e, 1, 3650);
+      var e = {}, v = optInt(f, 'targetDays', e, 1, 3650), vw = optInt(f, 'targetDaysWater', e, 1, 3650);
       showInlineErrors(f, e);
       if (hasErr(e)) return;
-      if (v !== state.settings.targetDays) commit([mk('settings.set', { key: 'targetDays', value: v })], t('saved_ok')); else toast(t('saved_ok'));
+      var tl = [];
+      if (v !== state.settings.targetDays) tl.push(['settings.set', { key: 'targetDays', value: v }]);
+      if (vw !== state.settings.targetDaysWater) tl.push(['settings.set', { key: 'targetDaysWater', value: vw }]);
+      if (tl.length) commit(mkMany(tl), t('saved_ok')); else toast(t('saved_ok'));
     }
     if (f.id === 'settingsForm') {
       ev.preventDefault();

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.6.1';
+  var APP_VERSION = '0.6.2';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -949,22 +949,38 @@
   window.NVOcr = { ocrFile: ocrFile }; // für automatische Tests
 
   /* ---------- Produktsuche per Strichcode ---------- */
-  var OFF_URL = 'https://world.openfoodfacts.org/api/v2/product/';
+  // Offene Produktdatenbanken (alle Open-Food-Facts-Projekte): Lebensmittel, Kosmetik/Hygiene, Tiernahrung, sonstige Produkte
+  var PRODUCT_DBS = [
+    { host: 'https://world.openfoodfacts.org', name: 'Open Food Facts', category: null },
+    { host: 'https://world.openbeautyfacts.org', name: 'Open Beauty Facts', category: 'Hygiene' },
+    { host: 'https://world.openpetfoodfacts.org', name: 'Open Pet Food Facts', category: 'Tiernahrung' },
+    { host: 'https://world.openproductsfacts.org', name: 'Open Products Facts', category: null }
+  ];
   function lookupProduct(code) {
     var local = Object.keys(state.items).map(function (k) { return state.items[k]; }).filter(function (x) { return F(x, 'barcode', null) === code; })
       .sort(function (a, b) { return b.updatedTs - a.updatedTs; })[0];
     if (local) {
-      var o = {}; ['name', 'category', 'unit', 'content', 'contentUnit', 'kcal100', 'kcalBasis', 'kcalSrc', 'kcal', 'liter', 'lid', 'minStock'].forEach(function (k) { o[k] = F(local, k, null); });
+      var o = {}; ['name', 'category', 'unit', 'content', 'contentUnit', 'kcal100', 'kcalBasis', 'kcalSrc', 'kcal', 'liter', 'lid', 'minStock', 'usePerMonth'].forEach(function (k) { o[k] = F(local, k, null); });
       return Promise.resolve({ source: 'local', data: o });
     }
     if (navigator.onLine === false) return Promise.resolve({ source: 'offline' });
-    var ctl = window.AbortController ? new AbortController() : null, tm = setTimeout(function () { if (ctl) ctl.abort(); }, 9000);
+    var errors = 0;
     // Es wird nur der Strichcode übertragen (keine Bestands- oder Haushaltsdaten, keine Cookies, kein Referrer).
-    return fetch(OFF_URL + encodeURIComponent(code) + '.json?fields=product_name,product_name_de,brands,quantity,product_quantity,product_quantity_unit,nutriments',
-      { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: ctl ? ctl.signal : undefined })
-      .then(function (r) { return r.json(); })
-      .then(function (j) { clearTimeout(tm); var p = C.parseOffProduct(j); return p ? { source: 'off', data: p } : { source: 'notfound' }; })
-      .catch(function () { clearTimeout(tm); return { source: 'error' }; });
+    function tryDb(i) {
+      if (i >= PRODUCT_DBS.length) return { source: errors === PRODUCT_DBS.length ? 'error' : 'notfound' };
+      var db = PRODUCT_DBS[i], ctl = window.AbortController ? new AbortController() : null, tm = setTimeout(function () { if (ctl) ctl.abort(); }, 8000);
+      return fetch(db.host + '/api/v2/product/' + encodeURIComponent(code) + '.json?fields=product_name,product_name_de,brands,quantity,product_quantity,product_quantity_unit,nutriments',
+        { credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store', signal: ctl ? ctl.signal : undefined })
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          clearTimeout(tm); var p = C.parseOffProduct(j);
+          if (!p || !p.name) return tryDb(i + 1);
+          if (p.kcalSrc) p.kcalSrc = p.kcalSrc.replace('Open Food Facts', db.name);
+          if (db.category) p.category = db.category;
+          return { source: 'off', db: db.name, data: p };
+        }, function () { clearTimeout(tm); errors++; return tryDb(i + 1); });
+    }
+    return Promise.resolve(tryDb(0));
   }
   window.NVLookup = lookupProduct; // für automatische Tests
 
@@ -978,7 +994,7 @@
         var pre = { barcode: code, focusQty: true, stay: true, unit: 'Packung' };
         if (res.data) Object.keys(res.data).forEach(function (k) { if (res.data[k] !== null && k !== 'packs') pre[k] = res.data[k]; });
         if (res.data && res.data.packs > 1) pre.notice = t('off_multipack', { n: res.data.packs });
-        pre.notice = (pre.notice ? pre.notice + ' ' : '') + t('lookup_' + res.source);
+        pre.notice = (pre.notice ? pre.notice + ' ' : '') + t('lookup_' + res.source, { db: res.db || '' });
         return itemForm(null, pre);
       });
     });

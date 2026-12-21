@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.8.3';
+  var APP_VERSION = '0.8.5';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -110,6 +110,19 @@
   function F(e, k, d) { return C.field(e, k, d); }
   function daysText(d) { var v = C.floor1(d); return v === 1 ? t('day1') : t('days', { n: nf1.format(v) }); }
   function locName(lid) { var l = lid && state.locations[lid]; return l && !l.deleted ? F(l, 'name', '') : ''; }
+  function lastUse(keyOf) { var m = {}; ops.forEach(function (o) { var k = keyOf(o); if (k && !(m[k] >= o.ts)) m[k] = o.ts; }); return m; }
+  function byRecent(list, keyOf, ts) {
+    return list.map(function (x, i) { return [x, i]; }).sort(function (a, b) {
+      var ta = ts[keyOf(a[0])], tb = ts[keyOf(b[0])];
+      return (tb === undefined ? -1 : tb) - (ta === undefined ? -1 : ta) || a[1] - b[1];
+    }).map(function (x) { return x[0]; });
+  }
+  function locByUse() { // Lagerorte: häufigste oben (Wunsch Nutzer), bei Gleichstand zuletzt genutzte, dann Name
+    var cnt = {}; C.active(state.items).forEach(function (x) { var l = F(x, 'lid', null); if (l) cnt[l] = (cnt[l] || 0) + 1; });
+    var ts = lastUse(function (o) { return o.type === 'item.upsert' && o.data && o.data.lid; });
+    return byRecent(activeSorted(state.locations), function (l) { return l.id; }, ts).map(function (l, i) { return [l, i]; })
+      .sort(function (a, b) { return (cnt[b[0].id] || 0) - (cnt[a[0].id] || 0) || a[1] - b[1]; }).map(function (x) { return x[0]; });
+  }
   function activeSorted(map) { return C.active(map).sort(function (a, b) { return F(a, 'name', '').localeCompare(F(b, 'name', ''), 'de'); }); }
 
   function toast(msg, err) {
@@ -398,7 +411,7 @@
   }
 
   function vStock() {
-    var locs = activeSorted(state.locations);
+    var locs = locByUse();
     return '<h1 tabindex="-1">' + esc(t('stock_title')) + '</h1>' +
       '<div class="toolbar"><label class="sr-only" for="q">' + esc(t('search')) + '</label><input id="q" type="search" placeholder="' + esc(t('search')) + '" value="' + esc(ui.search) + '">' +
       '<label class="sr-only" for="locf">' + esc(t('f_location')) + '</label><select id="locf"><option value="">' + esc(t('filter_all')) + '</option>' +
@@ -691,9 +704,7 @@
     function g(k, d) { return pre[k] !== undefined ? pre[k] : F(it, k, d); }
     function nv(x) { return x === null || x === undefined ? '' : String(x).replace('.', ','); }
     // Lagerorte: am häufigsten genutzte oben; bei neuem Artikel ist der zuletzt verwendete vorausgewählt
-    var locCount = {};
-    C.active(state.items).forEach(function (x) { var l = F(x, 'lid', null); if (l) locCount[l] = (locCount[l] || 0) + 1; });
-    var locs = activeSorted(state.locations).sort(function (a, b) { return (locCount[b.id] || 0) - (locCount[a.id] || 0); }).map(function (l) { return [l.id, F(l, 'name')]; });
+    var locs = locByUse().map(function (l) { return [l.id, F(l, 'name')]; });
     var lastLid = '';
     if (isNew && pre.lid === undefined) {
       var lastTs = -1;
@@ -704,8 +715,11 @@
     var cats = C.CATEGORIES.concat(categories().filter(function (c) { return C.CATEGORIES.indexOf(c) < 0; }));
     var cur = g('category', '');
     if (cur && cats.indexOf(cur) < 0) cats.push(cur);
+    // Zuletzt genutzte Kategorien oben, absteigend nach letzter Nutzung; ungenutzte danach in Standardreihenfolge
+    cats = byRecent(cats, String, lastUse(function (o) { return o.type === 'item.upsert' && o.data && o.data.category; }));
     var curUnit = isNew ? (g('unit', '') || 'Packung') : g('unit', '');
     if (curUnit && units.indexOf(curUnit) < 0) units.push(curUnit);
+    units = byRecent(units, String, lastUse(function (o) { return o.type === 'item.upsert' && o.data && o.data.unit; }));
     var src = g('kcalSrc', null), literAuto = false;
     var body = (pre.notice ? '<p class="note" role="status">' + esc(pre.notice) + '</p>' : '') +
       // Fotos auslesen nur, wenn der Strichcode in keiner Datenbank gefunden wurde
@@ -1212,7 +1226,7 @@
     if (!R) return head + '<p class="muted">' + esc(t('receipt_none')) + '</p>';
     if (R.status === 'ocr') return head + '<p role="status">' + esc(t('receipt_ocr')) + '</p><progress id="ocrProg" max="1" value="' + (R.progress || 0) + '">0 %</progress><p class="hint">' + esc(t('ocr_first_hint')) + '</p>';
     if (R.status === 'error') return head + '<p role="alert" class="errbox">' + esc(t('ocr_failed')) + '</p>';
-    var items = activeSorted(state.items), checked = R.lines.filter(function (l) { return l.checked; }).length;
+    var items = activeSorted(state.items), itemTs = lastUse(function (o) { return o.data && o.data.iid; }), checked = R.lines.filter(function (l) { return l.checked; }).length;
     return head + '<p>' + esc(t('receipt_found', { n: R.lines.length })) + ' ' + esc(t('receipt_tick_hint')) + '</p>' +
       (R.lines.length ? '<div class="btnrow"><button class="btn small" data-act="receipt-all">' + esc(t('receipt_all')) + '</button></div><ol class="list rlines">' + R.lines.map(function (l, i) {
         var badgeKey = l.choice === '__ignore' ? ['b-muted', 'rs_ignore'] : !l.choice ? ['b-bad', 'rs_unknown'] : l.status === 'alias' ? ['b-good', 'rs_alias'] : l.status === 'new' ? ['b-good', 'rs_new'] : ['b-warn', 'rs_suggest'];
@@ -1221,7 +1235,7 @@
         return '<li class="card rline' + (l.checked ? ' ticked' : '') + '">' +
           '<div class="rhead">' + (ign ? '' : '<input type="checkbox" id="f_r' + i + '_check"' + (l.checked ? ' checked' : '') + ' aria-label="' + esc(t('receipt_tick') + ': ' + title) + '">') +
           '<label for="f_r' + i + '_check" class="grow"><strong>' + esc(title) + '</strong> ' + badge(badgeKey[0], t(badgeKey[1])) + '<br><code class="small">' + esc(l.raw) + '</code></label></div>' +
-          field({ name: 'r' + i + '_item', label: t('receipt_item'), type: 'select', value: l.choice, options: [['', t('receipt_choose')], ['__new', t('receipt_new')], ['__ignore', t('receipt_ignore')]].concat(items.map(function (x) { return [x.id, F(x, 'name') + (F(x, 'unit', '') ? ' (' + F(x, 'unit') + ')' : '')]; })) }) +
+          field({ name: 'r' + i + '_item', label: t('receipt_item'), type: 'select', value: l.choice, options: [['', t('receipt_choose')], ['__new', t('receipt_new')], ['__ignore', t('receipt_ignore')]].concat(byRecent(items, function (x) { return x.id; }, itemTs).map(function (x) { return [x.id, F(x, 'name') + (F(x, 'unit', '') ? ' (' + F(x, 'unit') + ')' : '')]; })) }) +
           (l.choice && !ign ? '<div class="pair">' + field({ name: 'r' + i + '_qty', label: t('f_amount') + (l.qtyUnit ? ' (' + t('receipt_weight', { q: num(l.qty) }) + ')' : ''), type: 'num', value: String(l.qty).replace('.', ',') }) +
             field({ name: 'r' + i + '_mhd', label: t('mhd_label'), type: 'date', value: l.mhd || '' }) + '</div>' : '') + '</li>';
       }).join('') + '</ol>' : '<p class="muted">' + esc(t('receipt_nolines')) + '</p>') +

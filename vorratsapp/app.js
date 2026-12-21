@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.9.4';
+  var APP_VERSION = '0.9.5';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -1489,15 +1489,31 @@
     return commit(list, t('sim_ok')).then(function () { location.hash = '#/item/' + encodeURIComponent(iid); });
   }
 
+  // Löschen in zwei Schritten: 1. Angebot, vorher ein Backup zu exportieren; 2. endgültige Bestätigung mit Wort
   function resetAll() {
+    var exp = false, before = meta.lastExport || 0;
     return openDialog({
-      title: t('reset_title'), danger: true, submitLabel: t('reset_btn'),
-      body: '<p>' + esc(t('reset_confirm')) + '</p>' + field({ name: 'word', label: t('reset_word'), autofocus: true }),
-      onSubmit: function (f) {
-        if (val(f, 'word') !== t('reset_word')) return { word: t('reset_wrong') };
-        return Store.clearAll().then(function () { return Store.setMeta({ deviceId: newDeviceId() }); }).then(reload)
-          .then(function () { location.hash = '#/overview'; toast(t('reset_ok')); return true; });
+      title: t('reset_title'), submitLabel: t('reset_skip_backup'), extraLabel: t('reset_backup_first'),
+      body: '<p>' + esc(t('reset_step1')) + '</p><p class="muted">' + esc(meta.lastExport ? t('backup_hint', { when: fmtDateTime(meta.lastExport) }).split('.')[0] + '.' : t('backup_never')) + '</p>',
+      onExtra: function () { exp = true; },
+      onSubmit: function () {
+        if (!exp) return true;
+        exp = false;
+        return Promise.resolve(exportData(!!navigator.canShare)).then(function () { return true; }, function () { return true; });
       }
+    }).then(function (go) {
+      if (!go) return;
+      var saved = (meta.lastExport || 0) > before;
+      return openDialog({
+        title: t('reset_title'), danger: true, submitLabel: t('reset_final_btn'),
+        body: (saved ? '<p class="note">' + esc(t('reset_saved')) + '</p>' : '<p class="note">' + esc(t('reset_unsaved')) + '</p>') +
+          '<p><strong>' + esc(t('reset_step2')) + '</strong></p>' + field({ name: 'word', label: t('reset_word_label'), autofocus: true }),
+        onSubmit: function (f) {
+          if (val(f, 'word').toUpperCase() !== t('reset_word')) return { word: t('reset_wrong') };
+          return Store.clearAll().then(function () { return Store.setMeta({ deviceId: newDeviceId() }); }).then(reload)
+            .then(function () { location.hash = '#/overview'; toast(t('reset_ok')); return true; });
+        }
+      });
     });
   }
 

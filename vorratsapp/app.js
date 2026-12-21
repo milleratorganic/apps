@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.9.2';
+  var APP_VERSION = '0.9.3';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -704,7 +704,7 @@
   }
   function itemForm(it, pre) {
     pre = pre || {};
-    var isNew = !it, created = null, next = false, frzGet = null;
+    var isNew = !it, created = null, next = false, frzGet = null, camPre = null;
     function g(k, d) { return pre[k] !== undefined ? pre[k] : F(it, k, d); }
     function nv(x) { return x === null || x === undefined ? '' : String(x).replace('.', ','); }
     // Lagerorte: am häufigsten genutzte oben; bei neuem Artikel ist der zuletzt verwendete vorausgewählt
@@ -763,7 +763,10 @@
       field({ name: 'cleanMonths', label: t('f_cleanMonths'), type: 'int', value: g('cleanMonths', null) }) + '</fieldset>' : '');
     return openDialog({
       title: t(isNew ? 'item_new' : 'item_edit'), body: body,
-      extraLabel: isNew && pre.next ? t('save_next') : null, onExtra: function () { next = true; },
+      extraLabel: isNew && pre.next ? t('save_next') : null, onExtra: function () {
+        next = true;
+        if (pre.next === 'scan' && navigator.mediaDevices && navigator.mediaDevices.getUserMedia) { camPre = camRequest(); camPre.catch(function () {}); }
+      },
       onInit: function (f) {
         var box = f.querySelector('#blsBox'), timer = null, el = function (n) { return f.elements[n]; };
         if (isNew) frzGet = wireFreezeIntake(f, function () { return el('name').value; }, function () { return el('category').value; });
@@ -911,7 +914,7 @@
           content: content, contentUnit: content === null ? null : val(f, 'contentUnit'), kcal100: k100,
           kcalBasis: k100 === null ? null : val(f, 'kcalBasis'), kcalSrc: k100 === null ? null : (src || t('src_manual')), barcode: bc };
         var qty = isNew ? optNum(f, 'qty', e) : null;
-        if (hasErr(e)) { next = false; return e; }
+        if (hasErr(e)) { next = false; stopCam(camPre); camPre = null; return e; }
         var list = (newCatOp ? [newCatOp] : []).concat([['item.upsert', d]]);
         if (qty) { var si = { iid: d.iid, qty: qty, note: pre.note || t('initial_stock') }; if (isNew && frz) { si.mhd = frz.mhd; si.frozen = frz.frozen; if (frz.origMhd) si.origMhd = frz.origMhd; } else if (isNew && mhd) si.mhd = mhd; list.push(['stock.in', si]); }
         return commit(mkMany(list), t('saved_ok')).then(function (okd) {
@@ -922,7 +925,8 @@
       }
     }).then(function () {
       if (created && isNew && (pre.stay || next) && /^#\/stock/.test(location.hash)) window.scrollTo(0, 0); // zurück nach oben zu „Scannen“
-      if (created && next) setTimeout(function () { if (pre.next === 'scan') scanAndStore(); else itemForm(null, { next: 'form' }); }, 0);
+      if (!(created && next)) { stopCam(camPre); camPre = null; }
+      if (created && next) setTimeout(function () { if (pre.next === 'scan') scanAndStore(camPre); else itemForm(null, { next: 'form' }); }, 0);
       return created;
     });
   }
@@ -1094,7 +1098,10 @@
 
   /* ---------- Strichcode-Scanner ---------- */
   function normCode(c) { c = String(c || '').replace(/\D/g, ''); return c.length === 12 ? '0' + c : c; }
-  function scanBarcode() {
+  // Kamera nur im Browser des Geräts; Bilder werden lokal ausgewertet und nie übertragen
+  function camRequest() { return navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } }); }
+  function stopCam(pr) { if (pr) pr.then(function (s) { s.getTracks().forEach(function (tr) { tr.stop(); }); }, function () {}); }
+  function scanBarcode(camPre) {
     var sd = document.getElementById('scan');
     return new Promise(function (resolve) {
       var stream = null, timer = null, done = false, last = null, detector = null, busy = false;
@@ -1158,8 +1165,8 @@
       });
       sd.showModal();
       try { if ('BarcodeDetector' in window) detector = new window.BarcodeDetector({ formats: ['ean_13', 'ean_8', 'upc_a'] }); } catch (e) { detector = null; }
-      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { status.textContent = t('scan_nocam'); return; }
-      navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } }).then(function (s) {
+      if (!camPre && (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia)) { status.textContent = t('scan_nocam'); return; }
+      (camPre || camRequest()).then(function (s) {
         if (done) { s.getTracks().forEach(function (tr) { tr.stop(); }); return; }
         stream = s; video.srcObject = s;
         var p = video.play(); if (p && p.catch) p.catch(function () {});
@@ -1296,8 +1303,8 @@
   }
   window.NVLookup = lookupProduct; // für automatische Tests
 
-  function scanAndStore() {
-    return scanBarcode().then(function (code) {
+  function scanAndStore(camPre) {
+    return scanBarcode(camPre).then(function (code) {
       if (!code) return;
       var known = C.active(state.items).filter(function (x) { return F(x, 'barcode', null) === code; })[0];
       if (known) return bookDialog(known.id, 'in');

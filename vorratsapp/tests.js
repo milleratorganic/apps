@@ -537,6 +537,14 @@
     ok(Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'stock.freeze', data: { iid: 'i', qty: 1, newMhd: '2027-01-01', date: '2026-12-21', toLid: null } }));
   });
 
+  test('R9 Abgelaufene Lebensmittel erscheinen nicht bei Trinkwasser', function () {
+    var st = Core.computeState([op('person.upsert', { pid: 'p1', name: 'A', kcal: 2000, liter: 2 }),
+      op('item.upsert', { iid: 'i1', name: 'Senf', category: 'Würzmittel, Salz & Backzutaten', kcal: 100 }), op('stock.in', { iid: 'i1', qty: 1, mhd: '2025-01-01' }),
+      op('item.upsert', { iid: 'i2', name: 'Wasser', category: 'Trinkwasser', liter: 1.5 }), op('stock.in', { iid: 'i2', qty: 2, mhd: '2025-01-01' })]);
+    var r = Core.reach(st, '2026-12-21');
+    deepEq(r.liter.excludedExpired, ['Wasser']); deepEq(r.kcal.excludedExpired, ['Senf']);
+  });
+
   /* ---------- Open Food Facts / Mengen ---------- */
   test('O1 Mengenangaben', function () {
     deepEq(Core.parseQuantity('500 g'), { content: 500, unit: 'g', packs: 1 });

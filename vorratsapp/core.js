@@ -476,16 +476,17 @@
         var name = F(it, 'name', '');
         if (it.conflict && (dim === 'kcal' ? kcalPerUnit(it) : literPerUnit(it)) !== null) r.conflicts.push(name); // Konflikt => Untergrenze, auch bei 0
         if (it.qty <= EPS) return;
-        var usable = it.qty;
-        if (!st.settings.countExpired) { // abgelaufene Chargen nicht einrechnen
-          var exq = itemStatus(it, st.settings, today).expiredQty;
-          if (exq > EPS) { usable = round9(it.qty - exq); r.excludedExpired.push(usable > EPS ? name + ' (' + exq + ')' : name); }
-          if (usable <= EPS) return;
-        }
         var v = dim === 'kcal' ? kcalPerUnit(it) : literPerUnit(it);
         // Trinkwasser: nur Trinkwasser/Getränke und Artikel mit Literangabe zählen; Lebensmittel sind dafür nicht relevant
         if (v === null && dim === 'liter' && !isDrink(it)) return;
         if (v === null && dim === 'kcal' && !kcalRelevant(F(it, 'category', ''))) return; // z. B. Trinkwasser, Hygiene: für Kalorien nicht relevant
+        if (v === 0) return; // zählt für diese Reichweite nicht (z. B. 0 l bei Lebensmitteln)
+        var usable = it.qty;
+        if (!st.settings.countExpired) { // abgelaufene Chargen nicht einrechnen (nur bei Artikeln, die hier zählen)
+          var exq = itemStatus(it, st.settings, today).expiredQty;
+          if (exq > EPS) { usable = round9(it.qty - exq); r.excludedExpired.push(usable > EPS ? name + ' (' + exq + ')' : name); }
+          if (usable <= EPS) return;
+        }
         if (v === null) { r.unrated.push(name); return; }
         rated++;
         r.supply = round9(r.supply + usable * v);

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.9.3';
+  var APP_VERSION = '0.9.4';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -313,7 +313,7 @@
     } else {
       main = '<span class="big">' + (r.lowerBound ? '<small>' + esc(t('lower_bound')) + '</small> ' : '') + esc(daysText(r.days)) + '</span>' +
         (r.lowerBound ? ' ' + badge('b-warn', t('lower_bound_note')) : '');
-      sub.push(esc(t('need_per_day', { need: num(r.need) + ' ' + unit })) + ' · ' + esc(t('supply_total', { supply: num(r.supply) + ' ' + unit })));
+      sub.push(esc(t('need_per_day', { need: num(r.need) + ' ' + unit })) + ' · ' + esc(t('supply_total', { supply: num(r.dim === 'kcal' ? Math.round(r.supply) : Math.round(r.supply * 10) / 10) + ' ' + unit })));
       if (r.target !== null) {
         var ts = r.meetsTarget === true ? 'target_met' : r.meetsTarget === false ? 'target_missed' : 'target_unknown';
         sub.push(esc(t('target', { n: r.target })) + ' – ' + esc(t(ts)));

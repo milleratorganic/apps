@@ -6,7 +6,7 @@
   'use strict';
 
   var FORMAT = 'notvorrat-backup';
-  var FORMAT_VERSION = 2; // 2: Packungsinhalt, kcal je 100 g/ml, Quelle, Strichcode, Kassenbon-Zuordnungen
+  var FORMAT_VERSION = 3; // 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle
   var EPS = 1e-9;
 
   var DEFAULT_SETTINGS = {
@@ -62,11 +62,13 @@
       lid: function (v) { return isNullOr(v, isId); }, mhd: function (v) { return isNullOr(v, isDate); },
       kcal: function (v) { return isNullOr(v, isNonNeg); }, liter: function (v) { return isNullOr(v, isNonNeg); }, minStock: function (v) { return isNullOr(v, isNonNeg); },
       content: function (v) { return isNullOr(v, isPos); }, contentUnit: isUnit, kcal100: function (v) { return isNullOr(v, isNonNeg); }, kcalBasis: isUnit,
+      exchangeMonths: isMonths, cleanMonths: isMonths,
       kcalSrc: function (v) { return isNullOr(v, function (x) { return isStr(x, 200); }); }, barcode: function (v) { return v === null || (typeof v === 'string' && /^\d{8,14}$/.test(v)); }
     },
     location: { name: function (v) { return isStr(v, 100); } },
     shop: { name: function (v) { return isStr(v, 200); }, qty: function (v) { return isNullOr(v, isPos); }, unit: function (v) { return isStr(v, 40); }, note: function (v) { return isStr(v, 500); } }
   };
+  function isMonths(v) { return v === null || (Number.isInteger(v) && v >= 1 && v <= 240); }
   function isUnit(v) { return v === null || v === 'g' || v === 'ml'; }
   var SETTING_RULES = {
     targetDays: function (v) { return v === null || (Number.isInteger(v) && v >= 1 && v <= 3650); },
@@ -94,6 +96,7 @@
     'shop.add': function (d) { return isId(d.sid) && isStr(d.name, 200) && d.name.trim() !== '' && validFields('shop', d, 'sid'); },
     'shop.done': function (d) { return isId(d.sid) && typeof d.done === 'boolean'; },
     'shop.delete': function (d) { return isId(d.sid); },
+    'care.done': function (d) { return isId(d.iid) && (d.kind === 'exchange' || d.kind === 'clean') && isDate(d.date) && (d.note === undefined || isStr(d.note, 500)); },
     'stock.in': function (d) { return isId(d.iid) && isPos(d.qty) && (d.note === undefined || isStr(d.note, 500)); },
     'stock.out': function (d) { return isId(d.iid) && isPos(d.qty) && (d.note === undefined || isStr(d.note, 500)); },
     'stock.correct': function (d) { return isId(d.iid) && isNonNeg(d.qty) && (d.note === undefined || isStr(d.note, 500)); },
@@ -131,7 +134,7 @@
 
   /* ---------- Zustand aus Journal ---------- */
   function computeState(ops) {
-    var st = { persons: {}, items: {}, locations: {}, shop: {}, stock: {}, aliases: {}, settings: Object.assign({}, DEFAULT_SETTINGS), opCount: 0 };
+    var st = { persons: {}, items: {}, locations: {}, shop: {}, stock: {}, aliases: {}, care: {}, settings: Object.assign({}, DEFAULT_SETTINGS), opCount: 0 };
     var colls = { person: st.persons, item: st.items, location: st.locations, shop: st.shop };
     var list = normalize(ops);
     st.opCount = list.length;
@@ -149,6 +152,11 @@
       var t = op.type.split('.'), kind = t[0], act = t[1], d = op.data;
       if (kind === 'settings') { st.settings[d.key] = d.value; return; }
       if (kind === 'alias') { st.aliases[d.key] = d.iid; return; }
+      if (kind === 'care') { // jüngstes Datum gewinnt, unabhängig von der Buchungsreihenfolge
+        var c = st.care[d.iid] || (st.care[d.iid] = { exchange: null, clean: null, history: [] });
+        if (!c[d.kind] || d.date > c[d.kind]) c[d.kind] = d.date;
+        c.history.push(op); return;
+      }
       if (kind === 'stock') {
         var s = stockOf(d.iid);
         if (act === 'in') s.raw = round9(s.raw + d.qty);
@@ -171,6 +179,8 @@
     Object.keys(st.items).forEach(function (iid) {
       var it = st.items[iid], s = st.stock[iid] || { raw: 0, conflict: false, history: [] };
       it.raw = s.raw; it.qty = Math.max(0, s.raw); it.conflict = s.conflict; it.history = s.history;
+      var cr = st.care[iid] || { exchange: null, clean: null, history: [] };
+      it.lastExchange = cr.exchange; it.lastClean = cr.clean; it.careHistory = cr.history;
     });
     return st;
   }
@@ -219,6 +229,29 @@
     return s;
   }
 
+  /* ---------- Austausch / Reinigung (Intervalle in Monaten, vom Nutzer festgelegt) ---------- */
+  function addMonths(iso, m) {
+    var p = iso.split('-').map(Number), y = p[0], mo = p[1] - 1 + m, d = p[2];
+    y += Math.floor(mo / 12); mo = ((mo % 12) + 12) % 12;
+    var last = new Date(Date.UTC(y, mo + 1, 0)).getUTCDate();
+    return y + '-' + ('0' + (mo + 1)).slice(-2) + '-' + ('0' + Math.min(d, last)).slice(-2);
+  }
+  /* Liefert je eingestelltem Intervall: { kind, months, last, due, days, state: 'ok'|'soon'|'overdue'|'unknown' } */
+  function careStatus(it, settings, today) {
+    var out = [];
+    [['exchange', 'exchangeMonths', it.lastExchange], ['clean', 'cleanMonths', it.lastClean]].forEach(function (k) {
+      var m = F(it, k[1], null);
+      if (m === null) return;
+      var r = { kind: k[0], months: m, last: k[2] || null, due: null, days: null, state: 'unknown' };
+      if (r.last) {
+        r.due = addMonths(r.last, m); r.days = daysBetween(today, r.due);
+        r.state = r.days < 0 ? 'overdue' : r.days <= settings.expiryWarnDays ? 'soon' : 'ok';
+      }
+      out.push(r);
+    });
+    return out;
+  }
+
   function warnings(st, today) {
     var out = [];
     active(st.items).forEach(function (it) {
@@ -227,8 +260,12 @@
       if (s.expired) out.push({ kind: 'expired', iid: it.id, name: F(it, 'name', ''), days: s.daysLeft });
       if (s.expiringSoon) out.push({ kind: 'expiring', iid: it.id, name: F(it, 'name', ''), days: s.daysLeft });
       if (s.belowMin) out.push({ kind: 'belowMin', iid: it.id, name: F(it, 'name', ''), qty: it.qty, min: F(it, 'minStock', null) });
+      careStatus(it, st.settings, today).forEach(function (c) {
+        if (c.state === 'ok') return;
+        out.push({ kind: c.state === 'overdue' ? 'careOverdue' : c.state === 'soon' ? 'careSoon' : 'careUnknown', care: c.kind, iid: it.id, name: F(it, 'name', ''), days: c.days, due: c.due });
+      });
     });
-    var order = { conflict: 0, expired: 1, expiring: 2, belowMin: 3 };
+    var order = { conflict: 0, expired: 1, careOverdue: 2, expiring: 3, careSoon: 4, belowMin: 5, careUnknown: 6 };
     return out.sort(function (a, b) { return order[a.kind] - order[b.kind] || (a.days || 0) - (b.days || 0) || (a.name < b.name ? -1 : 1); });
   }
 
@@ -609,6 +646,15 @@
       sim_ok: 'Konfliktfall erzeugt.', tests_link: 'Automatische Tests öffnen',
       info_title: 'Info', info_device: 'Geräte-ID: {d}', info_ops: 'Buchungen im Journal: {n}', info_version: 'Datenformat-Version: {v}',
       offline_ready: 'Offline verfügbar.',
+      care_title: 'Austausch & Reinigung', f_exchangeMonths: 'Austausch alle … Monate (optional)', f_cleanMonths: 'Reinigung alle … Monate (optional)',
+      hint_care: 'Intervall selbst festlegen, z. B. für Tankwasser oder Kanister. Leer = keine Erinnerung.',
+      care_exchange: 'Austausch', care_clean: 'Reinigung', care_last: 'zuletzt: {d}', care_never: 'noch nicht erfasst', care_next: 'fällig: {d}',
+      care_done_exchange: 'Austausch erledigt', care_done_clean: 'Reinigung erledigt', care_date: 'Datum', care_history: '{k} am {d}',
+      care_every: 'alle {n} Monate', care_ok: 'im Plan', care_missing: 'Datum fehlt', st_careDue: 'Austausch/Reinigung fällig',
+      w_careOverdue_exchange: 'Austausch überfällig seit {n} Tagen', w_careOverdue_clean: 'Reinigung überfällig seit {n} Tagen',
+      w_careSoon_exchange: 'Austausch fällig in {n} Tagen', w_careSoon_clean: 'Reinigung fällig in {n} Tagen',
+      w_careUnknown_exchange: 'Datum des letzten Austauschs eintragen', w_careUnknown_clean: 'Datum der letzten Reinigung eintragen',
+      err_future: 'Datum liegt in der Zukunft.',
       f_content: 'Inhalt je Einheit', f_contentUnit: 'Maß', energy: 'Energie', f_kcal100: 'kcal je 100', f_basis: 'Bezug', per100g: 'je 100 g', per100ml: 'je 100 ml',
       f_kcal_override: 'kcal je Einheit festlegen (optional)', hint_kcal_override: 'Nur ausfüllen, wenn der Wert abweichend festgelegt werden soll. Leer = aus Inhalt berechnet.',
       hint_bls: 'Beim Tippen werden Lebensmittel aus dem Bundeslebensmittelschlüssel vorgeschlagen.', bls_pick: 'Standardwert übernehmen (BLS 4.0, je 100 g):',
@@ -648,7 +694,7 @@
     validateOp: validateOp, makeOp: makeOp, normalize: normalize, computeState: computeState, field: F, active: active,
     kcalPerUnit: kcalPerUnit, literPerUnit: literPerUnit, blsShortName: blsShortName, CATEGORIES: CATEGORIES, blsCategory: blsCategory, searchBls: searchBls, fold: fold, parseQuantity: parseQuantity,
     parseOffProduct: parseOffProduct, parseNutritionKcal: parseNutritionKcal, parseReceipt: parseReceipt, matchReceiptLine: matchReceiptLine, receiptKey: receiptKey,
-    itemStatus: itemStatus, warnings: warnings, reach: reach, floor1: floor1, shoppingList: shoppingList,
+    itemStatus: itemStatus, warnings: warnings, careStatus: careStatus, addMonths: addMonths, reach: reach, floor1: floor1, shoppingList: shoppingList,
     buildBackup: buildBackup, parseBackup: parseBackup, planImport: planImport, checksum: checksum, canonical: canonical,
     daysBetween: daysBetween, parseNumber: parseNumber, isDate: isDate, TEXT: TEXT, t: t
   };

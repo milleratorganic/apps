@@ -281,13 +281,13 @@
     var r = Core.reach(Core.computeState(household().concat(item('b', 'Öl', 1, { content: 1000, contentUnit: 'ml', kcal100: 900, kcalBasis: 'g' }))), TODAY);
     eq(r.kcal.status, 'not_ratable'); deepEq(r.kcal.unrated, ['Öl']);
   });
-  test('K3 Format v2: neue Felder validiert; v1-Backup wird angenommen; v3 abgelehnt', function () {
+  test('K3 Format: neue Felder validiert; v1-Backup wird angenommen; zu neue Version abgelehnt', function () {
     ok(!Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'item.upsert', data: { iid: 'i', contentUnit: 'kg' } }));
     ok(!Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'item.upsert', data: { iid: 'i', barcode: '12ab' } }));
     ok(Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'alias.set', data: { key: 'BUTTER', iid: null } }));
     var b1 = backupOf(item('i', 'Reis', 3)); b1.version = 1;
     ok(Core.parseBackup(JSON.stringify(b1)).ok, 'v1');
-    var b3 = backupOf(item('i', 'Reis', 3)); b3.version = 3;
+    var b3 = backupOf(item('i', 'Reis', 3)); b3.version = Core.FORMAT_VERSION + 1;
     eq(Core.parseBackup(JSON.stringify(b3)).code, 'too_new');
   });
 
@@ -297,6 +297,22 @@
     eq(Core.literPerUnit(st.items.t), 1); eq(Core.literPerUnit(st.items.f), 1.5); eq(Core.literPerUnit(st.items.s), null);
     var r = Core.reach(st, TODAY); near(r.liter.supply, 409); deepEq(r.liter.unrated, ['Saft']); // 400 + 9 l; Saft ohne Angabe
     eq(Core.blsShortName('Zucker weiß (Raffinadezucker/Weißzucker)'), 'Zucker weiß');
+  });
+  test('A1 Austausch/Reinigung: Monatsrechnung, fällig/überfällig/unbekannt, jüngstes Datum gewinnt', function () {
+    eq(Core.addMonths('2026-01-31', 1), '2026-02-28'); eq(Core.addMonths('2024-01-31', 1), '2024-02-29'); eq(Core.addMonths('2026-11-15', 6), '2027-05-15'); eq(Core.addMonths('2026-12-21', 12), '2027-12-21');
+    var ops = item('t', 'Tankwasser', 400, { unit: 'Liter', category: 'Trinkwasser', exchangeMonths: 6, cleanMonths: 12 });
+    var st = Core.computeState(ops), cs = Core.careStatus(st.items.t, st.settings, TODAY);
+    deepEq(cs.map(function (c) { return c.kind + ':' + c.state; }), ['exchange:unknown', 'clean:unknown']);
+    // Austausch am 01.07.2026 -> fällig 01.01.2027 = in 12 Tagen ab Testdatum 20.12.2026 (Warnschwelle 30); Reinigung 10.12.2025 -> fällig 10.12.2026 = überfällig seit 10 Tagen
+    // zusätzlich ein älteres, später gebuchtes Austauschdatum: darf das jüngere nicht überschreiben
+    ops = ops.concat([op('care.done', { iid: 't', kind: 'exchange', date: '2026-07-01' }), op('care.done', { iid: 't', kind: 'clean', date: '2025-12-10' }), op('care.done', { iid: 't', kind: 'exchange', date: '2026-03-01' })]);
+    st = Core.computeState(ops); cs = Core.careStatus(st.items.t, st.settings, TODAY);
+    eq(cs[0].last, '2026-07-01'); eq(cs[0].due, '2027-01-01'); eq(cs[0].days, 12); eq(cs[0].state, 'soon');
+    eq(cs[1].due, '2026-12-10'); eq(cs[1].days, -10); eq(cs[1].state, 'overdue');
+    var w = Core.warnings(st, TODAY).map(function (x) { return x.kind + ':' + x.care; });
+    deepEq(w, ['careOverdue:clean', 'careSoon:exchange']);
+    ok(!Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'care.done', data: { iid: 't', kind: 'putzen', date: '2026-01-01' } }));
+    ok(!Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'item.upsert', data: { iid: 't', exchangeMonths: 0 } }));
   });
   /* ---------- BLS ---------- */
   test('L1 BLS-Daten vollständig geladen (7140 Lebensmittel, kcal je 100 g)', function () {

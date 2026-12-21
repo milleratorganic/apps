@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.3.1';
+  var APP_VERSION = '0.4.0';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -247,6 +247,7 @@
     if (s.expired) b.push(badge('b-bad', t('st_expired')));
     if (s.expiringSoon) b.push(badge('b-warn', t('st_expiring')));
     if (s.belowMin) b.push(badge('b-warn', t('st_belowMin')));
+    if (C.careStatus(it, state.settings, today()).some(function (c) { return c.state === 'overdue' || c.state === 'soon'; })) b.push(badge('b-warn', t('st_careDue')));
     if (s.empty && !s.conflict) b.push(badge('b-muted', t('st_empty')));
     return b.join(' ');
   }
@@ -278,7 +279,8 @@
     if (w.kind === 'conflict') return t('w_conflict');
     if (w.kind === 'expired') return w.days === 0 ? t('w_expired0') : t('w_expired', { n: -w.days });
     if (w.kind === 'expiring') return w.days === 0 ? t('w_expiring0') : t('w_expiring', { n: w.days });
-    return t('w_belowMin', { qty: num(w.qty), min: num(w.min) });
+    if (w.kind === 'belowMin') return t('w_belowMin', { qty: num(w.qty), min: num(w.min) });
+    return t('w_' + w.kind + '_' + w.care, { n: w.days === null ? '' : Math.abs(w.days) });
   }
 
   function backupBanner() {
@@ -295,7 +297,7 @@
       '<h2 class="sr-only">' + esc(t('reach_title')) + '</h2>' + reachCard(r.kcal) + reachCard(r.liter) +
       '<section class="card"><h2>' + esc(t('warnings_title')) + ' <span class="count">' + w.length + '</span></h2>' +
       (w.length ? '<ul class="list">' + w.map(function (x) {
-        var cls = x.kind === 'conflict' ? 'b-conflict' : x.kind === 'expired' ? 'b-bad' : 'b-warn';
+        var cls = x.kind === 'conflict' ? 'b-conflict' : (x.kind === 'expired' || x.kind === 'careOverdue') ? 'b-bad' : 'b-warn';
         return '<li><a class="row" href="#/item/' + encodeURIComponent(x.iid) + '"><span class="dot ' + cls + '" aria-hidden="true"></span><span class="grow"><strong>' + esc(x.name) + '</strong><br><span class="muted">' + esc(warningText(x)) + '</span></span><span aria-hidden="true">›</span></a></li>';
       }).join('') + '</ul>' : '<p class="muted">' + esc(t('no_warnings')) + '</p>') + '</section>';
   }
@@ -353,11 +355,42 @@
       '<button class="btn" data-act="book" data-kind="correct" data-iid="' + esc(iid) + '">= ' + esc(t('b_correct')) + '</button></div>' +
       '<div class="btnrow"><button class="btn" data-act="item-edit" data-iid="' + esc(iid) + '">' + esc(t('edit')) + '</button>' +
       '<button class="btn danger-outline" data-act="item-delete" data-iid="' + esc(iid) + '">' + esc(t('delete')) + '</button></div>' +
+      careSection(it) +
       '<section class="card"><h2>' + esc(t('history')) + '</h2>' + (hist.length ? '<ol class="list hist" reversed>' + hist.map(function (h) {
         var k = h.type.split('.')[1], txt = t('h_' + k, { q: num(h.data.qty) + ' ' + unit });
         var dev = h.device === device ? t('this_device') : t('h_device', { d: h.device });
         return '<li><strong>' + esc(txt) + '</strong>' + (h.data.note ? ' – ' + esc(h.data.note) : '') + '<br><span class="muted">' + esc(fmtDateTime(h.ts) + ' · ' + dev) + '</span></li>';
       }).join('') + '</ol>' : '<p class="muted">' + esc(t('no_history')) + '</p>') + '</section>';
+  }
+
+  function careSection(it) {
+    var cs = C.careStatus(it, state.settings, today());
+    if (!cs.length && !it.careHistory.length) return '';
+    var rows = cs.map(function (c) {
+      var cls = c.state === 'overdue' ? 'b-bad' : c.state === 'ok' ? 'b-good' : 'b-warn';
+      var stateTxt = c.state === 'unknown' ? t('care_missing') : c.state === 'overdue' ? t('w_careOverdue_' + c.kind, { n: -c.days }) : c.state === 'soon' ? t('w_careSoon_' + c.kind, { n: c.days }) : t('care_ok');
+      return '<li class="careline"><p><strong>' + esc(t('care_' + c.kind)) + '</strong> <span class="muted">(' + esc(t('care_every', { n: c.months })) + ')</span><br>' +
+        esc(c.last ? t('care_last', { d: fmtDate(c.last) }) : t('care_never')) + (c.due ? ' · ' + esc(t('care_next', { d: fmtDate(c.due) })) : '') + '<br>' + badge(cls, stateTxt) + '</p>' +
+        '<button class="btn small" data-act="care" data-kind="' + c.kind + '" data-iid="' + esc(it.id) + '">' + esc(t('care_done_' + c.kind)) + '</button></li>';
+    }).join('');
+    var hist = it.careHistory.slice().sort(function (a, b) { return a.data.date < b.data.date ? 1 : -1; }).map(function (h) {
+      return '<li>' + esc(t('care_history', { k: t('care_' + h.data.kind), d: fmtDate(h.data.date) })) + (h.data.note ? ' – ' + esc(h.data.note) : '') + '</li>';
+    }).join('');
+    return '<section class="card"><h2>' + esc(t('care_title')) + '</h2><ul class="list">' + rows + '</ul>' + (hist ? '<ul class="sub">' + hist + '</ul>' : '') + '</section>';
+  }
+  function careDialog(iid, kind) {
+    var it = state.items[iid]; if (!it || it.deleted) return;
+    return openDialog({
+      title: t('care_done_' + kind), submitLabel: t('save'),
+      body: '<p class="muted">' + esc(F(it, 'name')) + '</p>' + field({ name: 'date', label: t('care_date'), type: 'date', value: today(), required: true }) + field({ name: 'note', label: t('f_note') }),
+      onSubmit: function (f) {
+        var dt = val(f, 'date');
+        if (!C.isDate(dt)) return { date: t('err_date') };
+        if (dt > today()) return { date: t('err_future') };
+        var d = { iid: iid, kind: kind, date: dt }; if (val(f, 'note')) d.note = val(f, 'note');
+        return commit([mk('care.done', d)], t('saved_ok'));
+      }
+    });
   }
 
   function vShop() {
@@ -471,7 +504,10 @@
       '<div class="field"><span class="lbl-spacer" aria-hidden="true">&nbsp;</span><button type="button" class="btn" id="scanInForm">' + esc(t('scan_btn')) + '</button></div></div>' +
       field({ name: 'lid', label: t('f_location'), type: 'select', value: g('lid', ''), options: [['', t('f_none')]].concat(locs) }) +
       field({ name: 'mhd', label: t('f_mhd'), type: 'date', value: g('mhd', '') || '' }) +
-      field({ name: 'minStock', label: t('f_minStock'), type: 'num', value: nv(g('minStock', null)) });
+      field({ name: 'minStock', label: t('f_minStock'), type: 'num', value: nv(g('minStock', null)) }) +
+      '<fieldset><legend>' + esc(t('care_title')) + '</legend><p class="hint">' + esc(t('hint_care')) + '</p>' +
+      field({ name: 'exchangeMonths', label: t('f_exchangeMonths'), type: 'int', value: g('exchangeMonths', null) }) +
+      field({ name: 'cleanMonths', label: t('f_cleanMonths'), type: 'int', value: g('cleanMonths', null) }) + '</fieldset>';
     return openDialog({
       title: t(isNew ? 'item_new' : 'item_edit'), body: body,
       onInit: function (f) {
@@ -549,6 +585,7 @@
         var content = optNum(f, 'content', e, true), k100 = optNum(f, 'kcal100', e);
         var d = { iid: iid, name: name, category: val(f, 'category'), unit: val(f, 'unit'), lid: val(f, 'lid') || null, mhd: mhd,
           kcal: optNum(f, 'kcal', e), liter: optNum(f, 'liter', e), minStock: optNum(f, 'minStock', e),
+          exchangeMonths: optInt(f, 'exchangeMonths', e, 1, 240), cleanMonths: optInt(f, 'cleanMonths', e, 1, 240),
           content: content, contentUnit: content === null ? null : val(f, 'contentUnit'), kcal100: k100,
           kcalBasis: k100 === null ? null : val(f, 'kcalBasis'), kcalSrc: k100 === null ? null : (src || t('src_manual')), barcode: bc };
         var qty = isNew ? optNum(f, 'qty', e) : null;
@@ -979,6 +1016,7 @@
         if (y) commit([mk('item.delete', { iid: d.iid })], t('deleted_ok')).then(function () { location.hash = '#/stock'; });
       }); break;
       case 'book': bookDialog(d.iid, d.kind, d.qty ? Number(d.qty) : null); break;
+      case 'care': careDialog(d.iid, d.kind); break;
       case 'person-new': personForm(null); break;
       case 'person-edit': personForm(state.persons[d.pid]); break;
       case 'person-delete': confirmDialog(t('confirm_delete_person', { name: F(state.persons[d.pid], 'name') }), t('delete'), true).then(function (y) {

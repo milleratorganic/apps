@@ -460,6 +460,28 @@
     eq(c('Brennwert 1523 kJ / 364 kcaI'), '364||kJ/kcal'); // OCR-Fehler "kcaI"
   });
 
+  /* ---------- Produktfotos ---------- */
+  test('P1 Vorderseite: größte Schrift = Name, Menge erkannt, Zahlen/Kleintext ignoriert', function () {
+    var lines = [{ text: 'Balea', height: 40, conf: 90 }, { text: 'HANDCREME', height: 70, conf: 88 }, { text: 'Granatapfel & Sheabutter', height: 30, conf: 85 },
+      { text: '100 ml e', height: 35, conf: 80 }, { text: 'x7Z', height: 90, conf: 20 }];
+    var r = Core.parseProductFront(lines, lines.map(function (l) { return l.text; }).join('\n'));
+    eq(r.name, 'Handcreme'); eq(r.content, 100); eq(r.contentUnit, 'ml');
+    var r2 = Core.parseProductFront([{ text: 'Eintopf', height: 62, y: 300, conf: 90 }, { text: 'Kichererbsen', height: 60, y: 200, conf: 90 }, { text: '400 g', height: 20, y: 500, conf: 90 }]);
+    eq(r2.name, 'Kichererbsen Eintopf'); eq(r2.content, 400);
+    eq(Core.findQuantity('100 mi ©').content, 100); eq(Core.findQuantity('100 mi ©').unit, 'ml'); eq(Core.findQuantity('Nährwerte je 100 g\nInhalt: 400 g').content, 400);
+  });
+  test('P2 Rückseite: kcal, MHD nur mit Stichwort, Kategorie aus Hinweisen bzw. BLS', function () {
+    var food = 'Zutaten: Kichererbsen, Wasser, Salz\nNährwerte je 100 g\nBrennwert 420 kJ / 100 kcal\nMindestens haltbar bis: 12.08.2028\nInhalt 400 g';
+    var r = Core.parseProductBack(food, '2026-12-21');
+    eq(r.kcal.kcal100, 100); eq(r.kcal.basis, 'g'); eq(r.mhd, '2028-08-12'); eq(r.quantity.content, 400);
+    eq(Core.parseProductBack('Charge 12.08.2028', '2026-12-21').mhd, null, 'Datum ohne Stichwort');
+    eq(Core.parseProductBack('mindestens haltbar bis 01.01.2020', '2026-12-21').mhd, null, 'vergangen');
+    eq(Core.guessCategory('INGREDIENTS: Aqua, Glycerin, Parfum', 'Handcreme', BLS.items), 'Hygiene');
+    eq(Core.guessCategory('Alkaline LR6 AA 1,5 V', 'Batterien', BLS.items), 'Energie & Licht');
+    eq(Core.guessCategory('Nährwerte je 100 g', 'Haferflocken', BLS.items), 'Getreide, Mehl & Reis');
+    eq(Core.guessCategory('', 'Xyzabc', BLS.items), '');
+  });
+
   /* ---------- Kassenbon ---------- */
   var BON = 'REWE Markt GmbH\nMusterstr. 1\nEUR\nH-MILCH 3,5%           1,19 B\nBUTTER DT.MARKEN       2,58 B\n  2 Stk x   1,29\nKARTOFFELN             1,62 B\n  0,812 kg x  1,99 EUR/kg\nTRAGETASCHE            0,20 A\nPFAND 0,25             0,25 A\nRABATT                -0,30 B\nSUMME                  5,54\nEC-Cash                5,54\nMWST 7% 4,94';
   test('Q1 Kassenbon zerlegen: Positionen, Mengen, Gewicht; Summe/Pfand/Rabatt ignoriert', function () {

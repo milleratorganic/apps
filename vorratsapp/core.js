@@ -596,6 +596,22 @@
     return { content: round9(v * f[0]), unit: f[1], packs: m[1] ? Number(m[1]) : 1 };
   }
 
+  /* Packungsinhalt aus freiem Text: Bezugsangaben („je 100 g“) ignorieren, „Inhalt/Füllmenge/℮“ bevorzugen */
+  function findQuantity(text) {
+    // typische Texterkennungsfehler bei Einheiten: „100 mi“/„100 mI“ = 100 ml, „1 k9“ = 1 kg
+    var t = String(text || '').replace(/(\d)\s*m[iI1|]\b/g, '$1 ml').replace(/(\d)\s*k[9q]\b/g, '$1 kg');
+    var re = /(?:(\d+)\s*[x×]\s*)?(\d+(?:[.,]\d+)?)\s*(kg|g|mg|l|cl|ml)\b/gi, m, best = null;
+    while ((m = re.exec(t))) {
+      var before = t.slice(Math.max(0, m.index - 14), m.index).toLowerCase();
+      if (/(je|pro|per|in|of)\s*$/.test(before)) continue;
+      var q = parseQuantity(m[0]); if (!q) continue;
+      var sc = /(inhalt|füllmenge|nettofüllmenge|netto|abtropfgewicht|gewicht)\W*$/.test(before) ? 3 : 0;
+      if (/^\s*[e℮]\b/.test(t.slice(m.index + m[0].length, m.index + m[0].length + 3))) sc += 2;
+      if (!best || sc > best.sc) best = { q: q, sc: sc };
+    }
+    return best ? best.q : null;
+  }
+
   /* ---------- Open Food Facts (Antwort auswerten) ---------- */
   function parseOffProduct(json) {
     if (!isObj(json) || json.status !== 1 || !isObj(json.product)) return null;
@@ -632,6 +648,59 @@
     }
     if (best && best.kcal100 === 0 && !/\b0\s*kcal/.test(t)) best = null;
     return best;
+  }
+
+  /* ---------- Produktfotos (Vorder-/Rückseite) auslesen ----------
+     Eingabe: erkannte Textzeilen [{ text, height, conf }] bzw. Volltext. Ergebnis sind Vorschläge, die der Nutzer prüft. */
+  var CATEGORY_HINTS = [
+    ['Trinkwasser', /\b(mineralwasser|tafelwasser|quellwasser|trinkwasser)\b/i],
+    ['Tiernahrung', /(alleinfuttermittel|ergänzungsfuttermittel|für (hunde|katzen)|katzenfutter|hundefutter)/i],
+    ['Babynahrung', /(säuglings|babynahrung|folgemilch|anfangsmilch|nach dem \d+\.? monat)/i],
+    ['Medizin & Erste Hilfe', /(arzneimittel|packungsbeilage|wirkstoff|tabletten|kapseln|pflaster|verband|apotheke|schmerz)/i],
+    ['Energie & Licht', /(batterie|akku|\bmah\b|\blr\s?6\b|\blr\s?03\b|\bkerze|teelicht|leuchtmittel|taschenlampe)/i],
+    ['Hygiene', /(\baqua\b|\bparfum\b|ingredients|handcreme|hautcreme|duschgel|shampoo|spülung|seife|zahnpasta|zahncreme|deodorant|\bdeo\b|bodylotion|toilettenpapier|taschentücher|rasier|binden|tampons|windeln|kosmetik)/i],
+    ['Getränke', /(fruchtsaft|direktsaft|nektar|limonade|erfrischungsgetränk|\bsaft\b|eistee)/i]
+  ];
+  function guessCategory(text, name, blsItems) {
+    for (var i = 0; i < CATEGORY_HINTS.length; i++) if (CATEGORY_HINTS[i][1].test(text)) return CATEGORY_HINTS[i][0];
+    if (blsItems && name) { // Lebensmittel: Kategorie des besten BLS-Treffers, nur bei eindeutigem Wortanfang
+      var r = searchBls(blsItems, name.split(' ').slice(0, 2).join(' '), 1)[0];
+      if (r && r.score >= 40) return blsCategory(r.code, r.name);
+    }
+    return '';
+  }
+  function cleanName(t) {
+    t = String(t || '').replace(/[|_~^*"“”„®©™<>{}\[\]\\]/g, ' ').replace(/\s+/g, ' ').trim();
+    if (t === t.toUpperCase() && /[A-ZÄÖÜ]{3,}/.test(t)) t = t.toLowerCase().replace(/(^|[\s\-\/])([a-zäöü])/g, function (m, a, b) { return a + b.toUpperCase(); });
+    return t;
+  }
+  /* Vorderseite: größte Schrift = Produktname (+ zweitgrößte Zeile, wenn ähnlich groß), Menge aus dem Text */
+  function parseProductFront(lines, fullText) {
+    var cand = (lines || []).filter(function (l) {
+      var txt = String(l.text || '').trim(), letters = (txt.match(/[A-Za-zÄÖÜäöüß]/g) || []).length;
+      return letters >= 3 && letters / Math.max(1, txt.replace(/\s/g, '').length) >= 0.6 && (l.conf === undefined || l.conf >= 45) && !parseQuantity(txt);
+    }).sort(function (a, b) { return b.height - a.height; });
+    var name = '';
+    if (cand.length) {
+      name = cleanName(cand[0].text);
+      if (cand[1] && cand[1].height >= cand[0].height * 0.7 && name.length < 30) { // zwei große Zeilen in Lesereihenfolge
+        var two = [cand[0], cand[1]].sort(function (a, b) { return (a.y || 0) - (b.y || 0); });
+        name = cleanName(two[0].text + ' ' + two[1].text);
+      }
+    }
+    var q = findQuantity(fullText || (lines || []).map(function (l) { return l.text; }).join('\n'));
+    return { name: name, content: q ? q.content : null, contentUnit: q ? q.unit : null };
+  }
+  /* Rückseite: kcal je 100, Menge, MHD (nur mit Stichwort), Kategorie-Hinweise */
+  function parseProductBack(text, today) {
+    var t = String(text || ''), r = { kcal: parseNutritionKcal(t), quantity: findQuantity(t), mhd: null };
+    var m = t.match(/(mindestens haltbar bis|haltbar bis|mhd|zu verbrauchen bis|exp\.?)[^0-9]{0,20}(\d{1,2})[.\/](\d{1,2})[.\/](\d{2,4})/i);
+    if (m) {
+      var y = Number(m[4]); if (y < 100) y += 2000;
+      var iso = y + '-' + ('0' + m[3]).slice(-2) + '-' + ('0' + m[2]).slice(-2);
+      if (isDate(iso) && (!today || iso >= today)) r.mhd = iso;
+    }
+    return r;
   }
 
   /* ---------- Kassenbon ---------- */
@@ -846,7 +915,11 @@
       w_careOverdue_exchange: 'Austausch überfällig seit {n} Tagen', w_careOverdue_clean: 'Reinigung überfällig seit {n} Tagen',
       w_careSoon_exchange: 'Austausch fällig in {n} Tagen', w_careSoon_clean: 'Reinigung fällig in {n} Tagen',
       w_careUnknown_exchange: 'Datum des letzten Austauschs eintragen', w_careUnknown_clean: 'Datum der letzten Reinigung eintragen',
-      err_future: 'Datum liegt in der Zukunft.', f_usePerMonth: 'Verbrauch pro Monat (optional)', hint_usePerMonth: 'In der Einheit des Artikels. Wird aus Entnahmen gelernt und zur Übernahme vorgeschlagen.',
+      err_future: 'Datum liegt in der Zukunft.',
+      photo_read: 'Aus Fotos ausfüllen', photo_front: 'Vorderseite fotografieren', photo_back: 'Rückseite fotografieren',
+      photo_hint: 'Name und Menge von vorn, Nährwerte/Zutaten von hinten. Erkannte Werte bitte prüfen.',
+      photo_filled: 'Übernommen: {f} – bitte prüfen.', photo_nomore: 'Text erkannt, aber keine weiteren Angaben für leere Felder gefunden.', photo_nothing: 'Nichts Verwertbares erkannt. Näher heran, gerade und scharf fotografieren.',
+      fld_name: 'Name', fld_content: 'Inhalt', fld_kcal: 'kcal', fld_category: 'Kategorie', fld_mhd: 'MHD', f_usePerMonth: 'Verbrauch pro Monat (optional)', hint_usePerMonth: 'In der Einheit des Artikels. Wird aus Entnahmen gelernt und zur Übernahme vorgeschlagen.',
       hint_out_open: 'Bitte beim Öffnen buchen, nicht beim Wegwerfen – so lernt die App den Verbrauch richtig.',
       usage_label: 'Verbrauch', usage_set: 'eingestellt {v}/Monat', usage_learned: 'erfasst Ø {v}/Monat ({n} Entnahmen seit {since})', usage_few: 'erfasst: {n} Entnahmen – für einen Schnitt nötig: mind. 2 über {d} Tage',
       months: '{n} Monate', supplies_title: 'Verbrauchsartikel', supplies_target_unset: 'Ziel in Monaten unter Haushalt festlegen.', supplies_below: '{n} Artikel unter Ziel ({m} Monate)', supplies_ok: 'Alle erreichen das Ziel ({m} Monate)',
@@ -906,7 +979,7 @@
     FORMAT: FORMAT, FORMAT_VERSION: FORMAT_VERSION, DEFAULT_SETTINGS: DEFAULT_SETTINGS, OP_TYPES: Object.keys(OP_TYPES),
     validateOp: validateOp, makeOp: makeOp, normalize: normalize, computeState: computeState, field: F, active: active,
     kcalPerUnit: kcalPerUnit, literPerUnit: literPerUnit, blsShortName: blsShortName, CATEGORIES: CATEGORIES, blsCategory: blsCategory, searchBls: searchBls, fold: fold, parseQuantity: parseQuantity,
-    parseOffProduct: parseOffProduct, parseNutritionKcal: parseNutritionKcal, parseReceipt: parseReceipt, matchReceiptLine: matchReceiptLine, receiptKey: receiptKey,
+    parseOffProduct: parseOffProduct, parseProductFront: parseProductFront, findQuantity: findQuantity, parseProductBack: parseProductBack, guessCategory: guessCategory, parseNutritionKcal: parseNutritionKcal, parseReceipt: parseReceipt, matchReceiptLine: matchReceiptLine, receiptKey: receiptKey,
     itemStatus: itemStatus, warnings: warnings, careStatus: careStatus, addMonths: addMonths, usageStats: usageStats, kcalUsage: kcalUsage, monthly: monthly, seasonFactors: seasonFactors, itemSeason: itemSeason, windowFactor: windowFactor,
     seasonalDays: seasonalDays, advice: advice, supplies: supplies, MONTH_DAYS: MONTH_DAYS, taskList: taskList, kcalRelevant: kcalRelevant, literRelevant: literRelevant, reach: reach, floor1: floor1, shoppingList: shoppingList,
     buildBackup: buildBackup, parseBackup: parseBackup, planImport: planImport, checksum: checksum, canonical: canonical,

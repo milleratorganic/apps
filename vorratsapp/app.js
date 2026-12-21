@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.6.3';
+  var APP_VERSION = '0.7.0';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -626,6 +626,10 @@
     if (cur && cats.indexOf(cur) < 0) cats.push(cur);
     var src = g('kcalSrc', null), literAuto = false;
     var body = (pre.notice ? '<p class="note" role="status">' + esc(pre.notice) + '</p>' : '') +
+      '<details class="photos"' + (pre.notice ? ' open' : '') + '><summary>' + esc(t('photo_read')) + '</summary><p class="hint">' + esc(t('photo_hint')) + '</p>' +
+      '<div class="btnrow"><label class="btn" for="photoFront">' + esc(t('photo_front')) + '</label><input type="file" id="photoFront" class="visually-hidden-file" accept="image/*" capture="environment">' +
+      '<label class="btn" for="photoBack">' + esc(t('photo_back')) + '</label><input type="file" id="photoBack" class="visually-hidden-file" accept="image/*" capture="environment"></div>' +
+      '<p class="hint" id="photoStatus" role="status" aria-live="polite"></p></details>' +
       field({ name: 'name', label: t('f_name'), required: true, value: g('name', ''), autofocus: !pre.focusQty, hint: t('hint_bls') }) +
       '<div id="blsBox" class="suggest"></div>' +
       (isNew ? field({ name: 'qty', label: t('f_qty'), type: 'num', value: nv(pre.qty), autofocus: !!pre.focusQty }) : '') +
@@ -703,6 +707,32 @@
           f.querySelector('#literBox').hidden = !C.literRelevant(c);
         }
         el('category').addEventListener('change', relevance); relevance();
+        // Produktfotos auslesen: nur leere Felder füllen, gefüllte markieren
+        function photo(kind, ev) {
+          var file = ev.target.files && ev.target.files[0]; ev.target.value = '';
+          if (!file) return;
+          var st = f.querySelector('#photoStatus'), filled = [];
+          function put(name, value, label) { if (value === null || value === undefined || value === '') return; el(name).value = value; el(name).classList.add('autofill'); if (filled.indexOf(label) < 0) filled.push(label); }
+          st.textContent = t('ocr_running', { p: 0 });
+          ocrFileData(file, 'label', function (p) { st.textContent = t('ocr_running', { p: Math.round(p * 100) }); }).then(function (d) {
+            if (kind === 'front') {
+              var fr = C.parseProductFront(d.lines, d.text);
+              if (!el('name').value.trim()) put('name', fr.name, t('fld_name'));
+              if (!el('content').value && fr.content) { put('content', String(fr.content).replace('.', ','), t('fld_content')); el('contentUnit').value = fr.contentUnit; }
+            } else {
+              var bk = C.parseProductBack(d.text, today());
+              if (!el('content').value && bk.quantity) { put('content', String(bk.quantity.content).replace('.', ','), t('fld_content')); el('contentUnit').value = bk.quantity.unit; }
+              if (bk.mhd && !el('mhd').value) put('mhd', bk.mhd, t('fld_mhd'));
+              if (bk.kcal && !el('kcal100').value) { el('kcal100').value = String(bk.kcal.kcal100).replace('.', ','); el('kcal100').classList.add('autofill'); if (bk.kcal.basis) el('kcalBasis').value = bk.kcal.basis; src = t('src_label'); filled.push(t('fld_kcal')); }
+            }
+            if (!el('category').value) put('category', C.guessCategory(d.text, el('name').value, window.BLS ? BLS.items : null), t('fld_category'));
+            relevance(); preview();
+            st.textContent = filled.length ? t('photo_filled', { f: filled.join(', ') }) : d.text.replace(/\s/g, '').length > 20 ? t('photo_nomore') : t('photo_nothing');
+          }).catch(function (e) { console.error(e); st.textContent = t('ocr_failed'); });
+        }
+        f.querySelector('#photoFront').addEventListener('change', function (ev) { photo('front', ev); });
+        f.querySelector('#photoBack').addEventListener('change', function (ev) { photo('back', ev); });
+        f.addEventListener('input', function (ev) { if (ev.target.classList) ev.target.classList.remove('autofill'); });
         f.querySelector('#scanInForm').addEventListener('click', function () {
           scanBarcode().then(function (code) { if (code) el('barcode').value = code; });
         });
@@ -938,15 +968,48 @@
     ocrWorker.catch(function () { ocrWorker = null; });
     return ocrWorker;
   }
-  function ocrFile(file, mode, progress) {
+  function ocrFile(file, mode, progress) { return ocrFileData(file, mode, progress).then(function (d) { return d.text; }); }
+  /* Text plus Zeilen mit Schrifthöhe (für Produktname = größte Schrift) */
+  function ocrFileData(file, mode, progress) {
+    function shape(data) {
+      var lines = data.lines;
+      if (!lines && data.blocks) { lines = []; data.blocks.forEach(function (b) { (b.paragraphs || []).forEach(function (pg) { lines.push.apply(lines, pg.lines || []); }); }); }
+      lines = (lines || []).map(function (l) { return { text: l.text, height: l.bbox ? l.bbox.y1 - l.bbox.y0 : 0, y: l.bbox ? l.bbox.y0 : 0, conf: l.confidence }; });
+      // Güte: Buchstaben in sicher erkannten Zeilen
+      var score = lines.reduce(function (a, l) { return a + (l.conf >= 50 ? (String(l.text).match(/[A-Za-zÄÖÜäöüß]/g) || []).length * l.conf / 100 : 0); }, 0);
+      return { text: data.text || '', lines: lines, score: score };
+    }
+    // Schräg/hochkant gehaltene Packungen: bei schwachem Ergebnis auch um 90° und 270° gedreht lesen, das beste nehmen
+    return fileToCanvas(file, 2000, true).then(function (cv) {
+      return ocrCanvas(cv, mode, progress).then(shape).then(function (best) {
+        if (best.score >= 40) return best;
+        return [90, 270].reduce(function (pr, deg) {
+          return pr.then(function (b) { return ocrCanvas(rotateCanvas(cv, deg), mode, progress).then(shape).then(function (r) { return r.score > b.score ? r : b; }); });
+        }, Promise.resolve(best));
+      });
+    });
+  }
+  function rotateCanvas(cv, deg) {
+    var c = document.createElement('canvas'); c.width = cv.height; c.height = cv.width;
+    var x = c.getContext('2d'); x.translate(c.width / 2, c.height / 2); x.rotate(deg * Math.PI / 180); x.drawImage(cv, -cv.width / 2, -cv.height / 2);
+    return c;
+  }
+  function ocrCanvas(cv, mode, progress) {
+    return getOcr().then(function (w) {
+      return w.setParameters({ tessedit_pageseg_mode: mode === 'receipt' ? '6' : '3', preserve_interword_spaces: '1' }).then(function () {
+        ocrProgress = progress; return w.recognize(cv);
+      });
+    }).then(function (res) { ocrProgress = null; return (res && res.data) || { text: '' }; }, function (e) { ocrProgress = null; throw e; });
+  }
+  function ocrRaw(file, mode, progress) {
     return Promise.all([fileToCanvas(file, 2000, true), getOcr()]).then(function (r) {
       var w = r[1];
       return w.setParameters({ tessedit_pageseg_mode: mode === 'receipt' ? '6' : '3', preserve_interword_spaces: '1' }).then(function () {
         ocrProgress = progress; return w.recognize(r[0]);
       });
-    }).then(function (res) { ocrProgress = null; return (res && res.data && res.data.text) || ''; }, function (e) { ocrProgress = null; throw e; });
+    }).then(function (res) { ocrProgress = null; return (res && res.data) || { text: '' }; }, function (e) { ocrProgress = null; throw e; });
   }
-  window.NVOcr = { ocrFile: ocrFile }; // für automatische Tests
+  window.NVOcr = { ocrFile: ocrFile, ocrFileData: function (f, m) { return ocrFileData(f, m); } }; // für automatische Tests
 
   /* ---------- Produktsuche per Strichcode ---------- */
   // Offene Produktdatenbanken (alle Open-Food-Facts-Projekte): Lebensmittel, Kosmetik/Hygiene, Tiernahrung, sonstige Produkte

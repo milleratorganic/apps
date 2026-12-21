@@ -1,7 +1,7 @@
-# Vorratsfuchs – PWA-Prototyp (v0.2.5)
+# Vorratsfuchs – PWA-Prototyp (v0.3.0)
 
 ## Öffnen
-https://milleratorganic.github.io/schlagkartei/notvorrat/
+https://milleratorganic.github.io/apps/vorratsapp/
 Lokal: im Ordner `python3 -m http.server 8000` → http://localhost:8000 (Kamera braucht https oder localhost).
 
 ## Installieren

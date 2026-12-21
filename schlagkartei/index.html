@@ -1,0 +1,197 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Schlagkartei</title>
+<meta name="theme-color" content="#24452f">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Schlagkartei">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="vendor/leaflet-geoman.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header id="top">
+  <h1 id="title">Maßnahme erfassen</h1>
+</header>
+
+<div id="backupBanner" hidden>
+  <span id="backupText">Datensicherung fällig.</span>
+  <button id="backupNow" class="small">Jetzt sichern</button>
+</div>
+
+<main>
+  <div id="leaseBanner" class="inbanner" hidden><span id="leaseText"></span><button type="button" id="leaseBtn" class="small primary">Prüfen</button></div>
+  <!-- ERFASSEN -->
+  <section id="v-erfassen" class="view">
+    <form id="entryForm" autocomplete="off" novalidate>
+      <div class="seg" id="modeSeg"><button type="button" data-m="single" class="on">Ein Schlag</button><button type="button" data-m="multi">Alle Schläge einer Kultur</button></div>
+      <label>Datum<input type="date" id="e-date" required></label>
+      <div id="singleBox">
+        <div id="gpsState" class="note">Standort wird ermittelt …</div>
+        <label>Schlag
+          <select id="e-field" required></select>
+        </label>
+        <button type="button" id="e-locate" class="ghost">Standort neu bestimmen</button>
+      </div>
+      <div id="multiBox" hidden>
+        <label>Kultur<select id="m-kultur"></select></label>
+        <div id="m-fields" class="checks"></div>
+        <p id="m-sum" class="note"></p>
+      </div>
+      <label>Arbeitsmaßnahme<input id="e-measure" required placeholder="Anfangsbuchstaben tippen oder auswählen" autocomplete="off" autocorrect="off" spellcheck="false"></label>
+      <div id="ac-measure" class="acl" hidden></div>
+      <div id="singleBox2">
+        <label>Kultur<input id="e-kultur" list="dl-kultur" placeholder="z. B. Winterweizen"></label>
+        <label>Bearbeitete Fläche (ha)<input id="e-area" inputmode="decimal" placeholder="0,00"></label>
+      </div>
+      <fieldset>
+        <legend>Betriebsmittel</legend>
+        <div id="items"></div>
+        <button type="button" id="e-additem" class="ghost">+ Betriebsmittel hinzufügen</button>
+      </fieldset>
+      <label>Bemerkung (optional)<textarea id="e-note" rows="2"></textarea></label>
+      <div id="formMsg" class="msg" role="status"></div>
+      <div class="row">
+        <button type="submit" id="e-save" class="primary">Speichern</button>
+      </div>
+      <div class="row" id="editBtns" hidden>
+        <button type="button" id="e-cancel" class="ghost">Abbrechen</button>
+        <button type="button" id="e-delete" class="danger">Löschen</button>
+      </div>
+    </form>
+  </section>
+
+  <!-- KARTEI -->
+  <section id="v-kartei" class="view" hidden>
+    <details id="filterBox">
+      <summary>Filter <span id="filterInfo"></span></summary>
+      <label>Schlag<select id="f-field"></select></label>
+      <div class="row">
+        <label>Von<input type="date" id="f-from"></label>
+        <label>Bis<input type="date" id="f-to"></label>
+      </div>
+      <label>Kultur<select id="f-kultur"></select></label>
+      <label>Betriebsmittel<select id="f-mittel"></select></label>
+      <button type="button" id="f-reset" class="ghost">Filter zurücksetzen</button>
+    </details>
+    <div class="row">
+      <span id="listCount" class="note"></span>
+      <button type="button" id="pdfBtn" class="small">PDF / Drucken</button>
+      <button type="button" id="csvBtn" class="small">CSV</button>
+    </div>
+    <ul id="entryList" class="cards"></ul>
+  </section>
+
+  <!-- LAGER -->
+  <section id="v-lager" class="view" hidden>
+    <div class="row wrap">
+      <button type="button" id="l-in" class="primary">+ Zugang buchen</button>
+      <button type="button" id="l-scan" class="primary">Rechnung scannen / hochladen</button>
+      <input type="file" id="invFile" accept="image/*,application/pdf" hidden>
+    </div>
+    <p id="l-scan-state" class="msg ok" role="status"></p>
+    <p class="note">Bestand = Zugänge − Ausbuchungen aus der Kartei ± Inventur. Tippen für Details, Bioland-Nachweis und FiBL-Suche.</p>
+    <ul id="stockList" class="cards"></ul>
+    <h2>Rechnungen</h2>
+    <ul id="invList" class="cards"></ul>
+  </section>
+
+  <!-- SCHLÄGE -->
+  <section id="v-schlaege" class="view" hidden>
+    <div id="mapWrap">
+      <div id="map"></div>
+      <div id="mapBar" hidden>
+        <span id="mapBarText"></span>
+        <button id="mapBarCancel" class="small ghost">Abbrechen</button>
+        <button id="mapBarOk" class="small primary">Fertig</button>
+      </div>
+    </div>
+    <div class="row wrap">
+      <button id="s-draw" class="primary">+ Schlag einzeichnen</button>
+      <button id="s-nomap" class="ghost">+ Schlag ohne Karte</button>
+      <button id="s-import" class="ghost">iBALIS-Shapefile (ZIP) importieren</button>
+      <input type="file" id="shpFile" accept=".zip,application/zip" hidden>
+    </div>
+    <label>Jahr<select id="s-year"></select></label>
+    <ul id="fieldList" class="cards"></ul>
+  </section>
+
+  <!-- DATEN -->
+  <section id="v-daten" class="view" hidden>
+    <h2>Ökokontrolle</h2>
+    <p class="note">Ein PDF mit Schlagverzeichnis, Bioland-Konformität und Lagerbilanz der Betriebsmittel, Lagerbuch, Rechnungsliste und Schlagkartei – im Anhang alle Rechnungen und FiBL-Nachweise des Zeitraums.</p>
+    <div class="row"><label>Von<input type="date" id="k-from"></label><label>Bis<input type="date" id="k-to"></label></div>
+    <div class="row"><button type="button" id="k-lastyear" class="ghost small">Vorjahr</button><button type="button" id="k-thisyear" class="ghost small">Dieses Jahr</button></div>
+    <label>Betrieb (erscheint im PDF)<input id="d-farm" placeholder="Name, Betriebsnummer, Kontrollnummer"></label>
+    <button type="button" id="k-pdf" class="primary">Kontrollunterlagen als PDF / Drucken</button>
+    <h2>Einstellungen</h2>
+    <label>Erinnerung vor Pachtende (Monate, gilt für alle Schläge)<input id="k-lease" type="number" inputmode="numeric" min="0" max="24"></label>
+    <h2>Datensicherung</h2>
+    <p id="backupInfo" class="note"></p>
+    <button id="d-backup" class="primary">Datensicherung erstellen</button>
+    <button id="d-restore" class="ghost">Datensicherung wiederherstellen</button>
+    <input type="file" id="restoreFile" accept=".json,application/json" hidden>
+    <p class="note">Die Sicherung enthält alle Schläge mit Schlaggrenzen, Einträge, Lager, Rechnungen und Nachweise. Auf dem iPhone „In Dateien sichern“ wählen, am besten in iCloud Drive.</p>
+    <h2>Export</h2>
+    <button id="d-pdf" class="ghost">Schlagkartei als PDF / Drucken</button>
+    <button id="d-csv" class="ghost">Alle Einträge als CSV (Excel)</button>
+    <p class="note">PDF: Im Teilen-Menü „Drucken“, „In Dateien sichern“ oder Mail wählen.</p>
+    <h2>Bestand</h2>
+    <p id="stats" class="note"></p>
+    <h2>Quellen</h2>
+    <p class="note">Luftbild: Bayerische Vermessungsverwaltung – <a href="https://www.geodaten.bayern.de" target="_blank" rel="noopener">www.geodaten.bayern.de</a>, Lizenz <a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>.<br>Software: Leaflet, Geoman, shpjs, proj4js, fflate, jsPDF, pdf-lib, pdf.js, Tesseract.js (Open Source).</p>
+    <p class="note">Alle Daten liegen nur auf diesem Gerät. Version <span id="ver"></span></p>
+  </section>
+</main>
+
+<nav id="tabs">
+  <button data-v="erfassen" class="on">Erfassen</button>
+  <button data-v="kartei">Kartei</button>
+  <button data-v="lager">Lager</button>
+  <button data-v="schlaege">Schläge</button>
+  <button data-v="daten">Kontrolle</button>
+</nav>
+
+<!-- Dialog -->
+<div id="dlg" hidden>
+  <div class="sheet" role="dialog" aria-modal="true">
+    <h2 id="dlgTitle"></h2>
+    <div id="dlgBody"></div>
+    <div class="row" id="dlgBtns"></div>
+  </div>
+</div>
+
+<datalist id="dl-measure"></datalist>
+<datalist id="dl-kultur"></datalist>
+<datalist id="dl-mittel"></datalist>
+<datalist id="dl-unit"></datalist>
+
+<template id="itemTpl">
+  <div class="item">
+    <label class="full">Mittel<input class="i-name" list="dl-mittel" placeholder="Saatgut, Dünger, PSM …"></label>
+    <label>Menge je ha<input class="i-rate" inputmode="decimal" placeholder="0"></label>
+    <label>Einheit<input class="i-unit" list="dl-unit" placeholder="kg"></label>
+    <label class="full">Gesamtmenge<input class="i-tot" inputmode="decimal" placeholder="wird berechnet"></label>
+    <div class="i-total"></div>
+    <button type="button" class="i-del small ghost" aria-label="Betriebsmittel entfernen">Entfernen</button>
+  </div>
+</template>
+
+<script src="vendor/leaflet.js"></script>
+<script src="vendor/leaflet-geoman.min.js"></script>
+<script src="vendor/proj4.js"></script>
+<script src="vendor/shp.min.js"></script>
+<script src="vendor/fflate.js"></script>
+<script src="vendor/jspdf.umd.min.js"></script>
+<script src="vendor/jspdf.plugin.autotable.min.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

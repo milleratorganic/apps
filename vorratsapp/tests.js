@@ -52,13 +52,16 @@
     eq(Core.floor1(r.kcal.days), 5.1); eq(Core.floor1(r.liter.days), 2.5);
   });
 
-  test('R2 Fehlende Artikelangabe: zählt nicht, Ergebnis als Untergrenze; 0 ≠ nicht bewertbar', function () {
+  test('R2 Fehlende Artikelangabe: zählt nicht, Untergrenze; 0 ≠ nicht bewertbar; Lebensmittel zählen nicht für Wasser', function () {
     // Reis 2 × 3500 = 7000 kcal; Nudeln ohne kcal-Angabe; Salz kcal 0 => 7000/3500 = 2 Tage (Untergrenze)
     var ops = household().concat(item('i1', 'Reis', 2, { kcal: 3500 }), item('i2', 'Nudeln', 5), item('i3', 'Salz', 1, { kcal: 0 }));
     var r = Core.reach(Core.computeState(ops), TODAY);
     near(r.kcal.days, 2); eq(r.kcal.lowerBound, true); deepEq(r.kcal.unrated, ['Nudeln']);
-    // Wasser: keinem Artikel ist ein Literwert zugeordnet => nicht bewertbar (nicht 0)
-    eq(r.liter.status, 'not_ratable'); eq(r.liter.reason, 'no_values'); eq(r.liter.days, null);
+    // Wasser: Lebensmittel ohne Literangabe sind für Trinkwasser nicht relevant => 0 Tage, nicht „nicht bewertbar“
+    eq(r.liter.status, 'ok'); eq(r.liter.days, 0); deepEq(r.liter.unrated, []);
+    // Ein Getränk ohne Literangabe ist dagegen nicht bewertbar
+    var r2 = Core.reach(Core.computeState(ops.concat(item('g', 'Saft', 2, { category: 'Getränke' }))), TODAY);
+    eq(r2.liter.status, 'not_ratable'); eq(r2.liter.reason, 'no_values');
   });
 
   test('R3 Kein Bestand: 0 Tage (bewertet), nicht „nicht bewertbar“', function () {

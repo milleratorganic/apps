@@ -203,6 +203,9 @@
     return null;
   }
 
+  var DRINK_CATEGORIES = ['Trinkwasser', 'Getränke'];
+  function isDrink(it) { return DRINK_CATEGORIES.indexOf(F(it, 'category', '')) >= 0; }
+
   /* ---------- Status / Warnungen ---------- */
   function itemStatus(it, settings, today) {
     var s = { expired: false, expiringSoon: false, belowMin: false, conflict: !!it.conflict, empty: it.qty <= EPS, daysLeft: null };
@@ -254,6 +257,8 @@
         if (it.qty <= EPS) return;
         if (!st.settings.countExpired && itemStatus(it, st.settings, today).expired) { r.excludedExpired.push(name); return; }
         var v = dim === 'kcal' ? kcalPerUnit(it) : literPerUnit(it);
+        // Trinkwasser: nur Trinkwasser/Getränke und Artikel mit Literangabe zählen; Lebensmittel sind dafür nicht relevant
+        if (v === null && dim === 'liter' && !isDrink(it)) return;
         if (v === null) { r.unrated.push(name); return; }
         rated++;
         r.supply = round9(r.supply + it.qty * v);

@@ -1,4 +1,4 @@
-# Vorratsfuchs – PWA-Prototyp (v0.2.4)
+# Vorratsfuchs – PWA-Prototyp (v0.2.5)
 
 ## Öffnen
 https://milleratorganic.github.io/schlagkartei/notvorrat/

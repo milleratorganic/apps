@@ -77,7 +77,7 @@
     shop: { name: function (v) { return isStr(v, 200); }, qty: function (v) { return isNullOr(v, isPos); }, unit: function (v) { return isStr(v, 40); }, note: function (v) { return isStr(v, 500); } }
   };
   function okNote(d) { return d.note === undefined || isStr(d.note, 500); }
-  function okMhd(d) { return (d.mhd === undefined || d.mhd === null || isDate(d.mhd)) && (d.lid === undefined || isId(d.lid)) && (d.frozen === undefined || isDate(d.frozen)); }
+  function okMhd(d) { return (d.mhd === undefined || d.mhd === null || isDate(d.mhd)) && (d.lid === undefined || isId(d.lid)) && (d.frozen === undefined || isDate(d.frozen)) && (d.origMhd === undefined || isDate(d.origMhd)); }
   // Chargen-Schlüssel: MHD ('' = ohne eigenes Datum) plus optional „@Lagerort“ (Charge liegt woanders als der Artikel)
   function bKey(mhd, lid) { return (mhd || '') + (lid ? '@' + lid : ''); }
   function keyMhd(k) { return k.split('@')[0]; }
@@ -196,12 +196,20 @@
       if (kind === 'stock') {
         var s = stockOf(d.iid), b = s.batches, itm = st.items[d.iid], itemMhd = itm ? F(itm, 'mhd', null) : null;
         var key = bKey(d.mhd, d.lid);
-        if (act === 'in') { b[key] = round9((b[key] || 0) + d.qty); if (d.frozen) (s.frozen || (s.frozen = {}))[key] = d.frozen; }
+        if (act === 'in') {
+          b[key] = round9((b[key] || 0) + d.qty);
+          if (d.frozen) (s.frozen || (s.frozen = {}))[key] = d.frozen;
+          if (d.origMhd) (s.orig || (s.orig = {}))[key] = d.origMhd;
+        }
         else if (act === 'freeze') {
+          // Original-MHD merken: gewählte Charge bzw. älteste (FEFO); bei schon eingefrorener Charge deren Original
+          var srcKey = d.mhd !== undefined ? key : fefoKeys(b, itemMhd).filter(function (k) { return b[k] > EPS; })[0];
+          var orig = srcKey !== undefined ? ((s.orig && s.orig[srcKey]) || keyMhd(srcKey) || itemMhd || null) : null;
           if (d.mhd !== undefined) b[key] = round9((b[key] || 0) - d.qty); else takeFefo(b, d.qty, itemMhd);
           var nk = bKey(d.newMhd, d.toLid !== undefined ? d.toLid : d.lid);
           b[nk] = round9((b[nk] || 0) + d.qty);
           (s.frozen || (s.frozen = {}))[nk] = d.date;
+          if (orig) (s.orig || (s.orig = {}))[nk] = orig;
         }
         else if (act === 'out') {
           if (d.mhd !== undefined) b[key] = round9((b[key] || 0) - d.qty);
@@ -237,7 +245,7 @@
       var im = F(it, 'mhd', null);
       it.batches = Object.keys(s.batches).filter(function (k) { return s.batches[k] > EPS; }).map(function (k) {
         var km = keyMhd(k);
-        return { key: k, mhd: km || null, lid: keyLid(k), effMhd: km || im || null, qty: s.batches[k], legacy: !km, frozenOn: (s.frozen && k && s.frozen[k]) || null };
+        return { key: k, mhd: km || null, lid: keyLid(k), effMhd: km || im || null, qty: s.batches[k], legacy: !km, frozenOn: (s.frozen && k && s.frozen[k]) || null, origMhd: (s.orig && s.orig[k]) || null };
       }).sort(function (a, b) { return (a.effMhd || '9999-99-99') < (b.effMhd || '9999-99-99') ? -1 : (a.effMhd || '9999-99-99') > (b.effMhd || '9999-99-99') ? 1 : 0; });
       var at0 = F(it, 'lid', null), ats = {};
       it.batches.forEach(function (bt) { bt.at = bt.lid || at0; ats[bt.at] = 1; });
@@ -1038,7 +1046,7 @@
       f_freezer: 'Gefrierort (Gefrierschrank/-truhe)', freeze: 'Einfrieren', freeze_title: 'Einfrieren', freeze_months: 'Lagerdauer im Gefrierschrank (Monate)',
       freeze_hint_src: 'Vorschlag: {m} Monate ({s}, bei −18 °C).', freeze_hint_none: 'Kein Richtwert hinterlegt – bitte selbst festlegen.',
       freeze_new: 'Neues Datum: {d}', freeze_move: 'Lagerort auf „{l}“ ändern', frozen_on: 'eingefroren am {d}', freeze_ok: 'Eingefroren.',
-      f_freeze_batch: 'Welche Charge?', f_batch_loc: 'Lagerort dieser Menge', freeze_in: 'Wird eingefroren – MHD = heute + Lagerdauer', freeze_to: 'Lagerort nach dem Einfrieren', loc_keep: 'unverändert', f_freeze_date: 'Eingefroren am',
+      f_freeze_batch: 'Welche Charge?', f_batch_loc: 'Lagerort dieser Menge', freeze_in: 'Wird eingefroren – MHD = heute + Lagerdauer', freeze_to: 'Lagerort nach dem Einfrieren', loc_keep: 'unverändert', f_origMhd: 'MHD auf der Packung (optional, zur Info)', orig_mhd: 'Original-MHD {d}', f_freeze_date: 'Eingefroren am',
       target_days: 'Ziel Lebensmittel: Vorrat für … Tage', target_days_water: 'Ziel Trinkwasser: Vorrat für … Tage', target_days_water_hint: 'Getrennt einstellbar, z. B. kürzer als bei Lebensmitteln. Leer = kein Ziel.', target_days_hint: 'Leer = kein Ziel.', confirm_delete_person: '„{name}“ entfernen?',
       more_title: 'Mehr', locations_title: 'Lagerorte', location_add: 'Lagerort hinzufügen', location_new: 'Neuer Lagerort', no_locations: 'Noch keine Lagerorte.',
       location_in_use: 'Lagerort wird von {n} Artikel(n) verwendet und kann nicht gelöscht werden.', confirm_delete_location: '„{name}“ löschen?',

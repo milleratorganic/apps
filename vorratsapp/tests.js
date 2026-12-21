@@ -531,6 +531,9 @@
     var st2 = Core.computeState([op('item.upsert', { iid: 'i1', name: 'B', lid: 'L1' }), op('stock.in', { iid: 'i1', qty: 2, mhd: '2027-01-01', lid: 'T1' }),
       op('stock.out', { iid: 'i1', qty: 1 })]);
     eq(st2.items.i1.qty, 1); // FEFO über Lagerorte hinweg
+    var st3 = Core.computeState([op('item.upsert', { iid: 'i1', name: 'B' }), op('stock.in', { iid: 'i1', qty: 1, mhd: '2027-06-21', lid: 'T1', frozen: '2026-12-21', origMhd: '2027-01-05' }),
+      op('stock.in', { iid: 'i1', qty: 1, mhd: '2027-01-10' }), op('stock.freeze', { iid: 'i1', qty: 1, newMhd: '2027-07-01', date: '2027-01-01' })]);
+    deepEq(st3.items.i1.batches.map(function (b) { return [b.mhd, b.origMhd]; }), [['2027-06-21', '2027-01-05'], ['2027-07-01', '2027-01-10']]);
     ok(Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'stock.freeze', data: { iid: 'i', qty: 1, newMhd: '2027-01-01', date: '2026-12-21', toLid: null } }));
   });
 

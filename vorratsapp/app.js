@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.9.1';
+  var APP_VERSION = '0.9.2';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -913,7 +913,7 @@
         var qty = isNew ? optNum(f, 'qty', e) : null;
         if (hasErr(e)) { next = false; return e; }
         var list = (newCatOp ? [newCatOp] : []).concat([['item.upsert', d]]);
-        if (qty) { var si = { iid: d.iid, qty: qty, note: pre.note || t('initial_stock') }; if (isNew && frz) { si.mhd = frz.mhd; si.frozen = frz.frozen; } else if (isNew && mhd) si.mhd = mhd; list.push(['stock.in', si]); }
+        if (qty) { var si = { iid: d.iid, qty: qty, note: pre.note || t('initial_stock') }; if (isNew && frz) { si.mhd = frz.mhd; si.frozen = frz.frozen; if (frz.origMhd) si.origMhd = frz.origMhd; } else if (isNew && mhd) si.mhd = mhd; list.push(['stock.in', si]); }
         return commit(mkMany(list), t('saved_ok')).then(function (okd) {
           if (okd) created = d.iid;
           if (okd && isNew && !pre.stay && !next) location.hash = '#/item/' + encodeURIComponent(d.iid);
@@ -928,12 +928,12 @@
   }
 
   function unitVal(f) { var u = f.elements.unit.value; return u === '__newunit' ? (f.elements.newunit.value || '').trim().replace(/\s+/g, ' ') : u; }
-  function batchLabel(bt, unit) { return num(bt.qty) + ' ' + unit + ' · ' + (bt.effMhd ? t('mhd_label') + ' ' + fmtDate(bt.effMhd) : t('no_mhd')) + (bt.showAt ? ' · ' + locName(bt.at) : '') + (bt.frozenOn ? ' · ❄ ' + t('frozen_on', { d: fmtDate(bt.frozenOn) }) : ''); }
+  function batchLabel(bt, unit) { return num(bt.qty) + ' ' + unit + ' · ' + (bt.effMhd ? t('mhd_label') + ' ' + fmtDate(bt.effMhd) : t('no_mhd')) + (bt.showAt ? ' · ' + locName(bt.at) : '') + (bt.frozenOn ? ' · ❄ ' + t('frozen_on', { d: fmtDate(bt.frozenOn) }) : '') + (bt.origMhd ? ' (' + t('orig_mhd', { d: fmtDate(bt.origMhd) }) + ')' : ''); }
   function isFreezer(lid) { var l = lid && state.locations[lid]; return !!(l && !l.deleted && F(l, 'freezer', false)); }
   // Einlagern in einen Gefrierort: MHD-Feld ausblenden, Lagerdauer zeigen; liefert beim Speichern {mhd, frozen}
   function freezeIntakeHtml() {
     return '<div id="frzBox" hidden><p class="hint">❄ ' + esc(t('freeze_in')) + '</p>' + field({ name: 'frzMonths', label: t('freeze_months'), type: 'int' }) +
-      '<p class="hint" id="frzSrc"></p><p class="calc" id="frzNew" aria-live="polite"></p></div>';
+      '<p class="hint" id="frzSrc"></p><p class="calc" id="frzNew" aria-live="polite"></p>' + field({ name: 'origMhd', label: t('f_origMhd'), type: 'date' }) + '</div>';
   }
   function wireFreezeIntake(f, nameFn, catFn) {
     var box = f.querySelector('#frzBox'), mhdField = f.elements.mhd ? f.querySelector('#f_mhd').closest('.field') : null, manual = false;
@@ -952,7 +952,8 @@
     return function (e) { // beim Speichern
       if (!isFreezer(f.elements.lid.value)) return null;
       var m = optInt(f, 'frzMonths', e, 1, 120); if (m === null) e.frzMonths = t('err_required');
-      return m ? { mhd: C.addMonths(today(), m), frozen: today() } : null;
+      var om = val(f, 'origMhd'); if (om && !C.isDate(om)) e.origMhd = t('err_date');
+      return m ? { mhd: C.addMonths(today(), m), frozen: today(), origMhd: C.isDate(om) ? om : null } : null;
     };
   }
   function freezeDialog(iid) {
@@ -1017,7 +1018,7 @@
         if (hasErr(e)) return e;
         var d = { iid: iid, qty: q }, note = val(f, 'note');
         if (kind === 'in') {
-          if (frz) { d.mhd = frz.mhd; d.frozen = frz.frozen; } else if (mhd) d.mhd = mhd;
+          if (frz) { d.mhd = frz.mhd; d.frozen = frz.frozen; if (frz.origMhd) d.origMhd = frz.origMhd; } else if (mhd) d.mhd = mhd;
           var bl = val(f, 'lid'); if (bl && bl !== F(it, 'lid', null)) d.lid = bl; // Menge liegt woanders als der Artikel
         }
         if (bt) { d.mhd = bt.mhd; if (bt.lid) d.lid = bt.lid; } // gewählte Charge (null = ohne eigenes Datum)

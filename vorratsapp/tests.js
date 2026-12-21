@@ -476,6 +476,18 @@
     ok(BLS.items.every(function (r) { return Core.CATEGORIES.indexOf(Core.blsCategory(r[0], r[1])) >= 0; }), 'jede BLS-Gruppe zugeordnet');
   });
 
+  test('L4 Kategorie Konserven & Eingelegtes (Dose und Glas); eigene Kategorien als Journal-Eintrag', function () {
+    var K = 'Konserven & Eingelegtes'; ok(Core.CATEGORIES.indexOf(K) >= 0);
+    var mais = BLS.items.filter(function (r) { return /konserve/i.test(r[1]) && r[0][0] === 'G'; })[0];
+    ok(mais, 'BLS hat Gemüsekonserven'); eq(Core.blsCategory(mais[0], mais[1]), K);
+    eq(Core.blsCategory('G520802', 'Gurke gesäuert (Gewürzgurke) abgetropft'), K);
+    eq(Core.guessCategory('Abtropfgewicht 285 g', 'Mais', BLS.items), K);
+    eq(Core.guessCategory('', 'Peperoni mild eingelegt', BLS.items), K);
+    var st = Core.computeState([op('category.upsert', { cid: 'c1', name: 'Camping' }), op('category.upsert', { cid: 'c2', name: 'Weg' }), op('category.delete', { cid: 'c2' })]);
+    deepEq(Core.active(st.categories).map(function (c) { return Core.field(c, 'name'); }), ['Camping']);
+    ok(!Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'category.upsert', data: { cid: 'c', name: ' ' } }));
+  });
+
   /* ---------- Open Food Facts / Mengen ---------- */
   test('O1 Mengenangaben', function () {
     deepEq(Core.parseQuantity('500 g'), { content: 500, unit: 'g', packs: 1 });

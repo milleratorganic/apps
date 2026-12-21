@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.8.1';
+  var APP_VERSION = '0.8.2';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -646,9 +646,10 @@
   }
 
   /* ================= Aktionen ================= */
-  function categories() {
+  function categories() { // eigene (angelegte) Kategorien und solche, die an Artikeln hängen
     var set = {}; C.active(state.items).forEach(function (it) { var c = F(it, 'category', ''); if (c) set[c] = 1; });
-    return Object.keys(set).sort();
+    C.active(state.categories).forEach(function (c) { set[F(c, 'name', '')] = 1; });
+    return Object.keys(set).filter(Boolean).sort(function (a, b) { return a.localeCompare(b, 'de'); });
   }
   function itemForm(it, pre) {
     pre = pre || {};
@@ -673,7 +674,8 @@
       (isNew ? '<div class="pair">' + field({ name: 'qty', label: t('f_qty'), type: 'num', value: nv(pre.qty), autofocus: !!pre.focusQty }) +
         field({ name: 'mhd', label: t('mhd_label'), type: 'date', value: pre.mhd || '' }) + '</div>'
         : (F(it, 'mhd', null) ? field({ name: 'mhd', label: t('f_mhd_legacy'), type: 'date', value: F(it, 'mhd', '') }) : '')) +
-      field({ name: 'category', label: t('f_category'), type: 'select', value: cur, options: [['', t('f_none')]].concat(cats.map(function (c) { return [c, c]; })) }) +
+      field({ name: 'category', label: t('f_category'), type: 'select', value: cur, options: [['', t('f_none')]].concat(cats.map(function (c) { return [c, c]; }), [['__newcat', t('cat_new')]]) }) +
+      '<div id="newCatBox" hidden>' + field({ name: 'newcat', label: t('cat_new_label') }) + '</div>' +
       '<div class="grid2">' + field({ name: 'unit', label: t('f_unit'), value: g('unit', ''), list: 'dl_unit' }) + datalist('dl_unit', units) +
       '<div class="pair">' + field({ name: 'content', label: t('f_content'), type: 'num', value: nv(g('content', null)) }) +
       field({ name: 'contentUnit', label: t('f_contentUnit'), type: 'select', value: g('contentUnit', 'g') || 'g', options: [['g', 'g'], ['ml', 'ml']] }) + '</div></div>' +
@@ -747,6 +749,10 @@
           f.querySelector('#literBox').hidden = !C.literRelevant(c);
         }
         el('category').addEventListener('change', relevance); relevance();
+        el('category').addEventListener('change', function () { // Kategorie direkt anlegen
+          var nb = f.querySelector('#newCatBox'); nb.hidden = el('category').value !== '__newcat';
+          if (!nb.hidden) el('newcat').focus();
+        });
         // Produktfotos auslesen: nur leere Felder füllen, gefüllte markieren
         function photo(kind, ev) {
           var file = ev.target.files && ev.target.files[0]; ev.target.value = '';
@@ -804,9 +810,18 @@
         if (bc && !Barcode.checkDigitOk(bc)) e.barcode = t('err_barcode');
         var iid = isNew ? nid('i') : it.id;
         if (bc && C.active(state.items).some(function (x) { return x.id !== iid && F(x, 'barcode', null) === bc; })) e.barcode = t('err_barcode_dup');
-        var cat = val(f, 'category'), kcalOn = C.kcalRelevant(cat), literOn = C.literRelevant(cat);
+        var cat = val(f, 'category'), newCatOp = null;
+        if (cat === '__newcat') {
+          var nc = val(f, 'newcat').replace(/\s+/g, ' ');
+          if (!nc) e.newcat = t('err_required');
+          else {
+            var existing = cats.concat(categories()).filter(function (c) { return c.toLowerCase() === nc.toLowerCase(); })[0];
+            if (existing) cat = existing; else { cat = nc; newCatOp = ['category.upsert', { cid: nid('c'), name: nc }]; }
+          }
+        }
+        var kcalOn = C.kcalRelevant(cat), literOn = C.literRelevant(cat);
         var content = optNum(f, 'content', e, true), k100 = kcalOn ? optNum(f, 'kcal100', e) : null;
-        var d = { iid: iid, name: name, category: val(f, 'category'), unit: val(f, 'unit'), lid: val(f, 'lid') || null, mhd: isNew ? null : (f.elements.mhd ? mhd : F(it, 'mhd', null)),
+        var d = { iid: iid, name: name, category: cat === '__newcat' ? '' : cat, unit: val(f, 'unit'), lid: val(f, 'lid') || null, mhd: isNew ? null : (f.elements.mhd ? mhd : F(it, 'mhd', null)),
           kcal: kcalOn ? optNum(f, 'kcal', e) : null, liter: literOn ? optNum(f, 'liter', e) : null, minStock: optNum(f, 'minStock', e), usePerMonth: optNum(f, 'usePerMonth', e, true),
           exchangeMonths: f.elements.exchangeMonths ? optInt(f, 'exchangeMonths', e, 1, 240) : g('exchangeMonths', null),
           cleanMonths: f.elements.cleanMonths ? optInt(f, 'cleanMonths', e, 1, 240) : g('cleanMonths', null),
@@ -814,7 +829,7 @@
           kcalBasis: k100 === null ? null : val(f, 'kcalBasis'), kcalSrc: k100 === null ? null : (src || t('src_manual')), barcode: bc };
         var qty = isNew ? optNum(f, 'qty', e) : null;
         if (hasErr(e)) return e;
-        var list = [['item.upsert', d]];
+        var list = (newCatOp ? [newCatOp] : []).concat([['item.upsert', d]]);
         if (qty) { var si = { iid: d.iid, qty: qty, note: pre.note || t('initial_stock') }; if (isNew && mhd) si.mhd = mhd; list.push(['stock.in', si]); }
         return commit(mkMany(list), t('saved_ok')).then(function (okd) {
           if (okd) created = d.iid;

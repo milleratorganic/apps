@@ -6,7 +6,7 @@
   'use strict';
 
   var FORMAT = 'notvorrat-backup';
-  var FORMAT_VERSION = 7; // 7: Chargen mit eigenem MHD; 6: Verbrauch pro Monat, Lernhinweise; 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle; 4: eigenes Wasser-Ziel; 5: Aufgaben je Lagerort
+  var FORMAT_VERSION = 8; // 8: eigene Kategorien; 7: Chargen mit eigenem MHD; 6: Verbrauch pro Monat, Lernhinweise; 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle; 4: eigenes Wasser-Ziel; 5: Aufgaben je Lagerort
   var EPS = 1e-9;
 
   var DEFAULT_SETTINGS = {
@@ -70,6 +70,7 @@
       kcalSrc: function (v) { return isNullOr(v, function (x) { return isStr(x, 200); }); }, barcode: function (v) { return v === null || (typeof v === 'string' && /^\d{8,14}$/.test(v)); }
     },
     location: { name: function (v) { return isStr(v, 100); } },
+    category: { name: function (v) { return isStr(v, 60) && v.trim() !== ''; } },
     task: { lid: isId, name: function (v) { return isStr(v, 100) && v.trim() !== ''; }, months: function (v) { return Number.isInteger(v) && v >= 1 && v <= 240; } },
     shop: { name: function (v) { return isStr(v, 200); }, qty: function (v) { return isNullOr(v, isPos); }, unit: function (v) { return isStr(v, 40); }, note: function (v) { return isStr(v, 500); } }
   };
@@ -87,7 +88,7 @@
     adviceMinDays: function (v) { return Number.isInteger(v) && v >= 7 && v <= 365; },
     backupReminderDays: function (v) { return Number.isInteger(v) && v >= 1 && v <= 365; }
   };
-  var ENT_KEY = { person: 'pid', item: 'iid', location: 'lid', shop: 'sid', task: 'tid' };
+  var ENT_KEY = { person: 'pid', item: 'iid', location: 'lid', shop: 'sid', task: 'tid', category: 'cid' };
 
   function validFields(kind, data, idKey) {
     var rules = FIELD_RULES[kind];
@@ -104,6 +105,8 @@
     'item.delete': function (d) { return isId(d.iid); },
     'location.upsert': function (d) { return isId(d.lid) && validFields('location', d, 'lid'); },
     'location.delete': function (d) { return isId(d.lid); },
+    'category.upsert': function (d) { return isId(d.cid) && validFields('category', d, 'cid'); },
+    'category.delete': function (d) { return isId(d.cid); },
     'task.upsert': function (d) { return isId(d.tid) && validFields('task', d, 'tid'); },
     'task.delete': function (d) { return isId(d.tid); },
     'advice.ack': function (d) { return typeof d.key === 'string' && d.key.length > 0 && d.key.length <= 120 && isNonNeg(d.value); },
@@ -152,8 +155,8 @@
 
   /* ---------- Zustand aus Journal ---------- */
   function computeState(ops) {
-    var st = { persons: {}, items: {}, locations: {}, shop: {}, stock: {}, aliases: {}, care: {}, tasks: {}, taskDone: {}, acks: {}, rateReset: {}, settings: Object.assign({}, DEFAULT_SETTINGS), opCount: 0 };
-    var colls = { person: st.persons, item: st.items, location: st.locations, shop: st.shop, task: st.tasks };
+    var st = { persons: {}, items: {}, locations: {}, shop: {}, stock: {}, aliases: {}, care: {}, tasks: {}, taskDone: {}, categories: {}, acks: {}, rateReset: {}, settings: Object.assign({}, DEFAULT_SETTINGS), opCount: 0 };
+    var colls = { person: st.persons, item: st.items, location: st.locations, shop: st.shop, task: st.tasks, category: st.categories };
     var list = normalize(ops);
     st.opCount = list.length;
 
@@ -584,7 +587,7 @@
   /* ---------- Kategorien und BLS ---------- */
   var CATEGORIES = ['Trinkwasser', 'Getränke', 'Getreide, Mehl & Reis', 'Teigwaren & Eier', 'Brot & Backwaren', 'Kartoffeln, Pilze & Stärke',
     'Hülsenfrüchte, Nüsse & Samen', 'Gemüse', 'Obst', 'Milch & Käse', 'Fleisch', 'Wurst & Fleischwaren', 'Fisch', 'Fette & Öle',
-    'Zucker, Honig & Süßwaren', 'Würzmittel, Salz & Backzutaten', 'Fertiggerichte, Suppen & Saucen', 'Alkoholische Getränke',
+    'Zucker, Honig & Süßwaren', 'Würzmittel, Salz & Backzutaten', 'Fertiggerichte, Suppen & Saucen', 'Konserven & Eingelegtes', 'Alkoholische Getränke',
     'Babynahrung', 'Tiernahrung', 'Hygiene', 'Medizin & Erste Hilfe', 'Energie & Licht', 'Werkzeug & Sonstiges'];
   // Zuordnung der BLS-Hauptgruppe (erster Buchstabe des BLS-Codes) zu den App-Kategorien
   var BLS_GROUPS = { B: 'Brot & Backwaren', C: 'Getreide, Mehl & Reis', D: 'Brot & Backwaren', E: 'Teigwaren & Eier', F: 'Obst', G: 'Gemüse',
@@ -593,6 +596,7 @@
     X: 'Fertiggerichte, Suppen & Saucen', Y: 'Fertiggerichte, Suppen & Saucen' };
   function blsCategory(code, name) {
     if (code[0] === 'N' && /wasser/i.test(name) && !/(tonic|zucker|gesüßt|aroma)/i.test(name)) return 'Trinkwasser';
+    if (/(konserve|gesäuert|eingelegt|milchsauer fermentiert)/i.test(name)) return 'Konserven & Eingelegtes'; // Dose oder Glas
     return BLS_GROUPS[code[0]] || '';
   }
   function blsShortName(name) { return String(name).split(' (')[0].trim(); } // "Zucker weiß (Raffinadezucker/Weißzucker)" -> "Zucker weiß"
@@ -723,10 +727,12 @@
     ['Medizin & Erste Hilfe', /(arzneimittel|packungsbeilage|wirkstoff|tabletten|kapseln|pflaster|verband|apotheke|schmerz)/i],
     ['Energie & Licht', /(batterie|akku|\bmah\b|\blr\s?6\b|\blr\s?03\b|\bkerze|teelicht|leuchtmittel|taschenlampe)/i],
     ['Hygiene', /(\baqua\b|\bparfum\b|ingredients|handcreme|hautcreme|duschgel|shampoo|spülung|seife|zahnpasta|zahncreme|deodorant|\bdeo\b|bodylotion|toilettenpapier|taschentücher|rasier|binden|tampons|windeln|kosmetik)/i],
-    ['Getränke', /(fruchtsaft|direktsaft|nektar|limonade|erfrischungsgetränk|\bsaft\b|eistee)/i]
+    ['Getränke', /(fruchtsaft|direktsaft|nektar|limonade|erfrischungsgetränk|\bsaft\b|eistee)/i],
+    ['Konserven & Eingelegtes', /(konserve|\bdose\b|\bdosen|abtropfgewicht|eingelegt|essiggurke|gewürzgurke|gurken|peperoni|pfefferoni|sauerkraut|rote bete|\bin lake\b|aufguss)/i]
   ];
   function guessCategory(text, name, blsItems) {
-    for (var i = 0; i < CATEGORY_HINTS.length; i++) if (CATEGORY_HINTS[i][1].test(text)) return CATEGORY_HINTS[i][0];
+    var all = (text || '') + ' ' + (name || '');
+    for (var i = 0; i < CATEGORY_HINTS.length; i++) if (CATEGORY_HINTS[i][1].test(all)) return CATEGORY_HINTS[i][0];
     if (blsItems && name) { // Lebensmittel: Kategorie des besten BLS-Treffers, nur bei eindeutigem Wortanfang
       var r = searchBls(blsItems, name.split(' ').slice(0, 2).join(' '), 1)[0];
       if (r && r.score >= 40) return blsCategory(r.code, r.name);
@@ -979,7 +985,7 @@
       w_careOverdue_exchange: 'Austausch überfällig seit {n} Tagen', w_careOverdue_clean: 'Reinigung überfällig seit {n} Tagen',
       w_careSoon_exchange: 'Austausch fällig in {n} Tagen', w_careSoon_clean: 'Reinigung fällig in {n} Tagen',
       w_careUnknown_exchange: 'Datum des letzten Austauschs eintragen', w_careUnknown_clean: 'Datum der letzten Reinigung eintragen',
-      err_future: 'Datum liegt in der Zukunft.',
+      err_future: 'Datum liegt in der Zukunft.', cat_new: '+ Neue Kategorie …', cat_new_label: 'Neue Kategorie', err_cat_exists: 'Diese Kategorie gibt es schon.',
       receipt_tick_hint: 'Beim Einräumen abhaken und MHD eintragen.', receipt_all: 'Alle zugeordneten abhaken', receipt_tick: 'Eingeräumt',
       receipt_book_n: 'Abgehakte einbuchen ({n})', receipt_need_item: 'Abgehakte Position braucht einen Artikel (zuordnen oder neu anlegen).', receipt_none_ticked: 'Nichts abgehakt.',
       f_mhd_initial: 'Mindesthaltbarkeitsdatum der Anfangsmenge', f_mhd_legacy: 'MHD für Bestand ohne eigenes Datum', f_mhd_new: 'Mindesthaltbarkeitsdatum dieser Lieferung',

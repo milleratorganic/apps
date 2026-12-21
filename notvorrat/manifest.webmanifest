@@ -1,7 +1,7 @@
 {
-  "name": "Notvorrat",
-  "short_name": "Notvorrat",
-  "description": "Offline-Prototyp zur Verwaltung des Notvorrats",
+  "name": "Vorratsfuchs",
+  "short_name": "Vorratsfuchs",
+  "description": "Vorräte im Haus im Blick behalten",
   "lang": "de",
   "start_url": "./index.html",
   "scope": "./",

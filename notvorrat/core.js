@@ -1,4 +1,4 @@
-/* Notvorrat – Fachlogik (ohne DOM, ohne Speicherzugriff). Läuft im Browser und unter Node. */
+/* Vorratsfuchs – Fachlogik (ohne DOM, ohne Speicherzugriff). Läuft im Browser und unter Node. */
 (function (root, factory) {
   if (typeof module === 'object' && module.exports) module.exports = factory();
   else root.Core = factory();
@@ -550,7 +550,7 @@
   /* ---------- Texte (zentral, übersetzbar) ---------- */
   var TEXT = {
     de: {
-      appName: 'Notvorrat', nav_overview: 'Übersicht', nav_stock: 'Bestand', nav_shop: 'Einkauf', nav_household: 'Haushalt', nav_more: 'Mehr',
+      appName: 'Vorratsfuchs', nav_overview: 'Übersicht', nav_stock: 'Bestand', nav_shop: 'Einkauf', nav_household: 'Haushalt', nav_more: 'Mehr',
       reach_title: 'Reichweite', reach_kcal: 'Kalorien', reach_liter: 'Trinkwasser', days: '{n} Tage', day1: '1 Tag',
       not_ratable: 'nicht bewertbar', lower_bound: 'mindestens', lower_bound_note: 'Untergrenze',
       reason_no_persons: 'Keine Personen im Haushalt.', reason_person_missing: 'Tagesbedarf fehlt bei: {names}.',
@@ -593,7 +593,7 @@
       imp_added: 'Neu', imp_changed: 'Geändert', imp_deletedByImport: 'Werden durch Import gelöscht', imp_keptDeleted: 'Lokal gelöscht – bleiben gelöscht',
       imp_restored: 'Lokal gelöscht – werden WIEDERHERGESTELLT', imp_lost: 'Fehlen im Backup – gehen VERLOREN', imp_newConflicts: 'Neue Bestandskonflikte',
       imp_items: 'Artikel', imp_persons: 'Personen', imp_locations: 'Lagerorte', imp_nothing: 'Keine Änderungen.',
-      ie_corrupt_json: 'Datei ist beschädigt (kein gültiges JSON).', ie_not_backup: 'Keine Notvorrat-Sicherung.', ie_bad_version: 'Ungültige Versionsangabe.',
+      ie_corrupt_json: 'Datei ist beschädigt (kein gültiges JSON).', ie_not_backup: 'Keine Vorratsfuchs-Sicherung.', ie_bad_version: 'Ungültige Versionsangabe.',
       ie_too_new: 'Sicherung hat Version {d}, diese App kann nur bis Version {max} lesen. Bitte App aktualisieren.', ie_corrupt_structure: 'Datei ist beschädigt (Struktur).',
       ie_checksum: 'Datei ist beschädigt oder verändert (Prüfsumme stimmt nicht).', ie_invalid_op: 'Datei ist beschädigt (Eintrag {d} ungültig).',
       ie_duplicate_conflict: 'Datei ist beschädigt (doppelte ID mit abweichendem Inhalt).', ie_id_clash: 'Konflikt: gleiche Buchungs-ID mit anderem Inhalt als lokal.',

@@ -1,8 +1,8 @@
-/* Notvorrat – Oberfläche und Speicher (IndexedDB). Fachlogik liegt in core.js. */
+/* Vorratsfuchs – Oberfläche und Speicher (IndexedDB). Fachlogik liegt in core.js. */
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.2.1';
+  var APP_VERSION = '0.2.2';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -291,7 +291,7 @@
 
   function vOverview() {
     var r = C.reach(state, today()), w = C.warnings(state, today());
-    return '<h1 tabindex="-1">' + esc(t('nav_overview')) + '</h1>' + backupBanner() +
+    return '<p class="brand">' + esc(t('appName')) + '</p><h1 tabindex="-1">' + esc(t('nav_overview')) + '</h1>' + backupBanner() +
       '<h2 class="sr-only">' + esc(t('reach_title')) + '</h2>' + reachCard(r.kcal) + reachCard(r.liter) +
       '<section class="card"><h2>' + esc(t('warnings_title')) + ' <span class="count">' + w.length + '</span></h2>' +
       (w.length ? '<ul class="list">' + w.map(function (x) {
@@ -868,7 +868,7 @@
   /* ---------- Export / Import ---------- */
   function exportData(share) {
     var now = Date.now(), b = C.buildBackup(ops, { exportedAt: new Date(now).toISOString(), deviceId: device, appVersion: APP_VERSION });
-    var name = 'notvorrat-backup-' + today() + '.json', text = JSON.stringify(b, null, 1);
+    var name = 'vorratsfuchs-backup-' + today() + '.json', text = JSON.stringify(b, null, 1);
     var blob = new Blob([text], { type: 'application/json' });
     var done = function () { meta.lastExport = now; return Store.setMeta({ lastExport: now }).then(function () { render(); toast(t('export_ok', { file: name })); }); };
     if (share) {

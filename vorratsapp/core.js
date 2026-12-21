@@ -987,7 +987,7 @@
       w_careOverdue_exchange: 'Austausch überfällig seit {n} Tagen', w_careOverdue_clean: 'Reinigung überfällig seit {n} Tagen',
       w_careSoon_exchange: 'Austausch fällig in {n} Tagen', w_careSoon_clean: 'Reinigung fällig in {n} Tagen',
       w_careUnknown_exchange: 'Datum des letzten Austauschs eintragen', w_careUnknown_clean: 'Datum der letzten Reinigung eintragen',
-      err_future: 'Datum liegt in der Zukunft.', unit_new: '+ Neue Einheit …', unit_new_label: 'Neue Einheit', hint_unit_new: 'Z. B. Eimer, Karton, 1,5-l-Flasche.', day: 'Tag', month: 'Monat', year: 'Jahr', months_short: 'Jan Feb Mär Apr Mai Jun Jul Aug Sep Okt Nov Dez', cat_new: '+ Neue Kategorie …', cat_new_label: 'Neue Kategorie', err_cat_exists: 'Diese Kategorie gibt es schon.',
+      err_future: 'Datum liegt in der Zukunft.', unit_new: '+ Neue Einheit …', unit_new_label: 'Neue Einheit', hint_unit_new: 'Z. B. Eimer, Karton, 1,5-l-Flasche.', day: 'Tag', month: 'Monat', year: 'Jahr', day_ph: 'TT', month_ph: 'MM', year_ph: 'JJJJ', months_short: 'Jan Feb Mär Apr Mai Jun Jul Aug Sep Okt Nov Dez', save_next: 'Speichern & nächster', cat_new: '+ Neue Kategorie …', cat_new_label: 'Neue Kategorie', err_cat_exists: 'Diese Kategorie gibt es schon.',
       receipt_tick_hint: 'Beim Einräumen abhaken und MHD eintragen.', receipt_all: 'Alle zugeordneten abhaken', receipt_tick: 'Eingeräumt',
       receipt_book_n: 'Abgehakte einbuchen ({n})', receipt_need_item: 'Abgehakte Position braucht einen Artikel (zuordnen oder neu anlegen).', receipt_none_ticked: 'Nichts abgehakt.',
       f_mhd_initial: 'Mindesthaltbarkeitsdatum der Anfangsmenge', f_mhd_legacy: 'MHD für Bestand ohne eigenes Datum', f_mhd_new: 'Mindesthaltbarkeitsdatum dieser Lieferung',

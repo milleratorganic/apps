@@ -126,6 +126,8 @@ dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px);
 dialog::backdrop { background: rgba(0, 0, 0, .55); }
 .dlg-actions { display: flex; gap: 10px; justify-content: flex-end; margin-top: 12px; position: sticky; bottom: -18px; background: var(--surface); padding: 10px 0; }
 .dlg-actions .btn { flex: 1; }
+.dlg-actions:has([data-dlg=extra]) { flex-wrap: wrap; }
+.dlg-actions [data-dlg=extra] { order: -1; flex: 1 1 100%; }
 
 .toast { position: fixed; left: 50%; bottom: calc(76px + env(safe-area-inset-bottom)); transform: translateX(-50%); max-width: 92vw; background: var(--text); color: var(--bg);
   padding: 10px 16px; border-radius: 12px; opacity: 0; pointer-events: none; transition: opacity .2s; z-index: 20; font-weight: 600; }
@@ -177,7 +179,7 @@ details.photos { border: 1px solid var(--line); border-radius: 10px; padding: 4p
 
 /* Menge schmal, MHD als Tag/Monat/Jahr (v0.8.3) */
 .pair > *, .grid2 > * { min-width: 0; }
-.pair.qtydate { grid-template-columns: minmax(72px, 28%) 1fr; }
+.pair.qtydate { grid-template-columns: minmax(60px, 22%) 1fr; }
 .pair label { overflow-wrap: anywhere; }
-.datesel { display: grid; grid-template-columns: 0.8fr 1fr 1.25fr; gap: 6px; }
+.datesel { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 6px; }
 .datesel select { padding-left: 8px; padding-right: 4px; min-width: 0; }

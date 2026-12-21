@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.8.7';
+  var APP_VERSION = '0.8.8';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -139,14 +139,14 @@
     var input;
     if (o.type === 'date') {
       var v = C.isDate(o.value) ? o.value : '', yv = v ? Number(v.slice(0, 4)) : null, y0 = new Date().getFullYear();
-      function sel(suf, lbl, opts, cur) { return '<select id="' + id + '_' + suf + '" aria-label="' + esc(o.label + ': ' + lbl) + '">' + '<option value="">' + esc(lbl) + '</option>' +
+      function sel(suf, lbl, opts, cur) { return '<select id="' + id + '_' + suf + '" aria-label="' + esc(o.label + ': ' + t({ d: 'day', m: 'month', y: 'year' }[suf])) + '">' + '<option value="">' + esc(lbl) + '</option>' +
         opts.map(function (op) { return '<option value="' + op[0] + '"' + (op[0] === cur ? ' selected' : '') + '>' + esc(op[1]) + '</option>'; }).join('') + '</select>'; }
       var days = [], mons = [], yrs = [];
       for (var di = 1; di <= 31; di++) days.push([String(di), String(di)]);
       t('months_short').split(' ').forEach(function (mn, mi) { mons.push([String(mi + 1), mn]); });
       for (var yi = Math.min(y0 - 5, yv || y0); yi <= Math.max(y0 + 15, yv || y0); yi++) yrs.push([String(yi), String(yi)]);
-      input = '<div class="datesel">' + sel('d', t('day'), days, v ? String(Number(v.slice(8))) : '') + sel('m', t('month'), mons, v ? String(Number(v.slice(5, 7))) : '') +
-        sel('y', t('year'), yrs, v ? String(yv) : '') + '</div><input type="hidden" id="' + id + '" name="' + o.name + '" value="' + esc(v) + '">';
+      input = '<div class="datesel">' + sel('d', t('day_ph'), days, v ? String(Number(v.slice(8))) : '') + sel('m', t('month_ph'), mons, v ? String(Number(v.slice(5, 7))) : '') +
+        sel('y', t('year_ph'), yrs, v ? String(yv) : '') + '</div><input type="hidden" id="' + id + '" name="' + o.name + '" value="' + esc(v) + '">';
       return '<div class="field"><label for="' + id + '_d">' + esc(o.label) + (o.required ? ' <span aria-hidden="true">*</span>' : '') + '</label>' + input + hint +
         '<p class="err" id="' + id + '_e" aria-live="polite"></p></div>';
     } else if (o.type === 'select') {
@@ -195,6 +195,7 @@
     dlgOpener = document.activeElement;
     dlg.innerHTML = '<form method="dialog" novalidate><h2 id="dlg_t">' + esc(o.title) + '</h2><div class="dlg-body">' + o.body + '</div>' +
       '<div class="dlg-actions"><button type="button" class="btn" data-dlg="cancel">' + esc(o.cancelLabel || t('cancel')) + '</button>' +
+      (o.extraLabel ? '<button type="button" class="btn" data-dlg="extra">' + esc(o.extraLabel) + '</button>' : '') +
       (o.submitLabel !== null ? '<button type="submit" class="btn ' + (o.danger ? 'danger' : 'primary') + '">' + esc(o.submitLabel || t('save')) + '</button>' : '') + '</div></form>';
     dlg.setAttribute('aria-labelledby', 'dlg_t');
     var form = dlg.querySelector('form');
@@ -218,6 +219,7 @@
       });
     });
     dlg.querySelector('[data-dlg=cancel]').addEventListener('click', function () { closeDialog(false); });
+    if (o.extraLabel) dlg.querySelector('[data-dlg=extra]').addEventListener('click', function () { if (o.onExtra) o.onExtra(); form.querySelector('button[type=submit]').click(); });
     if (o.onInit) o.onInit(form);
     dlg.showModal();
     var af = dlg.querySelector('[autofocus]') || dlg.querySelector('input,select,textarea,button[type=submit]');
@@ -700,7 +702,7 @@
   }
   function itemForm(it, pre) {
     pre = pre || {};
-    var isNew = !it, created = null;
+    var isNew = !it, created = null, next = false;
     function g(k, d) { return pre[k] !== undefined ? pre[k] : F(it, k, d); }
     function nv(x) { return x === null || x === undefined ? '' : String(x).replace('.', ','); }
     // Lagerorte: am häufigsten genutzte oben; bei neuem Artikel ist der zuletzt verwendete vorausgewählt
@@ -758,6 +760,7 @@
       field({ name: 'cleanMonths', label: t('f_cleanMonths'), type: 'int', value: g('cleanMonths', null) }) + '</fieldset>' : '');
     return openDialog({
       title: t(isNew ? 'item_new' : 'item_edit'), body: body,
+      extraLabel: isNew && pre.next ? t('save_next') : null, onExtra: function () { next = true; },
       onInit: function (f) {
         var box = f.querySelector('#blsBox'), timer = null, el = function (n) { return f.elements[n]; };
         var catAuto = !el('category').value; // Kategorie automatisch vorbelegen, solange nicht von Hand gewählt
@@ -899,16 +902,20 @@
           content: content, contentUnit: content === null ? null : val(f, 'contentUnit'), kcal100: k100,
           kcalBasis: k100 === null ? null : val(f, 'kcalBasis'), kcalSrc: k100 === null ? null : (src || t('src_manual')), barcode: bc };
         var qty = isNew ? optNum(f, 'qty', e) : null;
-        if (hasErr(e)) return e;
+        if (hasErr(e)) { next = false; return e; }
         var list = (newCatOp ? [newCatOp] : []).concat([['item.upsert', d]]);
         if (qty) { var si = { iid: d.iid, qty: qty, note: pre.note || t('initial_stock') }; if (isNew && mhd) si.mhd = mhd; list.push(['stock.in', si]); }
         return commit(mkMany(list), t('saved_ok')).then(function (okd) {
           if (okd) created = d.iid;
-          if (okd && isNew && !pre.stay) location.hash = '#/item/' + encodeURIComponent(d.iid);
+          if (okd && isNew && !pre.stay && !next) location.hash = '#/item/' + encodeURIComponent(d.iid);
           return okd;
         });
       }
-    }).then(function () { return created; });
+    }).then(function () {
+      if (created && isNew && (pre.stay || next) && /^#\/stock/.test(location.hash)) window.scrollTo(0, 0); // zurück nach oben zu „Scannen“
+      if (created && next) setTimeout(function () { if (pre.next === 'scan') scanAndStore(); else itemForm(null, { next: 'form' }); }, 0);
+      return created;
+    });
   }
 
   function unitVal(f) { var u = f.elements.unit.value; return u === '__newunit' ? (f.elements.newunit.value || '').trim().replace(/\s+/g, ' ') : u; }
@@ -1193,7 +1200,7 @@
       if (known) return bookDialog(known.id, 'in');
       toast(t('lookup_running'));
       return lookupProduct(code).then(function (res) {
-        var pre = { barcode: code, focusQty: true, stay: true, unit: 'Packung' };
+        var pre = { barcode: code, focusQty: true, stay: true, unit: 'Packung', next: 'scan' };
         if (res.data) Object.keys(res.data).forEach(function (k) { if (res.data[k] !== null && k !== 'packs') pre[k] = res.data[k]; });
         if (res.data && res.data.packs > 1) pre.notice = t('off_multipack', { n: res.data.packs });
         if (res.source !== 'off' && res.source !== 'local') pre.showPhotos = true;
@@ -1390,7 +1397,7 @@
     if (!el || el.tagName === 'INPUT') return;
     var a = el.dataset.act, d = el.dataset;
     switch (a) {
-      case 'item-new': itemForm(null); break;
+      case 'item-new': itemForm(null, { next: 'form' }); break;
       case 'scan-in': scanAndStore(); break;
       case 'receipt-book': receiptBook(); break;
       case 'receipt-all': if (ui.receipt) { ui.receipt.lines.forEach(function (l) { if (l.choice && l.choice !== '__ignore') l.checked = true; }); render(); } break;

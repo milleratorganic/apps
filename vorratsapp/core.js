@@ -77,7 +77,11 @@
     shop: { name: function (v) { return isStr(v, 200); }, qty: function (v) { return isNullOr(v, isPos); }, unit: function (v) { return isStr(v, 40); }, note: function (v) { return isStr(v, 500); } }
   };
   function okNote(d) { return d.note === undefined || isStr(d.note, 500); }
-  function okMhd(d) { return d.mhd === undefined || d.mhd === null || isDate(d.mhd); }
+  function okMhd(d) { return (d.mhd === undefined || d.mhd === null || isDate(d.mhd)) && (d.lid === undefined || isId(d.lid)) && (d.frozen === undefined || isDate(d.frozen)); }
+  // Chargen-Schlüssel: MHD ('' = ohne eigenes Datum) plus optional „@Lagerort“ (Charge liegt woanders als der Artikel)
+  function bKey(mhd, lid) { return (mhd || '') + (lid ? '@' + lid : ''); }
+  function keyMhd(k) { return k.split('@')[0]; }
+  function keyLid(k) { return k.split('@')[1] || null; }
   function isMonths(v) { return v === null || (Number.isInteger(v) && v >= 1 && v <= 240); }
   function isUnit(v) { return v === null || v === 'g' || v === 'ml'; }
   var SETTING_RULES = {
@@ -123,7 +127,7 @@
     'stock.in': function (d) { return isId(d.iid) && isPos(d.qty) && okNote(d) && okMhd(d); },
     'stock.out': function (d) { return isId(d.iid) && isPos(d.qty) && okNote(d) && okMhd(d); },
     // Einfrieren: Menge einer Charge bekommt ein neues Datum (Einfriertag + Lagerdauer); kein Verbrauch, kein Zugang
-    'stock.freeze': function (d) { return isId(d.iid) && isPos(d.qty) && okMhd(d) && isDate(d.newMhd) && isDate(d.date); },
+    'stock.freeze': function (d) { return isId(d.iid) && isPos(d.qty) && okMhd(d) && isDate(d.newMhd) && isDate(d.date) && (d.toLid === undefined || d.toLid === null || isId(d.toLid)); },
     'stock.correct': function (d) { return isId(d.iid) && isNonNeg(d.qty) && okNote(d) && okMhd(d); },
     'alias.set': function (d) { return typeof d.key === 'string' && d.key.length > 0 && d.key.length <= 120 && (d.iid === null || isId(d.iid)); },
     'settings.set': function (d) { return typeof d.key === 'string' && has(SETTING_RULES, d.key) && SETTING_RULES[d.key](d.value); }
@@ -191,12 +195,13 @@
       }
       if (kind === 'stock') {
         var s = stockOf(d.iid), b = s.batches, itm = st.items[d.iid], itemMhd = itm ? F(itm, 'mhd', null) : null;
-        var key = d.mhd === undefined || d.mhd === null ? '' : d.mhd;
-        if (act === 'in') b[key] = round9((b[key] || 0) + d.qty);
+        var key = bKey(d.mhd, d.lid);
+        if (act === 'in') { b[key] = round9((b[key] || 0) + d.qty); if (d.frozen) (s.frozen || (s.frozen = {}))[key] = d.frozen; }
         else if (act === 'freeze') {
           if (d.mhd !== undefined) b[key] = round9((b[key] || 0) - d.qty); else takeFefo(b, d.qty, itemMhd);
-          b[d.newMhd] = round9((b[d.newMhd] || 0) + d.qty);
-          (s.frozen || (s.frozen = {}))[d.newMhd] = d.date;
+          var nk = bKey(d.newMhd, d.toLid !== undefined ? d.toLid : d.lid);
+          b[nk] = round9((b[nk] || 0) + d.qty);
+          (s.frozen || (s.frozen = {}))[nk] = d.date;
         }
         else if (act === 'out') {
           if (d.mhd !== undefined) b[key] = round9((b[key] || 0) - d.qty);
@@ -231,8 +236,12 @@
       it.raw = s.raw; it.qty = Math.max(0, s.raw); it.conflict = s.conflict; it.history = s.history;
       var im = F(it, 'mhd', null);
       it.batches = Object.keys(s.batches).filter(function (k) { return s.batches[k] > EPS; }).map(function (k) {
-        return { mhd: k || null, effMhd: k || im || null, qty: s.batches[k], legacy: !k, frozenOn: (s.frozen && k && s.frozen[k]) || null };
+        var km = keyMhd(k);
+        return { key: k, mhd: km || null, lid: keyLid(k), effMhd: km || im || null, qty: s.batches[k], legacy: !km, frozenOn: (s.frozen && k && s.frozen[k]) || null };
       }).sort(function (a, b) { return (a.effMhd || '9999-99-99') < (b.effMhd || '9999-99-99') ? -1 : (a.effMhd || '9999-99-99') > (b.effMhd || '9999-99-99') ? 1 : 0; });
+      var at0 = F(it, 'lid', null), ats = {};
+      it.batches.forEach(function (bt) { bt.at = bt.lid || at0; ats[bt.at] = 1; });
+      it.batches.forEach(function (bt) { bt.showAt = Object.keys(ats).length > 1 && !!bt.at; }); // Lagerort nur zeigen, wenn Chargen verteilt liegen
       var cr = st.care[iid] || { exchange: null, clean: null, history: [] };
       it.lastExchange = cr.exchange; it.lastClean = cr.clean; it.careHistory = cr.history;
     });
@@ -242,7 +251,7 @@
   /* Chargen: Schlüssel = MHD (JJJJ-MM-TT) oder '' für „ohne eigenes Datum“ (dafür gilt ggf. das MHD am Artikel) */
   function sumOf(b) { var t = 0; for (var k in b) t += b[k]; return round9(t); }
   function fefoKeys(b, itemMhd) {
-    return Object.keys(b).sort(function (x, y) { var a = x || itemMhd || '9999-99-99', c = y || itemMhd || '9999-99-99'; return a < c ? -1 : a > c ? 1 : (x < y ? -1 : 1); });
+    return Object.keys(b).sort(function (x, y) { var a = keyMhd(x) || itemMhd || '9999-99-99', c = keyMhd(y) || itemMhd || '9999-99-99'; return a < c ? -1 : a > c ? 1 : (x < y ? -1 : 1); });
   }
   function takeFefo(b, qty, itemMhd) { // ältestes MHD zuerst
     var left = qty;
@@ -412,6 +421,11 @@
     if (row[col] === null) col = 3; // 1 bis unter 4 Jahre: kein Wert für PAL 1,8 -> 1,6
     var m = row[col], w = row[col + 1];
     return { kcal: sex === 'm' ? m : sex === 'w' ? w : Math.max(m, w), source: 'dge', age: age, pal: pal, sex: sex };
+  }
+  function itemLids(it) { // Lagerort des Artikels plus abweichende Lagerorte einzelner Chargen
+    var l = []; var m = F(it, 'lid', null); if (m) l.push(m);
+    (it.batches || []).forEach(function (bt) { if (bt.lid && l.indexOf(bt.lid) < 0) l.push(bt.lid); });
+    return l;
   }
   function personNeed(p, dim, today) { return dim === 'kcal' ? personKcal(p, today).kcal : F(p, dim, null); }
 
@@ -1024,7 +1038,7 @@
       f_freezer: 'Gefrierort (Gefrierschrank/-truhe)', freeze: 'Einfrieren', freeze_title: 'Einfrieren', freeze_months: 'Lagerdauer im Gefrierschrank (Monate)',
       freeze_hint_src: 'Vorschlag: {m} Monate ({s}, bei −18 °C).', freeze_hint_none: 'Kein Richtwert hinterlegt – bitte selbst festlegen.',
       freeze_new: 'Neues Datum: {d}', freeze_move: 'Lagerort auf „{l}“ ändern', frozen_on: 'eingefroren am {d}', freeze_ok: 'Eingefroren.',
-      f_freeze_batch: 'Welche Charge?', f_freeze_date: 'Eingefroren am',
+      f_freeze_batch: 'Welche Charge?', f_batch_loc: 'Lagerort dieser Menge', freeze_in: 'Wird eingefroren – MHD = heute + Lagerdauer', freeze_to: 'Lagerort nach dem Einfrieren', loc_keep: 'unverändert', f_freeze_date: 'Eingefroren am',
       target_days: 'Ziel Lebensmittel: Vorrat für … Tage', target_days_water: 'Ziel Trinkwasser: Vorrat für … Tage', target_days_water_hint: 'Getrennt einstellbar, z. B. kürzer als bei Lebensmitteln. Leer = kein Ziel.', target_days_hint: 'Leer = kein Ziel.', confirm_delete_person: '„{name}“ entfernen?',
       more_title: 'Mehr', locations_title: 'Lagerorte', location_add: 'Lagerort hinzufügen', location_new: 'Neuer Lagerort', no_locations: 'Noch keine Lagerorte.',
       location_in_use: 'Lagerort wird von {n} Artikel(n) verwendet und kann nicht gelöscht werden.', confirm_delete_location: '„{name}“ löschen?',
@@ -1132,7 +1146,7 @@
     kcalPerUnit: kcalPerUnit, kcalExplain: kcalExplain, kcalSuspect: kcalSuspect, contentOf: contentOf, literPerUnit: literPerUnit, blsShortName: blsShortName, CATEGORIES: CATEGORIES, blsCategory: blsCategory, searchBls: searchBls, fold: fold, parseQuantity: parseQuantity,
     parseOffProduct: parseOffProduct, parseProductFront: parseProductFront, findQuantity: findQuantity, parseProductBack: parseProductBack, guessCategory: guessCategory, parseNutritionKcal: parseNutritionKcal, parseReceipt: parseReceipt, matchReceiptLine: matchReceiptLine, receiptKey: receiptKey,
     itemStatus: itemStatus, warnings: warnings, careStatus: careStatus, addMonths: addMonths, usageStats: usageStats, kcalUsage: kcalUsage, monthly: monthly, seasonFactors: seasonFactors, itemSeason: itemSeason, windowFactor: windowFactor,
-    seasonalDays: seasonalDays, personKcal: personKcal, personAge: personAge, DGE_SRC: DGE_SRC, freezeSuggest: freezeSuggest, advice: advice, supplies: supplies, MONTH_DAYS: MONTH_DAYS, taskList: taskList, kcalRelevant: kcalRelevant, literRelevant: literRelevant, reach: reach, floor1: floor1, shoppingList: shoppingList,
+    seasonalDays: seasonalDays, personKcal: personKcal, itemLids: itemLids, personAge: personAge, DGE_SRC: DGE_SRC, freezeSuggest: freezeSuggest, advice: advice, supplies: supplies, MONTH_DAYS: MONTH_DAYS, taskList: taskList, kcalRelevant: kcalRelevant, literRelevant: literRelevant, reach: reach, floor1: floor1, shoppingList: shoppingList,
     buildBackup: buildBackup, parseBackup: parseBackup, planImport: planImport, checksum: checksum, canonical: canonical,
     daysBetween: daysBetween, parseNumber: parseNumber, isDate: isDate, TEXT: TEXT, t: t
   };

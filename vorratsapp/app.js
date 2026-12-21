@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.9.0';
+  var APP_VERSION = '0.9.1';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -118,7 +118,7 @@
     }).map(function (x) { return x[0]; });
   }
   function locByUse() { // Lagerorte: häufigste oben (Wunsch Nutzer), bei Gleichstand zuletzt genutzte, dann Name
-    var cnt = {}; C.active(state.items).forEach(function (x) { var l = F(x, 'lid', null); if (l) cnt[l] = (cnt[l] || 0) + 1; });
+    var cnt = {}; C.active(state.items).forEach(function (x) { C.itemLids(x).forEach(function (l) { cnt[l] = (cnt[l] || 0) + 1; }); });
     var ts = lastUse(function (o) { return o.type === 'item.upsert' && o.data && o.data.lid; });
     return byRecent(activeSorted(state.locations), function (l) { return l.id; }, ts).map(function (l, i) { return [l, i]; })
       .sort(function (a, b) { return (cnt[b[0].id] || 0) - (cnt[a[0].id] || 0) || a[1] - b[1]; }).map(function (x) { return x[0]; });
@@ -426,13 +426,13 @@
   function stockList() {
     var q = ui.search.toLowerCase();
     var items = activeSorted(state.items).filter(function (it) {
-      if (ui.loc && F(it, 'lid', null) !== ui.loc) return false;
+      if (ui.loc && C.itemLids(it).indexOf(ui.loc) < 0) return false;
       return !q || (F(it, 'name', '') + ' ' + F(it, 'category', '')).toLowerCase().indexOf(q) >= 0;
     });
     if (!items.length) return '<p class="muted">' + esc(t('no_items')) + '</p>';
     return '<ul class="list">' + items.map(function (it) {
       var first = (it.batches || []).filter(function (b) { return b.effMhd; })[0], nb = (it.batches || []).length;
-      var meta = [F(it, 'category', ''), locName(F(it, 'lid', null)), first ? t('mhd_label') + ' ' + fmtDate(first.effMhd) : '', nb > 1 ? t('batches_n', { n: nb }) : ''].filter(Boolean).join(' · ');
+      var meta = [F(it, 'category', ''), C.itemLids(it).map(locName).join(', '), first ? t('mhd_label') + ' ' + fmtDate(first.effMhd) : '', nb > 1 ? t('batches_n', { n: nb }) : ''].filter(Boolean).join(' · ');
       return '<li><a class="row" href="#/item/' + encodeURIComponent(it.id) + '"><span class="grow"><strong>' + esc(F(it, 'name')) + '</strong>' +
         (meta ? '<br><span class="muted">' + esc(meta) + '</span>' : '') + '<br>' + statusBadges(it) + '</span><span class="qty">' + esc(num(it.qty)) + ' ' + esc(F(it, 'unit', '')) + '</span></a></li>';
     }).join('') + '</ul>';
@@ -453,7 +453,7 @@
       '<section class="card"><dl class="facts">' +
       '<dt>' + esc(t('qty_label')) + '</dt><dd class="qty">' + esc(num(it.qty)) + ' ' + esc(unit) + '</dd>' +
       '<dt>' + esc(t('f_category')) + '</dt><dd>' + esc(F(it, 'category', '')) + '</dd>' +
-      '<dt>' + esc(t('f_location')) + '</dt><dd>' + esc(locName(F(it, 'lid', null))) + '</dd>' +
+      '<dt>' + esc(t('f_location')) + '</dt><dd>' + esc(C.itemLids(it).map(locName).join(', ') || locName(null)) + '</dd>' +
       '<dt>' + esc(t('batches_label')) + '</dt><dd>' + batchList(it) + '</dd>' +
       '<dt>' + esc(t('f_content')) + '</dt><dd>' + (F(it, 'content', null) !== null ? esc(num(F(it, 'content')) + ' ' + F(it, 'contentUnit', '')) : '<span class="muted">' + esc(t('unknown')) + '</span>') + '</dd>' +
       '<dt>' + esc(t('kcal100_label', { b: F(it, 'kcalBasis', 'g') })) + '</dt><dd>' + v(F(it, 'kcal100', null)) + (F(it, 'kcalSrc', null) ? '<br><span class="muted small">' + esc(t('source', { s: F(it, 'kcalSrc') })) + '</span>' : '') + '</dd>' +
@@ -584,7 +584,7 @@
     return '<p><a class="back" href="#/more">‹ ' + esc(t('back')) + '</a></p><h1 tabindex="-1">' + esc(t('locations_title')) + '</h1>' +
       '<button class="btn primary wide" data-act="loc-new">+ ' + esc(t('location_add')) + '</button>' +
       (ls.length ? '<ul class="list card">' + ls.map(function (l) {
-        var n = C.active(state.items).filter(function (it) { return F(it, 'lid', null) === l.id; }).length;
+        var n = C.active(state.items).filter(function (it) { return C.itemLids(it).indexOf(l.id) >= 0; }).length;
         var tks = C.taskList(state, today(), l.id), due = tks.filter(function (x) { return x.state !== 'ok'; }).length;
         return '<li><a class="row" href="#/location/' + encodeURIComponent(l.id) + '"><span class="grow"><strong>' + esc(F(l, 'name')) + '</strong><br><span class="muted">' + n + ' ' + esc(t('imp_items')) +
           (tks.length ? ' · ' + tks.length + ' ' + esc(t('tasks_title')) : '') + '</span>' + (due ? '<br>' + badge('b-warn', t('tasks_due', { n: due })) : '') + '</span><span aria-hidden="true">›</span></a></li>';
@@ -619,7 +619,7 @@
   function vLocation(lid) {
     var l = state.locations[lid];
     if (!l || l.deleted) return '<p><a class="back" href="#/locations">‹ ' + esc(t('back')) + '</a></p><p class="muted">' + esc(t('no_locations')) + '</p>';
-    var tks = C.taskList(state, today(), lid), n = C.active(state.items).filter(function (it) { return F(it, 'lid', null) === lid; });
+    var tks = C.taskList(state, today(), lid), n = C.active(state.items).filter(function (it) { return C.itemLids(it).indexOf(lid) >= 0; });
     return '<p><a class="back" href="#/locations">‹ ' + esc(t('back')) + '</a></p><h1 tabindex="-1">' + esc(F(l, 'name')) + '</h1>' +
       '<section class="card"><h2>' + esc(t('tasks_title')) + '</h2><p class="hint">' + esc(t('tasks_hint')) + '</p>' +
       (tks.length ? '<ul class="list">' + tks.map(function (c) {
@@ -704,7 +704,7 @@
   }
   function itemForm(it, pre) {
     pre = pre || {};
-    var isNew = !it, created = null, next = false;
+    var isNew = !it, created = null, next = false, frzGet = null;
     function g(k, d) { return pre[k] !== undefined ? pre[k] : F(it, k, d); }
     function nv(x) { return x === null || x === undefined ? '' : String(x).replace('.', ','); }
     // Lagerorte: am häufigsten genutzte oben; bei neuem Artikel ist der zuletzt verwendete vorausgewählt
@@ -737,6 +737,7 @@
         field({ name: 'mhd', label: t('mhd_label'), type: 'date', value: pre.mhd || '' }) + '</div>'
         : (F(it, 'mhd', null) ? field({ name: 'mhd', label: t('f_mhd_legacy'), type: 'date', value: F(it, 'mhd', '') }) : '')) +
       field({ name: 'lid', label: t('f_location'), type: 'select', value: lastLid || g('lid', ''), options: [['', t('f_none')]].concat(locs) }) +
+      (isNew ? freezeIntakeHtml() : '') +
       field({ name: 'category', label: t('f_category'), type: 'select', value: cur, options: [['', t('f_none')]].concat(cats.map(function (c) { return [c, c]; }), [['__newcat', t('cat_new')]]) }) +
       '<div id="newCatBox" hidden>' + field({ name: 'newcat', label: t('cat_new_label') }) + '</div>' +
       '<div class="grid2"><div>' + field({ name: 'unit', label: t('f_unit'), type: 'select', value: curUnit, options: (curUnit ? [] : [['', t('f_none')]]).concat(units.map(function (u) { return [u, u]; }), [['__newunit', t('unit_new')]]) }) +
@@ -765,6 +766,7 @@
       extraLabel: isNew && pre.next ? t('save_next') : null, onExtra: function () { next = true; },
       onInit: function (f) {
         var box = f.querySelector('#blsBox'), timer = null, el = function (n) { return f.elements[n]; };
+        if (isNew) frzGet = wireFreezeIntake(f, function () { return el('name').value; }, function () { return el('category').value; });
         var catAuto = !el('category').value; // Kategorie automatisch vorbelegen, solange nicht von Hand gewählt
         function autoCat() {
           if (!catAuto || !window.BLS) return;
@@ -884,8 +886,8 @@
       onSubmit: function (f) {
         var e = {}, name = val(f, 'name');
         if (!name) e.name = t('err_required');
-        var mhd = f.elements.mhd ? (val(f, 'mhd') || null) : null;
-        if (mhd && !C.isDate(mhd)) e.mhd = t('err_date');
+        var mhd = f.elements.mhd ? (val(f, 'mhd') || null) : null, frz = frzGet ? frzGet(e) : null;
+        if (mhd && !frz && !C.isDate(mhd)) e.mhd = t('err_date');
         var bc = val(f, 'barcode') || null;
         if (bc && !Barcode.checkDigitOk(bc)) e.barcode = t('err_barcode');
         var iid = isNew ? nid('i') : it.id;
@@ -911,7 +913,7 @@
         var qty = isNew ? optNum(f, 'qty', e) : null;
         if (hasErr(e)) { next = false; return e; }
         var list = (newCatOp ? [newCatOp] : []).concat([['item.upsert', d]]);
-        if (qty) { var si = { iid: d.iid, qty: qty, note: pre.note || t('initial_stock') }; if (isNew && mhd) si.mhd = mhd; list.push(['stock.in', si]); }
+        if (qty) { var si = { iid: d.iid, qty: qty, note: pre.note || t('initial_stock') }; if (isNew && frz) { si.mhd = frz.mhd; si.frozen = frz.frozen; } else if (isNew && mhd) si.mhd = mhd; list.push(['stock.in', si]); }
         return commit(mkMany(list), t('saved_ok')).then(function (okd) {
           if (okd) created = d.iid;
           if (okd && isNew && !pre.stay && !next) location.hash = '#/item/' + encodeURIComponent(d.iid);
@@ -926,7 +928,33 @@
   }
 
   function unitVal(f) { var u = f.elements.unit.value; return u === '__newunit' ? (f.elements.newunit.value || '').trim().replace(/\s+/g, ' ') : u; }
-  function batchLabel(bt, unit) { return num(bt.qty) + ' ' + unit + ' · ' + (bt.effMhd ? t('mhd_label') + ' ' + fmtDate(bt.effMhd) : t('no_mhd')) + (bt.frozenOn ? ' · ❄ ' + t('frozen_on', { d: fmtDate(bt.frozenOn) }) : ''); }
+  function batchLabel(bt, unit) { return num(bt.qty) + ' ' + unit + ' · ' + (bt.effMhd ? t('mhd_label') + ' ' + fmtDate(bt.effMhd) : t('no_mhd')) + (bt.showAt ? ' · ' + locName(bt.at) : '') + (bt.frozenOn ? ' · ❄ ' + t('frozen_on', { d: fmtDate(bt.frozenOn) }) : ''); }
+  function isFreezer(lid) { var l = lid && state.locations[lid]; return !!(l && !l.deleted && F(l, 'freezer', false)); }
+  // Einlagern in einen Gefrierort: MHD-Feld ausblenden, Lagerdauer zeigen; liefert beim Speichern {mhd, frozen}
+  function freezeIntakeHtml() {
+    return '<div id="frzBox" hidden><p class="hint">❄ ' + esc(t('freeze_in')) + '</p>' + field({ name: 'frzMonths', label: t('freeze_months'), type: 'int' }) +
+      '<p class="hint" id="frzSrc"></p><p class="calc" id="frzNew" aria-live="polite"></p></div>';
+  }
+  function wireFreezeIntake(f, nameFn, catFn) {
+    var box = f.querySelector('#frzBox'), mhdField = f.elements.mhd ? f.querySelector('#f_mhd').closest('.field') : null, manual = false;
+    function upd() {
+      var on = isFreezer(f.elements.lid.value); box.hidden = !on; if (mhdField) mhdField.hidden = on;
+      if (!on) return;
+      var sug = C.freezeSuggest(nameFn(), catFn());
+      if (!manual) f.elements.frzMonths.value = sug ? sug.months : '';
+      f.querySelector('#frzSrc').textContent = sug ? t('freeze_hint_src', { m: sug.months, s: sug.src }) : t('freeze_hint_none');
+      var m = parseInt(f.elements.frzMonths.value, 10);
+      f.querySelector('#frzNew').textContent = m > 0 ? t('freeze_new', { d: fmtDate(C.addMonths(today(), m)) }) : '';
+    }
+    f.elements.frzMonths.addEventListener('input', function () { manual = true; upd(); });
+    f.addEventListener('change', upd); f.addEventListener('input', function (ev) { if (ev.target.name !== 'frzMonths') upd(); });
+    upd();
+    return function (e) { // beim Speichern
+      if (!isFreezer(f.elements.lid.value)) return null;
+      var m = optInt(f, 'frzMonths', e, 1, 120); if (m === null) e.frzMonths = t('err_required');
+      return m ? { mhd: C.addMonths(today(), m), frozen: today() } : null;
+    };
+  }
   function freezeDialog(iid) {
     var it = state.items[iid]; if (!it || it.deleted || !(it.qty > 0)) return;
     var unit = F(it, 'unit', ''), bts = it.batches || [], sug = C.freezeSuggest(F(it, 'name', ''), F(it, 'category', ''));
@@ -938,7 +966,7 @@
       field({ name: 'date', label: t('f_freeze_date'), type: 'date', value: today(), required: true }) +
       field({ name: 'months', label: t('freeze_months'), type: 'int', required: true, value: sug ? sug.months : '', hint: sug ? t('freeze_hint_src', { m: sug.months, s: sug.src }) : t('freeze_hint_none') }) +
       '<p class="calc" id="freezeNew" aria-live="polite"></p>' +
-      (freezers.length && !inFreezer ? field({ name: 'move', type: 'checkbox', label: t('freeze_move', { l: F(freezers[0], 'name') }), value: bts.length <= 1 }) : '');
+      (freezers.length ? field({ name: 'toLid', label: t('freeze_to'), type: 'select', value: inFreezer ? '' : freezers[0].id, options: [['', t('loc_keep')]].concat(freezers.map(function (l) { return [l.id, F(l, 'name')]; })) }) : '');
     return openDialog({
       title: t('freeze_title'), body: body, submitLabel: t('freeze'),
       onInit: function (f) {
@@ -958,37 +986,42 @@
         if (!m && !e.months) e.months = t('err_required');
         if (hasErr(e)) return e;
         var d = { iid: iid, qty: q, newMhd: C.addMonths(dt, m), date: dt };
-        if (bt) d.mhd = bt.mhd;
-        var list = [mk('stock.freeze', d)];
-        if (f.elements.move && f.elements.move.checked) list.push(mk('item.upsert', { iid: iid, lid: freezers[0].id }));
-        return commit(list, t('freeze_ok'));
+        if (bt) { d.mhd = bt.mhd; if (bt.lid) d.lid = bt.lid; }
+        var to = f.elements.toLid ? val(f, 'toLid') : '';
+        if (to) d.toLid = to === F(it, 'lid', null) ? null : to; // null = Lagerort des Artikels
+        return commit([mk('stock.freeze', d)], t('freeze_ok'));
       }
     });
   }
   function bookDialog(iid, kind, preset) {
     var it = state.items[iid]; if (!it || it.deleted) return;
-    var unit = F(it, 'unit', ''), bts = it.batches || [];
+    var unit = F(it, 'unit', ''), bts = it.batches || [], frzGet = null;
     var batchOpts = bts.map(function (bt, i) { return [String(i), batchLabel(bt, unit)]; });
     var body = '<p class="muted">' + esc(F(it, 'name')) + ' – ' + esc(t('qty_label')) + ': ' + esc(num(it.qty) + ' ' + unit) + '</p>' +
       field({ name: 'qty', label: (kind === 'correct' ? t('f_counted') : t('f_amount')) + (unit ? ' (' + unit + ')' : ''), type: 'num', required: true, value: preset ? String(preset).replace('.', ',') : '', autofocus: true }) +
-      (kind === 'in' ? field({ name: 'mhd', label: t('f_mhd_new'), type: 'date', value: '', hint: t('hint_mhd_new') }) : '') +
+      (kind === 'in' ? field({ name: 'lid', label: t('f_batch_loc'), type: 'select', value: F(it, 'lid', '') || '', options: [['', t('f_none')]].concat(locByUse().map(function (l) { return [l.id, F(l, 'name')]; })) }) +
+        field({ name: 'mhd', label: t('f_mhd_new'), type: 'date', value: '', hint: t('hint_mhd_new') }) + freezeIntakeHtml() : '') +
       (kind === 'out' && bts.length > 1 ? field({ name: 'batch', label: t('f_batch_out'), type: 'select', value: 'auto', options: [['auto', t('batch_auto')]].concat(batchOpts) }) : '') +
       (kind === 'correct' && bts.length > 1 ? field({ name: 'batch', label: t('f_batch_correct'), type: 'select', value: 'all', options: [['all', t('batch_all')]].concat(batchOpts) }) : '') +
       field({ name: 'note', label: t('f_note'), value: '' }) + (kind === 'out' ? '<p class="hint">' + esc(t('hint_out_open')) + '</p>' : '');
     return openDialog({
       title: t('b_' + kind), body: body, submitLabel: t('b_' + kind),
+      onInit: function (f) { if (kind === 'in') frzGet = wireFreezeIntake(f, function () { return F(it, 'name', ''); }, function () { return F(it, 'category', ''); }); },
       onSubmit: function (f) {
         var e = {}, q = C.parseNumber(val(f, 'qty')), sel = f.elements.batch ? val(f, 'batch') : null, bt = sel !== null && /^\d+$/.test(sel) ? bts[Number(sel)] : null;
         if (q === null) e.qty = t('err_required');
         else if (isNaN(q) || q < 0 || (kind !== 'correct' && q === 0)) e.qty = kind === 'correct' ? t('err_number') : t('err_positive');
         else if (kind === 'out' && q > (bt ? bt.qty : it.qty) + 1e-9) e.qty = t('err_exceeds', { qty: num(bt ? bt.qty : it.qty) });
-        var mhd = kind === 'in' ? (val(f, 'mhd') || null) : null;
-        if (mhd && !C.isDate(mhd)) e.mhd = t('err_date');
+        var mhd = kind === 'in' ? (val(f, 'mhd') || null) : null, frz = frzGet ? frzGet(e) : null;
+        if (mhd && !frz && !C.isDate(mhd)) e.mhd = t('err_date');
         if (hasErr(e)) return e;
         var d = { iid: iid, qty: q }, note = val(f, 'note');
-        if (kind === 'in' && mhd) d.mhd = mhd;
-        if (bt) d.mhd = bt.mhd; // gewählte Charge (null = ohne eigenes Datum)
-        if (kind === 'correct' && !bt && bts.length === 1) d.mhd = bts[0].mhd; // nur eine Charge: diese korrigieren
+        if (kind === 'in') {
+          if (frz) { d.mhd = frz.mhd; d.frozen = frz.frozen; } else if (mhd) d.mhd = mhd;
+          var bl = val(f, 'lid'); if (bl && bl !== F(it, 'lid', null)) d.lid = bl; // Menge liegt woanders als der Artikel
+        }
+        if (bt) { d.mhd = bt.mhd; if (bt.lid) d.lid = bt.lid; } // gewählte Charge (null = ohne eigenes Datum)
+        if (kind === 'correct' && !bt && bts.length === 1) { d.mhd = bts[0].mhd; if (bts[0].lid) d.lid = bts[0].lid; } // nur eine Charge: diese korrigieren
         if (note) d.note = note;
         return commit([mk('stock.' + kind, d)], t('booked_ok'));
       }
@@ -1497,7 +1530,7 @@
       case 'loc-new': locationForm(null); break;
       case 'loc-edit': locationForm(state.locations[d.lid]); break;
       case 'loc-delete':
-        var n = C.active(state.items).filter(function (it) { return F(it, 'lid', null) === d.lid; }).length;
+        var n = C.active(state.items).filter(function (it) { return C.itemLids(it).indexOf(d.lid) >= 0; }).length;
         if (n) { openDialog({ title: t('locations_title'), body: '<p role="alert">' + esc(t('location_in_use', { n: n })) + '</p>', submitLabel: null, cancelLabel: t('close') }); break; }
         confirmDialog(t('confirm_delete_location', { name: F(state.locations[d.lid], 'name') }), t('delete'), true).then(function (y) {
           if (y) commit([mk('location.delete', { lid: d.lid })], t('deleted_ok')).then(function () { if (location.hash.indexOf('#/location/') === 0) location.hash = '#/locations'; });

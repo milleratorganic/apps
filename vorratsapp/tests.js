@@ -517,6 +517,23 @@
     eq(Core.freezeSuggest('Butter', '').months, 6); eq(Core.freezeSuggest('Frischkäse', '').months, 10); eq(Core.freezeSuggest('Brot', ''), null);
   });
 
+  test('F2 Chargen je Lagerort, beim Einlagern eingefroren', function () {
+    var st = Core.computeState([op('item.upsert', { iid: 'i1', name: 'Butter', lid: 'L1' }),
+      op('stock.in', { iid: 'i1', qty: 2, mhd: '2027-06-21', lid: 'T1', frozen: '2026-12-21' }),
+      op('stock.in', { iid: 'i1', qty: 3, mhd: '2027-06-21', lid: 'T2', frozen: '2026-12-21' }),
+      op('stock.in', { iid: 'i1', qty: 1, mhd: '2027-01-10' }),
+      op('stock.out', { iid: 'i1', qty: 1, mhd: '2027-06-21', lid: 'T2' }),
+      op('stock.freeze', { iid: 'i1', qty: 1, mhd: '2027-01-10', newMhd: '2027-06-21', date: '2026-12-21', toLid: 'T3' })]);
+    var it = st.items.i1;
+    deepEq(it.batches.map(function (b) { return [b.mhd, b.lid, b.qty, b.frozenOn]; }),
+      [['2027-06-21', 'T1', 2, '2026-12-21'], ['2027-06-21', 'T2', 2, '2026-12-21'], ['2027-06-21', 'T3', 1, '2026-12-21']]);
+    eq(it.qty, 5); deepEq(Core.itemLids(it), ['L1', 'T1', 'T2', 'T3']);
+    var st2 = Core.computeState([op('item.upsert', { iid: 'i1', name: 'B', lid: 'L1' }), op('stock.in', { iid: 'i1', qty: 2, mhd: '2027-01-01', lid: 'T1' }),
+      op('stock.out', { iid: 'i1', qty: 1 })]);
+    eq(st2.items.i1.qty, 1); // FEFO über Lagerorte hinweg
+    ok(Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'stock.freeze', data: { iid: 'i', qty: 1, newMhd: '2027-01-01', date: '2026-12-21', toLid: null } }));
+  });
+
   /* ---------- Open Food Facts / Mengen ---------- */
   test('O1 Mengenangaben', function () {
     deepEq(Core.parseQuantity('500 g'), { content: 500, unit: 'g', packs: 1 });

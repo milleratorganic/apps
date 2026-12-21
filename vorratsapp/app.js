@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.7.1';
+  var APP_VERSION = '0.8.0';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -282,8 +282,9 @@
 
   function warningText(w) {
     if (w.kind === 'conflict') return t('w_conflict');
-    if (w.kind === 'expired') return w.days === 0 ? t('w_expired0') : t('w_expired', { n: -w.days });
-    if (w.kind === 'expiring') return w.days === 0 ? t('w_expiring0') : t('w_expiring', { n: w.days });
+    var qp = w.qty ? num(w.qty) + ' ' + (w.unit || '') + ' ' : '';
+    if (w.kind === 'expired') return qp + (w.days === 0 ? t('w_expired0') : t('w_expired', { n: -w.days }));
+    if (w.kind === 'expiring') return qp + (w.days === 0 ? t('w_expiring0') : t('w_expiring', { n: w.days }));
     if (w.kind === 'belowMin') return t('w_belowMin', { qty: num(w.qty), min: num(w.min) });
     if (w.kind.indexOf('task') === 0) return t('w_' + w.kind, { n: w.days === null ? '' : Math.abs(w.days) });
     return t('w_' + w.kind + '_' + w.care, { n: w.days === null ? '' : Math.abs(w.days) });
@@ -381,7 +382,8 @@
     });
     if (!items.length) return '<p class="muted">' + esc(t('no_items')) + '</p>';
     return '<ul class="list">' + items.map(function (it) {
-      var mhd = F(it, 'mhd', null), meta = [F(it, 'category', ''), locName(F(it, 'lid', null)), mhd ? t('mhd_label') + ' ' + fmtDate(mhd) : ''].filter(Boolean).join(' · ');
+      var first = (it.batches || []).filter(function (b) { return b.effMhd; })[0], nb = (it.batches || []).length;
+      var meta = [F(it, 'category', ''), locName(F(it, 'lid', null)), first ? t('mhd_label') + ' ' + fmtDate(first.effMhd) : '', nb > 1 ? t('batches_n', { n: nb }) : ''].filter(Boolean).join(' · ');
       return '<li><a class="row" href="#/item/' + encodeURIComponent(it.id) + '"><span class="grow"><strong>' + esc(F(it, 'name')) + '</strong>' +
         (meta ? '<br><span class="muted">' + esc(meta) + '</span>' : '') + '<br>' + statusBadges(it) + '</span><span class="qty">' + esc(num(it.qty)) + ' ' + esc(F(it, 'unit', '')) + '</span></a></li>';
     }).join('') + '</ul>';
@@ -403,7 +405,7 @@
       '<dt>' + esc(t('qty_label')) + '</dt><dd class="qty">' + esc(num(it.qty)) + ' ' + esc(unit) + '</dd>' +
       '<dt>' + esc(t('f_category')) + '</dt><dd>' + esc(F(it, 'category', '')) + '</dd>' +
       '<dt>' + esc(t('f_location')) + '</dt><dd>' + esc(locName(F(it, 'lid', null))) + '</dd>' +
-      '<dt>' + esc(t('mhd_label')) + '</dt><dd>' + (F(it, 'mhd', null) ? esc(fmtDate(F(it, 'mhd'))) : '<span class="muted">' + esc(t('unknown')) + '</span>') + '</dd>' +
+      '<dt>' + esc(t('batches_label')) + '</dt><dd>' + batchList(it) + '</dd>' +
       '<dt>' + esc(t('f_content')) + '</dt><dd>' + (F(it, 'content', null) !== null ? esc(num(F(it, 'content')) + ' ' + F(it, 'contentUnit', '')) : '<span class="muted">' + esc(t('unknown')) + '</span>') + '</dd>' +
       '<dt>' + esc(t('kcal100_label', { b: F(it, 'kcalBasis', 'g') })) + '</dt><dd>' + v(F(it, 'kcal100', null)) + (F(it, 'kcalSrc', null) ? '<br><span class="muted small">' + esc(t('source', { s: F(it, 'kcalSrc') })) + '</span>' : '') + '</dd>' +
       '<dt>' + esc(t('kcal_label')) + '</dt><dd>' + v(C.kcalPerUnit(it) === null ? null : Math.round(C.kcalPerUnit(it))) + '<br><span class="muted small">' + esc(t('calc_title') + ': ' + calcText(it)) + '</span></dd>' +
@@ -423,6 +425,15 @@
       }).join('') + '</ol>' : '<p class="muted">' + esc(t('no_history')) + '</p>') + '</section>';
   }
 
+  function batchList(it) {
+    var bts = it.batches || [], unit = F(it, 'unit', ''), td = today();
+    if (!bts.length) return '<span class="muted">–</span>';
+    return '<ul class="batches">' + bts.map(function (bt) {
+      var dl = bt.effMhd ? C.daysBetween(td, bt.effMhd) : null;
+      var b = dl === null ? '' : dl < 0 ? ' ' + badge('b-bad', t('st_expired')) : dl <= state.settings.expiryWarnDays ? ' ' + badge('b-warn', t('st_expiring')) : '';
+      return '<li>' + esc(batchLabel(bt, unit)) + b + '</li>';
+    }).join('') + '</ul>';
+  }
   function calcText(it) {
     var x = C.kcalExplain(it), r = function (n) { return num(Math.round(n * 10) / 10); };
     if (x.method === 'direct') return t('calc_direct', { v: r(x.value) });
@@ -676,7 +687,9 @@
       '<div class="pair">' + field({ name: 'barcode', label: t('f_barcode'), type: 'int', value: g('barcode', '') || '' }) +
       '<div class="field"><span class="lbl-spacer" aria-hidden="true">&nbsp;</span><button type="button" class="btn" id="scanInForm">' + esc(t('scan_btn')) + '</button></div></div>' +
       field({ name: 'lid', label: t('f_location'), type: 'select', value: g('lid', ''), options: [['', t('f_none')]].concat(locs) }) +
-      field({ name: 'mhd', label: t('f_mhd'), type: 'date', value: g('mhd', '') || '' }) +
+      // Neu: MHD gilt für die Anfangsmenge (eigene Charge). Bearbeiten: nur noch das ältere Artikel-MHD für Bestand ohne eigenes Datum
+      (isNew ? field({ name: 'mhd', label: t('f_mhd_initial'), type: 'date', value: pre.mhd || '' })
+        : (F(it, 'mhd', null) ? field({ name: 'mhd', label: t('f_mhd_legacy'), type: 'date', value: F(it, 'mhd', '') }) : '')) +
       field({ name: 'minStock', label: t('f_minStock'), type: 'num', value: nv(g('minStock', null)) }) +
       field({ name: 'usePerMonth', label: t('f_usePerMonth'), type: 'num', value: nv(g('usePerMonth', null)), hint: t('hint_usePerMonth') }) +
       // Austausch/Reinigung je Artikel (v0.4.0) nur noch anzeigen, wenn schon Werte gesetzt sind – neu über Lagerort-Aufgaben
@@ -785,7 +798,7 @@
       onSubmit: function (f) {
         var e = {}, name = val(f, 'name');
         if (!name) e.name = t('err_required');
-        var mhd = val(f, 'mhd') || null;
+        var mhd = f.elements.mhd ? (val(f, 'mhd') || null) : null;
         if (mhd && !C.isDate(mhd)) e.mhd = t('err_date');
         var bc = val(f, 'barcode') || null;
         if (bc && !Barcode.checkDigitOk(bc)) e.barcode = t('err_barcode');
@@ -793,7 +806,7 @@
         if (bc && C.active(state.items).some(function (x) { return x.id !== iid && F(x, 'barcode', null) === bc; })) e.barcode = t('err_barcode_dup');
         var cat = val(f, 'category'), kcalOn = C.kcalRelevant(cat), literOn = C.literRelevant(cat);
         var content = optNum(f, 'content', e, true), k100 = kcalOn ? optNum(f, 'kcal100', e) : null;
-        var d = { iid: iid, name: name, category: val(f, 'category'), unit: val(f, 'unit'), lid: val(f, 'lid') || null, mhd: mhd,
+        var d = { iid: iid, name: name, category: val(f, 'category'), unit: val(f, 'unit'), lid: val(f, 'lid') || null, mhd: isNew ? null : (f.elements.mhd ? mhd : F(it, 'mhd', null)),
           kcal: kcalOn ? optNum(f, 'kcal', e) : null, liter: literOn ? optNum(f, 'liter', e) : null, minStock: optNum(f, 'minStock', e), usePerMonth: optNum(f, 'usePerMonth', e, true),
           exchangeMonths: f.elements.exchangeMonths ? optInt(f, 'exchangeMonths', e, 1, 240) : g('exchangeMonths', null),
           cleanMonths: f.elements.cleanMonths ? optInt(f, 'cleanMonths', e, 1, 240) : g('cleanMonths', null),
@@ -802,7 +815,7 @@
         var qty = isNew ? optNum(f, 'qty', e) : null;
         if (hasErr(e)) return e;
         var list = [['item.upsert', d]];
-        if (qty) list.push(['stock.in', { iid: d.iid, qty: qty, note: pre.note || t('initial_stock') }]);
+        if (qty) { var si = { iid: d.iid, qty: qty, note: pre.note || t('initial_stock') }; if (isNew && mhd) si.mhd = mhd; list.push(['stock.in', si]); }
         return commit(mkMany(list), t('saved_ok')).then(function (okd) {
           if (okd) created = d.iid;
           if (okd && isNew && !pre.stay) location.hash = '#/item/' + encodeURIComponent(d.iid);
@@ -812,21 +825,31 @@
     }).then(function () { return created; });
   }
 
+  function batchLabel(bt, unit) { return num(bt.qty) + ' ' + unit + ' · ' + (bt.effMhd ? t('mhd_label') + ' ' + fmtDate(bt.effMhd) : t('no_mhd')); }
   function bookDialog(iid, kind, preset) {
     var it = state.items[iid]; if (!it || it.deleted) return;
-    var unit = F(it, 'unit', '');
+    var unit = F(it, 'unit', ''), bts = it.batches || [];
+    var batchOpts = bts.map(function (bt, i) { return [String(i), batchLabel(bt, unit)]; });
     var body = '<p class="muted">' + esc(F(it, 'name')) + ' – ' + esc(t('qty_label')) + ': ' + esc(num(it.qty) + ' ' + unit) + '</p>' +
       field({ name: 'qty', label: (kind === 'correct' ? t('f_counted') : t('f_amount')) + (unit ? ' (' + unit + ')' : ''), type: 'num', required: true, value: preset ? String(preset).replace('.', ',') : '', autofocus: true }) +
+      (kind === 'in' ? field({ name: 'mhd', label: t('f_mhd_new'), type: 'date', value: '', hint: t('hint_mhd_new') }) : '') +
+      (kind === 'out' && bts.length > 1 ? field({ name: 'batch', label: t('f_batch_out'), type: 'select', value: 'auto', options: [['auto', t('batch_auto')]].concat(batchOpts) }) : '') +
+      (kind === 'correct' && bts.length > 1 ? field({ name: 'batch', label: t('f_batch_correct'), type: 'select', value: 'all', options: [['all', t('batch_all')]].concat(batchOpts) }) : '') +
       field({ name: 'note', label: t('f_note'), value: '' }) + (kind === 'out' ? '<p class="hint">' + esc(t('hint_out_open')) + '</p>' : '');
     return openDialog({
       title: t('b_' + kind), body: body, submitLabel: t('b_' + kind),
       onSubmit: function (f) {
-        var e = {}, q = C.parseNumber(val(f, 'qty'));
+        var e = {}, q = C.parseNumber(val(f, 'qty')), sel = f.elements.batch ? val(f, 'batch') : null, bt = sel !== null && /^\d+$/.test(sel) ? bts[Number(sel)] : null;
         if (q === null) e.qty = t('err_required');
         else if (isNaN(q) || q < 0 || (kind !== 'correct' && q === 0)) e.qty = kind === 'correct' ? t('err_number') : t('err_positive');
-        else if (kind === 'out' && q > it.qty + 1e-9) e.qty = t('err_exceeds', { qty: num(it.qty) });
+        else if (kind === 'out' && q > (bt ? bt.qty : it.qty) + 1e-9) e.qty = t('err_exceeds', { qty: num(bt ? bt.qty : it.qty) });
+        var mhd = kind === 'in' ? (val(f, 'mhd') || null) : null;
+        if (mhd && !C.isDate(mhd)) e.mhd = t('err_date');
         if (hasErr(e)) return e;
         var d = { iid: iid, qty: q }, note = val(f, 'note');
+        if (kind === 'in' && mhd) d.mhd = mhd;
+        if (bt) d.mhd = bt.mhd; // gewählte Charge (null = ohne eigenes Datum)
+        if (kind === 'correct' && !bt && bts.length === 1) d.mhd = bts[0].mhd; // nur eine Charge: diese korrigieren
         if (note) d.note = note;
         return commit([mk('stock.' + kind, d)], t('booked_ok'));
       }

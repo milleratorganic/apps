@@ -154,6 +154,39 @@
     r = Core.reach(st, TODAY); near(r.kcal.days, 200 / 3500); eq(r.kcal.lowerBound, false);
   });
 
+  test('J7 Chargen: eigenes MHD je Zugang, Entnahme ältestes MHD zuerst, gezielte Entnahme und Korrektur', function () {
+    var ops = item('k', 'Konserve', 0, { unit: 'Dose', kcal: 400 }).concat([
+      op('stock.in', { iid: 'k', qty: 5, mhd: '2027-03-01' }), op('stock.in', { iid: 'k', qty: 3, mhd: '2026-12-25' }), op('stock.in', { iid: 'k', qty: 2 })]);
+    var it = Core.computeState(ops).items.k;
+    eq(it.qty, 10); deepEq(it.batches.map(function (b) { return b.effMhd + ':' + b.qty; }), ['2026-12-25:3', '2027-03-01:5', 'null:2']);
+    ops.push(op('stock.out', { iid: 'k', qty: 4 }));                          // 3 aus Dez., 1 aus März
+    it = Core.computeState(ops).items.k; deepEq(it.batches.map(function (b) { return b.effMhd + ':' + b.qty; }), ['2027-03-01:4', 'null:2']);
+    ops.push(op('stock.out', { iid: 'k', qty: 1, mhd: null }));               // gezielt aus „ohne MHD“
+    ops.push(op('stock.correct', { iid: 'k', qty: 6, mhd: '2027-03-01' }));   // März-Charge gezählt: 6
+    it = Core.computeState(ops).items.k; deepEq(it.batches.map(function (b) { return b.effMhd + ':' + b.qty; }), ['2027-03-01:6', 'null:1']); eq(it.qty, 7);
+    ops.push(op('stock.correct', { iid: 'k', qty: 4 }));                      // Gesamt gezählt: 4 -> ältestes zuerst reduzieren
+    it = Core.computeState(ops).items.k; deepEq(it.batches.map(function (b) { return b.effMhd + ':' + b.qty; }), ['2027-03-01:3', 'null:1']);
+  });
+  test('J8 Chargen: abgelaufene Teilmenge zählt nicht, Warnung mit Menge; falsche Charge gewählt wird ausgeglichen', function () {
+    var ops = household().concat(item('k', 'Konserve', 0, { unit: 'Dose', kcal: 700 }), [
+      op('stock.in', { iid: 'k', qty: 2, mhd: '2026-12-01' }), op('stock.in', { iid: 'k', qty: 5, mhd: '2027-06-01' })]);
+    var st = Core.computeState(ops), r = Core.reach(st, TODAY);
+    near(r.kcal.supply, 5 * 700); deepEq(r.kcal.excludedExpired, ['Konserve (2)']);
+    var w = Core.warnings(st, TODAY).filter(function (x) { return x.kind === 'expired'; })[0]; eq(w.qty, 2); eq(w.days, -19);
+    // Entnahme von 3 aus der Dezember-Charge (nur 2 da): Rest wird aus der nächsten Charge genommen, kein Konflikt
+    ops.push(op('stock.out', { iid: 'k', qty: 3, mhd: '2026-12-01' }));
+    var it = Core.computeState(ops).items.k; eq(it.qty, 4); eq(it.conflict, false); deepEq(it.batches.map(function (b) { return b.effMhd + ':' + b.qty; }), ['2027-06-01:4']);
+    // Mehr entnommen als vorhanden -> Konflikt, Gesamtkorrektur löst ihn
+    ops.push(op('stock.out', { iid: 'k', qty: 6 }, 'B'));
+    it = Core.computeState(ops).items.k; eq(it.conflict, true); eq(it.qty, 0);
+    ops.push(op('stock.correct', { iid: 'k', qty: 1 }));
+    it = Core.computeState(ops).items.k; eq(it.conflict, false); eq(it.qty, 1);
+  });
+  test('J9 Älterer Bestand ohne Chargen-MHD nutzt weiter das MHD am Artikel', function () {
+    var it = Core.computeState(item('a', 'Alt', 3, { mhd: '2027-01-10' })).items.a;
+    eq(it.batches[0].effMhd, '2027-01-10'); eq(it.batches[0].legacy, true);
+    ok(!Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'stock.in', data: { iid: 'a', qty: 1, mhd: '2027-02-30' } }));
+  });
   test('J5 Löschmarker: Datensatz bleibt im Journal, ist endgültig (auch bei späterem Upsert)', function () {
     var ops = item('i', 'X', 4).concat([op('item.delete', { iid: 'i' }), op('item.upsert', { iid: 'i', name: 'Wieder' })]);
     var st = Core.computeState(ops);

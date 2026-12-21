@@ -6,7 +6,7 @@
   'use strict';
 
   var FORMAT = 'notvorrat-backup';
-  var FORMAT_VERSION = 6; // 6: Verbrauch pro Monat, Lernhinweise; 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle; 4: eigenes Wasser-Ziel; 5: Aufgaben je Lagerort
+  var FORMAT_VERSION = 7; // 7: Chargen mit eigenem MHD; 6: Verbrauch pro Monat, Lernhinweise; 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle; 4: eigenes Wasser-Ziel; 5: Aufgaben je Lagerort
   var EPS = 1e-9;
 
   var DEFAULT_SETTINGS = {
@@ -73,6 +73,8 @@
     task: { lid: isId, name: function (v) { return isStr(v, 100) && v.trim() !== ''; }, months: function (v) { return Number.isInteger(v) && v >= 1 && v <= 240; } },
     shop: { name: function (v) { return isStr(v, 200); }, qty: function (v) { return isNullOr(v, isPos); }, unit: function (v) { return isStr(v, 40); }, note: function (v) { return isStr(v, 500); } }
   };
+  function okNote(d) { return d.note === undefined || isStr(d.note, 500); }
+  function okMhd(d) { return d.mhd === undefined || d.mhd === null || isDate(d.mhd); }
   function isMonths(v) { return v === null || (Number.isInteger(v) && v >= 1 && v <= 240); }
   function isUnit(v) { return v === null || v === 'g' || v === 'ml'; }
   var SETTING_RULES = {
@@ -111,9 +113,11 @@
     'shop.done': function (d) { return isId(d.sid) && typeof d.done === 'boolean'; },
     'shop.delete': function (d) { return isId(d.sid); },
     'care.done': function (d) { return isId(d.iid) && (d.kind === 'exchange' || d.kind === 'clean') && isDate(d.date) && (d.note === undefined || isStr(d.note, 500)); },
-    'stock.in': function (d) { return isId(d.iid) && isPos(d.qty) && (d.note === undefined || isStr(d.note, 500)); },
-    'stock.out': function (d) { return isId(d.iid) && isPos(d.qty) && (d.note === undefined || isStr(d.note, 500)); },
-    'stock.correct': function (d) { return isId(d.iid) && isNonNeg(d.qty) && (d.note === undefined || isStr(d.note, 500)); },
+    // mhd: undefined = ohne Angabe (Zugang: Charge ohne Datum, Entnahme: ältestes MHD zuerst, Korrektur: Gesamtbestand),
+    //      null = Charge ohne Datum, 'JJJJ-MM-TT' = Charge mit diesem MHD
+    'stock.in': function (d) { return isId(d.iid) && isPos(d.qty) && okNote(d) && okMhd(d); },
+    'stock.out': function (d) { return isId(d.iid) && isPos(d.qty) && okNote(d) && okMhd(d); },
+    'stock.correct': function (d) { return isId(d.iid) && isNonNeg(d.qty) && okNote(d) && okMhd(d); },
     'alias.set': function (d) { return typeof d.key === 'string' && d.key.length > 0 && d.key.length <= 120 && (d.iid === null || isId(d.iid)); },
     'settings.set': function (d) { return typeof d.key === 'string' && has(SETTING_RULES, d.key) && SETTING_RULES[d.key](d.value); }
   };
@@ -159,7 +163,7 @@
       return m[id];
     }
     function stockOf(iid) {
-      return st.stock[iid] || (st.stock[iid] = { raw: 0, conflict: false, history: [] });
+      return st.stock[iid] || (st.stock[iid] = { raw: 0, conflict: false, history: [], batches: {} });
     }
 
     list.forEach(function (op) {
@@ -179,10 +183,23 @@
         td.history.push(op); return;
       }
       if (kind === 'stock') {
-        var s = stockOf(d.iid);
-        if (act === 'in') s.raw = round9(s.raw + d.qty);
-        else if (act === 'out') s.raw = round9(s.raw - d.qty);
-        else if (act === 'correct') { s.raw = d.qty; s.conflict = false; }
+        var s = stockOf(d.iid), b = s.batches, itm = st.items[d.iid], itemMhd = itm ? F(itm, 'mhd', null) : null;
+        var key = d.mhd === undefined || d.mhd === null ? '' : d.mhd;
+        if (act === 'in') b[key] = round9((b[key] || 0) + d.qty);
+        else if (act === 'out') {
+          if (d.mhd !== undefined) b[key] = round9((b[key] || 0) - d.qty);
+          else takeFefo(b, d.qty, itemMhd);
+        } else if (act === 'correct') {
+          if (d.mhd !== undefined) b[key] = d.qty;                       // eine Charge gezählt
+          else {                                                          // Gesamtbestand gezählt
+            Object.keys(b).forEach(function (k) { if (b[k] < 0) b[k] = 0; });
+            var delta = round9(d.qty - sumOf(b));
+            if (delta < 0) takeFefo(b, -delta, itemMhd); else if (delta > 0) b[''] = round9((b[''] || 0) + delta);
+          }
+        }
+        normalizeBatches(b, itemMhd);
+        s.raw = round9(sumOf(b));
+        if (act === 'correct' && s.raw >= -EPS) s.conflict = false;
         if (s.raw < -EPS) s.conflict = true;
         s.history.push(op);
         return;
@@ -198,14 +215,35 @@
 
     // Artikel anreichern
     Object.keys(st.items).forEach(function (iid) {
-      var it = st.items[iid], s = st.stock[iid] || { raw: 0, conflict: false, history: [] };
+      var it = st.items[iid], s = st.stock[iid] || { raw: 0, conflict: false, history: [], batches: {} };
       it.raw = s.raw; it.qty = Math.max(0, s.raw); it.conflict = s.conflict; it.history = s.history;
+      var im = F(it, 'mhd', null);
+      it.batches = Object.keys(s.batches).filter(function (k) { return s.batches[k] > EPS; }).map(function (k) {
+        return { mhd: k || null, effMhd: k || im || null, qty: s.batches[k], legacy: !k };
+      }).sort(function (a, b) { return (a.effMhd || '9999-99-99') < (b.effMhd || '9999-99-99') ? -1 : (a.effMhd || '9999-99-99') > (b.effMhd || '9999-99-99') ? 1 : 0; });
       var cr = st.care[iid] || { exchange: null, clean: null, history: [] };
       it.lastExchange = cr.exchange; it.lastClean = cr.clean; it.careHistory = cr.history;
     });
     return st;
   }
 
+  /* Chargen: Schlüssel = MHD (JJJJ-MM-TT) oder '' für „ohne eigenes Datum“ (dafür gilt ggf. das MHD am Artikel) */
+  function sumOf(b) { var t = 0; for (var k in b) t += b[k]; return round9(t); }
+  function fefoKeys(b, itemMhd) {
+    return Object.keys(b).sort(function (x, y) { var a = x || itemMhd || '9999-99-99', c = y || itemMhd || '9999-99-99'; return a < c ? -1 : a > c ? 1 : (x < y ? -1 : 1); });
+  }
+  function takeFefo(b, qty, itemMhd) { // ältestes MHD zuerst
+    var left = qty;
+    fefoKeys(b, itemMhd).forEach(function (k) { if (left > EPS && b[k] > EPS) { var t = Math.min(b[k], left); b[k] = round9(b[k] - t); left = round9(left - t); } });
+    if (left > EPS) b[''] = round9((b[''] || 0) - left);
+  }
+  function normalizeBatches(b, itemMhd) { // Fehlmenge einer Charge (falsche Charge gewählt) aus den anderen decken
+    Object.keys(b).forEach(function (k) {
+      if (b[k] < -EPS && k !== '') { var def = -b[k]; b[k] = 0; takeFefo(b, def, itemMhd); }
+    });
+    if (b[''] < -EPS) { var def2 = -b['']; b[''] = 0; takeFefo(b, def2, itemMhd); } // Rest bleibt ggf. negativ = Bestandskonflikt
+    Object.keys(b).forEach(function (k) { if (Math.abs(b[k]) <= EPS) delete b[k]; });
+  }
   function F(e, k, dflt) { return e && has(e.fields, k) && e.fields[k] !== undefined ? e.fields[k] : dflt; }
 
   /* kcal je Einheit: 1. direkt eingetragener Wert, 2. kcal je 100 × Inhalt/100, wenn Bezug (g/ml) passt, 3. sonst unbekannt.
@@ -261,13 +299,16 @@
 
   /* ---------- Status / Warnungen ---------- */
   function itemStatus(it, settings, today) {
-    var s = { expired: false, expiringSoon: false, belowMin: false, conflict: !!it.conflict, empty: it.qty <= EPS, daysLeft: null };
-    var mhd = F(it, 'mhd', null), min = F(it, 'minStock', null);
-    if (mhd && it.qty > EPS) {
-      s.daysLeft = daysBetween(today, mhd);
-      if (s.daysLeft < 0) s.expired = true;
-      else if (s.daysLeft <= settings.expiryWarnDays) s.expiringSoon = true;
-    }
+    var s = { expired: false, expiringSoon: false, belowMin: false, conflict: !!it.conflict, empty: it.qty <= EPS, daysLeft: null,
+      expiredQty: 0, expiredDays: null, expiringQty: 0, expiringDays: null };
+    var min = F(it, 'minStock', null);
+    (it.batches || []).forEach(function (bt) {
+      if (!bt.effMhd) return;
+      var dl = daysBetween(today, bt.effMhd);
+      if (dl < 0) { s.expired = true; s.expiredQty = round9(s.expiredQty + bt.qty); if (s.expiredDays === null || dl < s.expiredDays) s.expiredDays = dl; }
+      else if (dl <= settings.expiryWarnDays) { s.expiringSoon = true; s.expiringQty = round9(s.expiringQty + bt.qty); if (s.expiringDays === null || dl < s.expiringDays) s.expiringDays = dl; }
+      if (s.daysLeft === null || dl < s.daysLeft) s.daysLeft = dl;
+    });
     if (min !== null && min > 0 && it.qty < min - EPS) s.belowMin = true;
     return s;
   }
@@ -316,8 +357,8 @@
     active(st.items).forEach(function (it) {
       var s = itemStatus(it, st.settings, today);
       if (s.conflict) out.push({ kind: 'conflict', iid: it.id, name: F(it, 'name', '') });
-      if (s.expired) out.push({ kind: 'expired', iid: it.id, name: F(it, 'name', ''), days: s.daysLeft });
-      if (s.expiringSoon) out.push({ kind: 'expiring', iid: it.id, name: F(it, 'name', ''), days: s.daysLeft });
+      if (s.expired) out.push({ kind: 'expired', iid: it.id, name: F(it, 'name', ''), days: s.expiredDays, qty: s.expiredQty, unit: F(it, 'unit', '') });
+      if (s.expiringSoon) out.push({ kind: 'expiring', iid: it.id, name: F(it, 'name', ''), days: s.expiringDays, qty: s.expiringQty, unit: F(it, 'unit', '') });
       if (s.belowMin) out.push({ kind: 'belowMin', iid: it.id, name: F(it, 'name', ''), qty: it.qty, min: F(it, 'minStock', null) });
       careStatus(it, st.settings, today).forEach(function (c) {
         if (c.state === 'ok') return;
@@ -356,14 +397,19 @@
         var name = F(it, 'name', '');
         if (it.conflict && (dim === 'kcal' ? kcalPerUnit(it) : literPerUnit(it)) !== null) r.conflicts.push(name); // Konflikt => Untergrenze, auch bei 0
         if (it.qty <= EPS) return;
-        if (!st.settings.countExpired && itemStatus(it, st.settings, today).expired) { r.excludedExpired.push(name); return; }
+        var usable = it.qty;
+        if (!st.settings.countExpired) { // abgelaufene Chargen nicht einrechnen
+          var exq = itemStatus(it, st.settings, today).expiredQty;
+          if (exq > EPS) { usable = round9(it.qty - exq); r.excludedExpired.push(usable > EPS ? name + ' (' + exq + ')' : name); }
+          if (usable <= EPS) return;
+        }
         var v = dim === 'kcal' ? kcalPerUnit(it) : literPerUnit(it);
         // Trinkwasser: nur Trinkwasser/Getränke und Artikel mit Literangabe zählen; Lebensmittel sind dafür nicht relevant
         if (v === null && dim === 'liter' && !isDrink(it)) return;
         if (v === null && dim === 'kcal' && !kcalRelevant(F(it, 'category', ''))) return; // z. B. Trinkwasser, Hygiene: für Kalorien nicht relevant
         if (v === null) { r.unrated.push(name); return; }
         rated++;
-        r.supply = round9(r.supply + it.qty * v);
+        r.supply = round9(r.supply + usable * v);
       });
       if (r.status === 'ok' && rated === 0 && r.unrated.length > 0) { r.status = 'not_ratable'; r.reason = 'no_values'; }
       if (r.status === 'ok') {
@@ -934,6 +980,9 @@
       w_careSoon_exchange: 'Austausch fällig in {n} Tagen', w_careSoon_clean: 'Reinigung fällig in {n} Tagen',
       w_careUnknown_exchange: 'Datum des letzten Austauschs eintragen', w_careUnknown_clean: 'Datum der letzten Reinigung eintragen',
       err_future: 'Datum liegt in der Zukunft.',
+      f_mhd_initial: 'Mindesthaltbarkeitsdatum der Anfangsmenge', f_mhd_legacy: 'MHD für Bestand ohne eigenes Datum', f_mhd_new: 'Mindesthaltbarkeitsdatum dieser Lieferung',
+      hint_mhd_new: 'Wird als eigene Charge geführt. Leer = ohne Datum.', f_batch_out: 'Aus Charge', batch_auto: 'automatisch – ältestes MHD zuerst',
+      f_batch_correct: 'Was wurde gezählt?', batch_all: 'Gesamtbestand', no_mhd: 'ohne MHD', batches_label: 'Chargen', batches_n: '{n} Chargen',
       calc_title: 'Rechenweg', calc_direct: '{v} kcal je Einheit (festgelegt)', calc_calc: '{k} kcal/100 {u} × {c} {u} = {v} kcal je Einheit', calc_zero: '0 kcal',
       calc_unit: '{k} kcal/100 {u} × {c} {u} (aus Einheit) = {v} kcal je Einheit', calc_no_kcal: 'kein kcal-Wert', calc_no_content: '{k} kcal/100 – Inhalt je Einheit fehlt',
       calc_basis: '{k} kcal je 100 {b}, Inhalt in {u} – g/ml nicht umrechenbar', calc_line: '{n}: {q} × {k} = {t} kcal', calc_sum: 'Summe: {t} kcal',

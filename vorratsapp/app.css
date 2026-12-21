@@ -169,3 +169,4 @@ details summary { min-height: var(--tap); display: flex; align-items: center; cu
 .autofill { border-color: #c88a00 !important; background: var(--warn-bg) !important; color: var(--text); }
 details.photos { border: 1px solid var(--line); border-radius: 10px; padding: 4px 12px; margin-bottom: 12px; }
 .calc-details summary { min-height: 40px; font-size: .95rem; } .calc-details li a { color: inherit; }
+.batches { margin: 0; padding-left: 18px; } .batches li { margin: 2px 0; }

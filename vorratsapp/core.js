@@ -728,7 +728,8 @@
     ['Energie & Licht', /(batterie|akku|\bmah\b|\blr\s?6\b|\blr\s?03\b|\bkerze|teelicht|leuchtmittel|taschenlampe)/i],
     ['Hygiene', /(\baqua\b|\bparfum\b|ingredients|handcreme|hautcreme|duschgel|shampoo|spülung|seife|zahnpasta|zahncreme|deodorant|\bdeo\b|bodylotion|toilettenpapier|taschentücher|rasier|binden|tampons|windeln|kosmetik)/i],
     ['Getränke', /(fruchtsaft|direktsaft|nektar|limonade|erfrischungsgetränk|\bsaft\b|eistee)/i],
-    ['Konserven & Eingelegtes', /(konserve|\bdose\b|\bdosen|abtropfgewicht|eingelegt|essiggurke|gewürzgurke|gurken|peperoni|pfefferoni|sauerkraut|rote bete|\bin lake\b|aufguss)/i]
+    ['Konserven & Eingelegtes', /(konserve|\bdose\b|\bdosen|abtropfgewicht|eingelegt|essiggurke|gewürzgurke|gurken|peperoni|pfefferoni|sauerkraut|rote bete|\bin lake\b|aufguss)/i],
+    ['Fertiggerichte, Suppen & Saucen', /(so(ß|ss)e|sauce|\bsugo|bolognese|eintopf|suppe|ravioli|fertiggericht|chili con)/i]
   ];
   function guessCategory(text, name, blsItems) {
     var all = (text || '') + ' ' + (name || '');
@@ -938,7 +939,7 @@
       backup_hint: 'Letzter Export: {when}. Bitte Backup erstellen.', backup_never: 'Noch kein Export. Bitte Backup erstellen.', backup_now: 'Jetzt exportieren',
       st_conflict: 'Bestandskonflikt', st_expired: 'Abgelaufen', st_expiring: 'Bald ablaufend', st_belowMin: 'Unter Mindestbestand', st_empty: 'Leer',
       stock_title: 'Bestand', add_item: 'Artikel hinzufügen', search: 'Suchen', no_items: 'Noch keine Artikel.', filter_all: 'Alle Lagerorte',
-      item_new: 'Neuer Artikel', item_edit: 'Artikel bearbeiten', f_name: 'Name', f_category: 'Kategorie', f_qty: 'Anfangsmenge', f_unit: 'Einheit',
+      item_new: 'Neuer Artikel', item_edit: 'Artikel bearbeiten', f_name: 'Name', f_category: 'Kategorie', f_qty: 'Anfangsmenge', f_qty_short: 'Menge', f_unit: 'Einheit',
       f_location: 'Lagerort', f_none: '– keiner –', f_mhd: 'Mindesthaltbarkeitsdatum', f_kcal: 'kcal je Einheit (optional)', f_liter: 'Liter Trinkwasser je Einheit (optional)',
       f_minStock: 'Mindestbestand (optional)', f_note: 'Notiz (optional)', f_amount: 'Menge', f_counted: 'Gezählte Menge',
       hint_optional_value: 'Leer lassen = unbekannt (nicht bewertbar). 0 = enthält nichts.',
@@ -985,7 +986,7 @@
       w_careOverdue_exchange: 'Austausch überfällig seit {n} Tagen', w_careOverdue_clean: 'Reinigung überfällig seit {n} Tagen',
       w_careSoon_exchange: 'Austausch fällig in {n} Tagen', w_careSoon_clean: 'Reinigung fällig in {n} Tagen',
       w_careUnknown_exchange: 'Datum des letzten Austauschs eintragen', w_careUnknown_clean: 'Datum der letzten Reinigung eintragen',
-      err_future: 'Datum liegt in der Zukunft.', cat_new: '+ Neue Kategorie …', cat_new_label: 'Neue Kategorie', err_cat_exists: 'Diese Kategorie gibt es schon.',
+      err_future: 'Datum liegt in der Zukunft.', unit_new: '+ Neue Einheit …', unit_new_label: 'Neue Einheit', hint_unit_new: 'Z. B. Eimer, Karton, 1,5-l-Flasche.', day: 'Tag', month: 'Monat', year: 'Jahr', months_short: 'Jan Feb Mär Apr Mai Jun Jul Aug Sep Okt Nov Dez', cat_new: '+ Neue Kategorie …', cat_new_label: 'Neue Kategorie', err_cat_exists: 'Diese Kategorie gibt es schon.',
       receipt_tick_hint: 'Beim Einräumen abhaken und MHD eintragen.', receipt_all: 'Alle zugeordneten abhaken', receipt_tick: 'Eingeräumt',
       receipt_book_n: 'Abgehakte einbuchen ({n})', receipt_need_item: 'Abgehakte Position braucht einen Artikel (zuordnen oder neu anlegen).', receipt_none_ticked: 'Nichts abgehakt.',
       f_mhd_initial: 'Mindesthaltbarkeitsdatum der Anfangsmenge', f_mhd_legacy: 'MHD für Bestand ohne eigenes Datum', f_mhd_new: 'Mindesthaltbarkeitsdatum dieser Lieferung',

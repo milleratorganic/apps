@@ -174,3 +174,10 @@ details.photos { border: 1px solid var(--line); border-radius: 10px; padding: 4p
 .rhead input[type=checkbox] { width: 30px; height: 30px; margin-top: 2px; }
 .rline.ticked { border-color: var(--good); background: color-mix(in srgb, var(--good) 8%, var(--surface)); }
 .sticky-actions { position: sticky; bottom: calc(68px + env(safe-area-inset-bottom)); background: var(--bg); padding: 8px 0; z-index: 3; }
+
+/* Menge schmal, MHD als Tag/Monat/Jahr (v0.8.3) */
+.pair > *, .grid2 > * { min-width: 0; }
+.pair.qtydate { grid-template-columns: minmax(72px, 28%) 1fr; }
+.pair label { overflow-wrap: anywhere; }
+.datesel { display: grid; grid-template-columns: 0.8fr 1fr 1.25fr; gap: 6px; }
+.datesel select { padding-left: 8px; padding-right: 4px; min-width: 0; }

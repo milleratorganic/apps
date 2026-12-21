@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.8.2';
+  var APP_VERSION = '0.8.3';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -124,7 +124,19 @@
     var id = 'f_' + o.name, hint = o.hint ? '<p class="hint" id="' + id + '_h">' + esc(o.hint) + '</p>' : '';
     var desc = 'aria-describedby="' + id + '_e' + (o.hint ? ' ' + id + '_h' : '') + '"';
     var input;
-    if (o.type === 'select') {
+    if (o.type === 'date') {
+      var v = C.isDate(o.value) ? o.value : '', yv = v ? Number(v.slice(0, 4)) : null, y0 = new Date().getFullYear();
+      function sel(suf, lbl, opts, cur) { return '<select id="' + id + '_' + suf + '" aria-label="' + esc(o.label + ': ' + lbl) + '">' + '<option value="">' + esc(lbl) + '</option>' +
+        opts.map(function (op) { return '<option value="' + op[0] + '"' + (op[0] === cur ? ' selected' : '') + '>' + esc(op[1]) + '</option>'; }).join('') + '</select>'; }
+      var days = [], mons = [], yrs = [];
+      for (var di = 1; di <= 31; di++) days.push([String(di), String(di)]);
+      t('months_short').split(' ').forEach(function (mn, mi) { mons.push([String(mi + 1), mn]); });
+      for (var yi = Math.min(y0 - 5, yv || y0); yi <= Math.max(y0 + 15, yv || y0); yi++) yrs.push([String(yi), String(yi)]);
+      input = '<div class="datesel">' + sel('d', t('day'), days, v ? String(Number(v.slice(8))) : '') + sel('m', t('month'), mons, v ? String(Number(v.slice(5, 7))) : '') +
+        sel('y', t('year'), yrs, v ? String(yv) : '') + '</div><input type="hidden" id="' + id + '" name="' + o.name + '" value="' + esc(v) + '">';
+      return '<div class="field"><label for="' + id + '_d">' + esc(o.label) + (o.required ? ' <span aria-hidden="true">*</span>' : '') + '</label>' + input + hint +
+        '<p class="err" id="' + id + '_e" aria-live="polite"></p></div>';
+    } else if (o.type === 'select') {
       input = '<select id="' + id + '" name="' + o.name + '" ' + desc + '>' + o.options.map(function (op) {
         return '<option value="' + esc(op[0]) + '"' + (String(op[0]) === String(o.value === null || o.value === undefined ? '' : o.value) ? ' selected' : '') + '>' + esc(op[1]) + '</option>';
       }).join('') + '</select>';
@@ -141,6 +153,28 @@
     return '<div class="field"><label for="' + id + '">' + esc(o.label) + (o.required ? ' <span aria-hidden="true">*</span>' : '') + '</label>' + input + hint +
       '<p class="err" id="' + id + '_e" aria-live="polite"></p></div>';
   }
+  // Datumsauswahl zusammensetzen; fehlende Teile mit heute füllen, Tag auf Monatslänge begrenzen
+  function dateFromParts(box, changed) {
+    var sels = box.querySelectorAll('select'), hid = box.parentNode.querySelector('input[type=hidden]');
+    if (changed && !changed.value) { sels.forEach(function (x) { x.value = ''; }); }
+    else {
+      var now = today().split('-');
+      if (!sels[2].value) sels[2].value = String(Number(now[0]));
+      if (!sels[1].value) sels[1].value = String(Number(now[1]));
+      if (!sels[0].value) sels[0].value = String(Number(now[2]));
+      var dim = new Date(Number(sels[2].value), Number(sels[1].value), 0).getDate();
+      if (Number(sels[0].value) > dim) sels[0].value = String(dim);
+    }
+    var iso = sels[0].value ? sels[2].value + '-' + ('0' + sels[1].value).slice(-2) + '-' + ('0' + sels[0].value).slice(-2) : '';
+    hid.value = iso; hid.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+  function dateToParts(hid) { // nach programmatischem Setzen (z. B. Foto) die Auswahl nachziehen
+    var box = hid.parentNode.querySelector('.datesel'); if (!box) return;
+    var v = C.isDate(hid.value) ? hid.value : '', sels = box.querySelectorAll('select');
+    if (v && !sels[2].querySelector('option[value="' + Number(v.slice(0, 4)) + '"]')) sels[2].insertAdjacentHTML('beforeend', '<option value="' + Number(v.slice(0, 4)) + '">' + Number(v.slice(0, 4)) + '</option>');
+    sels[0].value = v ? String(Number(v.slice(8))) : ''; sels[1].value = v ? String(Number(v.slice(5, 7))) : ''; sels[2].value = v ? String(Number(v.slice(0, 4))) : '';
+  }
+  document.addEventListener('change', function (ev) { var b = ev.target.closest && ev.target.closest('.datesel'); if (b) dateFromParts(b, ev.target); });
   function datalist(id, values) { return '<datalist id="' + id + '">' + values.map(function (v) { return '<option value="' + esc(v) + '">'; }).join('') + '</datalist>'; }
 
   /* openDialog: onSubmit(form) liefert {fehlerobjekt} oder Promise/true zum Schließen */
@@ -160,7 +194,7 @@
         if (r && typeof r === 'object') {
           var first = null;
           Object.keys(r).forEach(function (k) {
-            var e = form.querySelector('#f_' + k + '_e'), inp = form.querySelector('#f_' + k);
+            var e = form.querySelector('#f_' + k + '_e'), inp = form.querySelector('#f_' + k + '_d') || form.querySelector('#f_' + k);
             if (e) e.textContent = r[k];
             if (inp) { inp.setAttribute('aria-invalid', 'true'); if (!first) first = inp; }
           });
@@ -656,12 +690,22 @@
     var isNew = !it, created = null;
     function g(k, d) { return pre[k] !== undefined ? pre[k] : F(it, k, d); }
     function nv(x) { return x === null || x === undefined ? '' : String(x).replace('.', ','); }
-    var locs = activeSorted(state.locations).map(function (l) { return [l.id, F(l, 'name')]; });
-    var units = ['Stück', 'Packung', 'Dose', 'Glas', 'Flasche', 'Beutel', 'Kanister', 'kg', 'g', 'l', 'ml'];
+    // Lagerorte: am häufigsten genutzte oben; bei neuem Artikel ist der zuletzt verwendete vorausgewählt
+    var locCount = {};
+    C.active(state.items).forEach(function (x) { var l = F(x, 'lid', null); if (l) locCount[l] = (locCount[l] || 0) + 1; });
+    var locs = activeSorted(state.locations).sort(function (a, b) { return (locCount[b.id] || 0) - (locCount[a.id] || 0); }).map(function (l) { return [l.id, F(l, 'name')]; });
+    var lastLid = '';
+    if (isNew && pre.lid === undefined) {
+      var lastTs = -1;
+      ops.forEach(function (o) { if (o.type === 'item.upsert' && o.data && o.data.lid && o.ts >= lastTs && state.locations[o.data.lid] && !state.locations[o.data.lid].deleted) { lastTs = o.ts; lastLid = o.data.lid; } });
+    }
+    var units = ['Packung', 'Glas', 'Dose', 'Tetrapack', 'Flasche', 'Stück', 'Beutel', 'Tube', 'Kanister', 'kg', 'g', 'l', 'ml'];
     C.active(state.items).forEach(function (x) { var u = F(x, 'unit', ''); if (u && units.indexOf(u) < 0) units.push(u); });
     var cats = C.CATEGORIES.concat(categories().filter(function (c) { return C.CATEGORIES.indexOf(c) < 0; }));
     var cur = g('category', '');
     if (cur && cats.indexOf(cur) < 0) cats.push(cur);
+    var curUnit = isNew ? (g('unit', '') || 'Packung') : g('unit', '');
+    if (curUnit && units.indexOf(curUnit) < 0) units.push(curUnit);
     var src = g('kcalSrc', null), literAuto = false;
     var body = (pre.notice ? '<p class="note" role="status">' + esc(pre.notice) + '</p>' : '') +
       // Fotos auslesen nur, wenn der Strichcode in keiner Datenbank gefunden wurde
@@ -671,12 +715,14 @@
       '<p class="hint" id="photoStatus" role="status" aria-live="polite"></p></fieldset>' : '') +
       field({ name: 'name', label: t('f_name'), required: true, value: g('name', ''), autofocus: !pre.focusQty, hint: t('hint_bls') }) +
       '<div id="blsBox" class="suggest"></div>' +
-      (isNew ? '<div class="pair">' + field({ name: 'qty', label: t('f_qty'), type: 'num', value: nv(pre.qty), autofocus: !!pre.focusQty }) +
+      (isNew ? '<div class="pair qtydate">' + field({ name: 'qty', label: t('f_qty_short'), type: 'num', value: nv(pre.qty), autofocus: !!pre.focusQty }) +
         field({ name: 'mhd', label: t('mhd_label'), type: 'date', value: pre.mhd || '' }) + '</div>'
         : (F(it, 'mhd', null) ? field({ name: 'mhd', label: t('f_mhd_legacy'), type: 'date', value: F(it, 'mhd', '') }) : '')) +
+      field({ name: 'lid', label: t('f_location'), type: 'select', value: lastLid || g('lid', ''), options: [['', t('f_none')]].concat(locs) }) +
       field({ name: 'category', label: t('f_category'), type: 'select', value: cur, options: [['', t('f_none')]].concat(cats.map(function (c) { return [c, c]; }), [['__newcat', t('cat_new')]]) }) +
       '<div id="newCatBox" hidden>' + field({ name: 'newcat', label: t('cat_new_label') }) + '</div>' +
-      '<div class="grid2">' + field({ name: 'unit', label: t('f_unit'), value: g('unit', ''), list: 'dl_unit' }) + datalist('dl_unit', units) +
+      '<div class="grid2"><div>' + field({ name: 'unit', label: t('f_unit'), type: 'select', value: curUnit, options: (curUnit ? [] : [['', t('f_none')]]).concat(units.map(function (u) { return [u, u]; }), [['__newunit', t('unit_new')]]) }) +
+      '<div id="newUnitBox" hidden>' + field({ name: 'newunit', label: t('unit_new_label'), hint: t('hint_unit_new') }) + '</div></div>' +
       '<div class="pair">' + field({ name: 'content', label: t('f_content'), type: 'num', value: nv(g('content', null)) }) +
       field({ name: 'contentUnit', label: t('f_contentUnit'), type: 'select', value: g('contentUnit', 'g') || 'g', options: [['g', 'g'], ['ml', 'ml']] }) + '</div></div>' +
       '<fieldset id="kcalBox"><legend>' + esc(t('energy')) + '</legend><div class="pair">' +
@@ -690,8 +736,6 @@
       '<div id="literBox">' + field({ name: 'liter', label: t('f_liter'), type: 'num', value: nv(g('liter', null)), hint: t('hint_optional_value') }) + '</div>' +
       '<div class="pair">' + field({ name: 'barcode', label: t('f_barcode'), type: 'int', value: g('barcode', '') || '' }) +
       '<div class="field"><span class="lbl-spacer" aria-hidden="true">&nbsp;</span><button type="button" class="btn" id="scanInForm">' + esc(t('scan_btn')) + '</button></div></div>' +
-      field({ name: 'lid', label: t('f_location'), type: 'select', value: g('lid', ''), options: [['', t('f_none')]].concat(locs) }) +
-
       field({ name: 'minStock', label: t('f_minStock'), type: 'num', value: nv(g('minStock', null)) }) +
       field({ name: 'usePerMonth', label: t('f_usePerMonth'), type: 'num', value: nv(g('usePerMonth', null)), hint: t('hint_usePerMonth') }) +
       // Austausch/Reinigung je Artikel (v0.4.0) nur noch anzeigen, wenn schon Werte gesetzt sind – neu über Lagerort-Aufgaben
@@ -702,13 +746,20 @@
       title: t(isNew ? 'item_new' : 'item_edit'), body: body,
       onInit: function (f) {
         var box = f.querySelector('#blsBox'), timer = null, el = function (n) { return f.elements[n]; };
+        var catAuto = !el('category').value; // Kategorie automatisch vorbelegen, solange nicht von Hand gewählt
+        function autoCat() {
+          if (!catAuto || !window.BLS) return;
+          if (el('name').value.trim().length < 3) return;
+          var gc = C.guessCategory('', el('name').value, BLS.items);
+          if (gc !== el('category').value) { el('category').value = gc; el('category').classList.add('autofill'); relevance(); preview(); }
+        }
         function preview() {
           var srcLine = f.querySelector('#srcLine');
           srcLine.textContent = src ? t('source', { s: src }) : (C.parseNumber(el('kcal100').value) !== null ? t('source', { s: t('src_manual') }) : '');
           var fake = { fields: { kcal: C.parseNumber(el('kcal').value), kcal100: C.parseNumber(el('kcal100').value), content: C.parseNumber(el('content').value),
-            contentUnit: el('content').value.trim() ? el('contentUnit').value : null, kcalBasis: el('kcalBasis').value, unit: el('unit').value } };
+            contentUnit: el('content').value.trim() ? el('contentUnit').value : null, kcalBasis: el('kcalBasis').value, unit: unitVal(f) } };
           Object.keys(fake.fields).forEach(function (k) { if (typeof fake.fields[k] === 'number' && isNaN(fake.fields[k])) fake.fields[k] = null; });
-          var k = C.kcalPerUnit(fake), p = f.querySelector('#kcalPreview'), unit = el('unit').value || t('per_unit');
+          var k = C.kcalPerUnit(fake), p = f.querySelector('#kcalPreview'), unit = unitVal(f) || t('per_unit');
           if (k !== null) p.textContent = t('kcal_calc', { k: num(Math.round(k)), u: unit });
           else if (fake.fields.kcal100 !== null && fake.fields.kcal100 > 0 && fake.fields.content !== null && fake.fields.contentUnit !== fake.fields.kcalBasis) p.textContent = t('kcal_basis_mismatch');
           else if (fake.fields.kcal100 !== null && fake.fields.content === null) p.textContent = t('kcal_need_content');
@@ -726,7 +777,7 @@
             return '<li><button type="button" class="sugg" data-bls="' + esc(r.code) + '">' + esc(r.name) + ' <span class="muted">· ' + esc(num(r.kcal100)) + ' kcal/100 g</span></button></li>';
           }).join('') + '</ul>' : '';
         }
-        el('name').addEventListener('input', function () { clearTimeout(timer); var v = el('name').value; timer = setTimeout(function () { showBls(v); }, 180); });
+        el('name').addEventListener('input', function () { clearTimeout(timer); var v = el('name').value; timer = setTimeout(function () { showBls(v); autoCat(); }, 180); });
         box.addEventListener('click', function (ev) {
           var b = ev.target.closest('[data-bls]'); if (!b) return;
           var r = BLS.items.filter(function (x) { return x[0] === b.dataset.bls; })[0]; if (!r) return;
@@ -735,13 +786,17 @@
           // Eingetipptes Suchwort durch die BLS-Bezeichnung ersetzen, wenn es nur deren Anfang ist (z. B. „Trin“ -> „Trinkwasser“)
           var typed = C.fold(el('name').value), short = C.blsShortName(r[1]);
           if (!typed || C.fold(short).indexOf(typed) === 0 || C.fold(r[1]).indexOf(typed) === 0) el('name').value = short;
-          if (!el('category').value) el('category').value = C.blsCategory(r[0], r[1]);
+          if (!el('category').value || catAuto) { el('category').value = C.blsCategory(r[0], r[1]) || el('category').value; relevance(); }
           if (el('contentUnit').value === 'ml' && r[2] > 0) toast(t('bls_ml_hint'));
           box.innerHTML = ''; preview(); el('content').focus();
         });
         el('kcal100').addEventListener('input', function () { src = null; preview(); });
         el('liter').addEventListener('input', function () { literAuto = false; });
-        ['kcal', 'content', 'unit'].forEach(function (n) { el(n).addEventListener('input', preview); });
+        ['kcal', 'content', 'newunit'].forEach(function (n) { el(n).addEventListener('input', preview); });
+        el('unit').addEventListener('change', function () {
+          var nb = f.querySelector('#newUnitBox'); nb.hidden = el('unit').value !== '__newunit';
+          if (!nb.hidden) el('newunit').focus(); preview();
+        });
         ['contentUnit', 'kcalBasis', 'category'].forEach(function (n) { el(n).addEventListener('change', preview); });
         function relevance() { // kcal nur bei Lebensmitteln/Getränken, Liter nur bei Trinkwasser/Getränken
           var c = el('category').value;
@@ -749,7 +804,8 @@
           f.querySelector('#literBox').hidden = !C.literRelevant(c);
         }
         el('category').addEventListener('change', relevance); relevance();
-        el('category').addEventListener('change', function () { // Kategorie direkt anlegen
+        el('category').addEventListener('change', function (ev) { // Kategorie direkt anlegen
+          catAuto = false;
           var nb = f.querySelector('#newCatBox'); nb.hidden = el('category').value !== '__newcat';
           if (!nb.hidden) el('newcat').focus();
         });
@@ -758,7 +814,7 @@
           var file = ev.target.files && ev.target.files[0]; ev.target.value = '';
           if (!file) return;
           var st = f.querySelector('#photoStatus'), filled = [];
-          function put(name, value, label) { if (value === null || value === undefined || value === '') return; el(name).value = value; el(name).classList.add('autofill'); if (filled.indexOf(label) < 0) filled.push(label); }
+          function put(name, value, label) { if (value === null || value === undefined || value === '') return; el(name).value = value; if (name === 'mhd') dateToParts(el(name)); el(name).classList.add('autofill'); if (filled.indexOf(label) < 0) filled.push(label); }
           st.textContent = t('ocr_running', { p: 0 });
           ocrFileData(file, 'label', function (p) { st.textContent = t('ocr_running', { p: Math.round(p * 100) }); }).then(function (d) {
             if (kind === 'front') {
@@ -771,7 +827,7 @@
               if (bk.mhd && !el('mhd').value) put('mhd', bk.mhd, t('fld_mhd'));
               if (bk.kcal && !el('kcal100').value) { el('kcal100').value = String(bk.kcal.kcal100).replace('.', ','); el('kcal100').classList.add('autofill'); if (bk.kcal.basis) el('kcalBasis').value = bk.kcal.basis; src = t('src_label'); filled.push(t('fld_kcal')); }
             }
-            if (!el('category').value) put('category', C.guessCategory(d.text, el('name').value, window.BLS ? BLS.items : null), t('fld_category'));
+            if (!el('category').value || catAuto) put('category', C.guessCategory(d.text, el('name').value, window.BLS ? BLS.items : null), t('fld_category'));
             relevance(); preview();
             st.textContent = filled.length ? t('photo_filled', { f: filled.join(', ') }) : d.text.replace(/\s/g, '').length > 20 ? t('photo_nomore') : t('photo_nothing');
           }).catch(function (e) { console.error(e); st.textContent = t('ocr_failed'); });
@@ -799,7 +855,7 @@
             preview(); el('kcal100').focus();
           }).catch(function (e) { console.error(e); st.textContent = t('ocr_failed'); });
         });
-        preview();
+        preview(); autoCat();
       },
       onSubmit: function (f) {
         var e = {}, name = val(f, 'name');
@@ -819,9 +875,10 @@
             if (existing) cat = existing; else { cat = nc; newCatOp = ['category.upsert', { cid: nid('c'), name: nc }]; }
           }
         }
+        if (val(f, 'unit') === '__newunit' && !unitVal(f)) e.newunit = t('err_required');
         var kcalOn = C.kcalRelevant(cat), literOn = C.literRelevant(cat);
         var content = optNum(f, 'content', e, true), k100 = kcalOn ? optNum(f, 'kcal100', e) : null;
-        var d = { iid: iid, name: name, category: cat === '__newcat' ? '' : cat, unit: val(f, 'unit'), lid: val(f, 'lid') || null, mhd: isNew ? null : (f.elements.mhd ? mhd : F(it, 'mhd', null)),
+        var d = { iid: iid, name: name, category: cat === '__newcat' ? '' : cat, unit: unitVal(f), lid: val(f, 'lid') || null, mhd: isNew ? null : (f.elements.mhd ? mhd : F(it, 'mhd', null)),
           kcal: kcalOn ? optNum(f, 'kcal', e) : null, liter: literOn ? optNum(f, 'liter', e) : null, minStock: optNum(f, 'minStock', e), usePerMonth: optNum(f, 'usePerMonth', e, true),
           exchangeMonths: f.elements.exchangeMonths ? optInt(f, 'exchangeMonths', e, 1, 240) : g('exchangeMonths', null),
           cleanMonths: f.elements.cleanMonths ? optInt(f, 'cleanMonths', e, 1, 240) : g('cleanMonths', null),
@@ -840,6 +897,7 @@
     }).then(function () { return created; });
   }
 
+  function unitVal(f) { var u = f.elements.unit.value; return u === '__newunit' ? (f.elements.newunit.value || '').trim().replace(/\s+/g, ' ') : u; }
   function batchLabel(bt, unit) { return num(bt.qty) + ' ' + unit + ' · ' + (bt.effMhd ? t('mhd_label') + ' ' + fmtDate(bt.effMhd) : t('no_mhd')); }
   function bookDialog(iid, kind, preset) {
     var it = state.items[iid]; if (!it || it.deleted) return;

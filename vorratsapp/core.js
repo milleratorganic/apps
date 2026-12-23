@@ -524,7 +524,7 @@
   }
   function usageStats(st, iid, today) {
     var outs = outsOf(st, iid), n = outs.length, now = endTs(today), minD = st.settings.adviceMinDays;
-    var r = { n: n, since: n ? outs[0].ts : null, spanDays: 0, longPerMonth: null, recentPerMonth: null, windowDays: null };
+    var r = { n: n, total: round9(outs.reduce(function (a, o) { return a + o.data.qty; }, 0)), since: n ? outs[0].ts : null, spanDays: 0, longPerMonth: null, recentPerMonth: null, windowDays: null };
     if (n < 2) return r;
     var span = (outs[n - 1].ts - outs[0].ts) / DAY;
     r.spanDays = span;
@@ -1103,7 +1103,7 @@
       photo_filled: 'Übernommen: {f} – bitte prüfen.', photo_nomore: 'Text erkannt, aber keine weiteren Angaben für leere Felder gefunden.', photo_nothing: 'Nichts Verwertbares erkannt. Näher heran, gerade und scharf fotografieren.',
       fld_name: 'Name', fld_content: 'Inhalt', fld_kcal: 'kcal', fld_category: 'Kategorie', fld_mhd: 'MHD', f_usePerMonth: 'Verbrauch pro Monat (optional)', hint_usePerMonth: 'In der Einheit des Artikels. Wird aus Entnahmen gelernt und zur Übernahme vorgeschlagen.',
       hint_out_open: 'Bitte beim Öffnen buchen, nicht beim Wegwerfen – so lernt die App den Verbrauch richtig.',
-      usage_label: 'Verbrauch', usage_set: 'eingestellt {v}/Monat', usage_learned: 'erfasst Ø {v}/Monat ({n} Entnahmen seit {since})', usage_few: 'erfasst: {n} Entnahmen – für einen Schnitt nötig: mind. 2 über {d} Tage',
+      usage_label: 'Verbrauch', usage_set: 'eingestellt {v}/Monat', usage_learned: 'erfasst Ø {v}/Monat ({n} seit {since}, zusammen {q})', usage_few: 'erfasst: {n}, zusammen {q} – für einen Schnitt nötig: mind. 2 Entnahmen über {d} Tage', outs_1: '1 Entnahme', outs_n: '{n} Entnahmen',
       months: '{n} Monate', supplies_title: 'Verbrauchsartikel', supplies_target_unset: 'Ziel in Monaten unter Haushalt festlegen.', supplies_below: '{n} Artikel unter Ziel ({m} Monate)', supplies_ok: 'Alle erreichen das Ziel ({m} Monate)',
       supplies_line: '{q} · {u}/Monat', usage_all: 'Alle anzeigen', target_months_use: 'Ziel Verbrauchsartikel: Vorrat für … Monate', target_months_use_hint: 'Für Artikel mit „Verbrauch pro Monat“, z. B. Seife, Medikamente. Leer = kein Ziel.',
       shop_need_target: 'für Ziel {m} Monate: {q}', s_adviceDev: 'Hinweis bei Abweichung ab … %', s_adviceDays: 'Verbrauch frühestens bewerten nach … Tagen',

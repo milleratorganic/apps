@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.9.8';
+  var APP_VERSION = '0.9.9';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -538,7 +538,7 @@
   }
   function usageFacts(it) {
     var u = C.usageStats(state, it.id, today()), set = F(it, 'usePerMonth', null), unit = F(it, 'unit', '');
-    var learned = u.longPerMonth !== null ? t('usage_learned', { v: num(round2(u.longPerMonth)) + ' ' + unit, n: u.n, since: fmtDateTs(u.since) }) : t('usage_few', { n: u.n, d: state.settings.adviceMinDays });
+    var learned = usageText(u, unit);
     return '<dt>' + esc(t('usage_label')) + '</dt><dd>' + (set !== null ? esc(t('usage_set', { v: num(set) + ' ' + unit })) + ' · ' + esc(t('months', { n: nf1.format(C.floor1(it.qty / set)) })) + '<br>' : '') +
       '<span class="muted small">' + esc(learned) + '</span></dd>';
   }
@@ -649,7 +649,7 @@
       '<section class="card"><h2>' + esc(t('usage_items')) + '</h2>' + (items.length ? '<ul class="list">' + items.map(function (x) {
         var unit = F(x.it, 'unit', ''), set = F(x.it, 'usePerMonth', null);
         return '<li><a class="row" href="#/item/' + encodeURIComponent(x.it.id) + '"><span class="grow"><strong>' + esc(F(x.it, 'name')) + '</strong><br><span class="muted small">' +
-          esc((x.u.longPerMonth !== null ? t('usage_learned', { v: num(round2(x.u.longPerMonth)) + ' ' + unit, n: x.u.n, since: fmtDateTs(x.u.since) }) : t('usage_few', { n: x.u.n, d: state.settings.adviceMinDays })) +
+          esc(usageText(x.u, unit) +
           (set !== null ? ' · ' + t('usage_set', { v: num(set) + ' ' + unit }) : '')) + '</span></span><span aria-hidden="true">›</span></a></li>';
       }).join('') + '</ul>' : '<p class="muted">' + esc(t('usage_none')) + '</p>') + '</section>' +
       (sp.length ? '<section class="card"><h2>' + esc(t('supplies_title')) + '</h2><ul class="list">' + sp.map(function (x) {
@@ -1090,6 +1090,12 @@
       body: '<p>' + esc(t('void_confirm', { b: txt, d: fmtDateTime(h.ts) })) + '</p>' + (it.qty !== undefined ? '<p class="muted">' + esc(t('void_effect')) + '</p>' : ''),
       onSubmit: function () { return commit([mk('op.void', { ref: ref })], t('void_ok')); }
     });
+  }
+
+  function usageText(u, unit) { // z. B. „erfasst: 1 Entnahme, zusammen 2 Packung“
+    var n = u.n === 1 ? t('outs_1') : t('outs_n', { n: u.n }), q = num(round2(u.total || 0)) + (unit ? ' ' + unit : '');
+    return u.longPerMonth !== null ? t('usage_learned', { v: num(round2(u.longPerMonth)) + (unit ? ' ' + unit : ''), n: n, since: fmtDateTs(u.since), q: q })
+      : t('usage_few', { n: n, q: q, d: state.settings.adviceMinDays });
   }
 
   function personForm(p) {

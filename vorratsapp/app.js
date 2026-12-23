@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.10.2';
+  var APP_VERSION = '0.10.3';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -1760,6 +1760,21 @@
   });
 
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function (e) { console.warn('SW', e); }); });
+    // Updates: sw.js nie aus dem HTTP-Cache prüfen; beim Zurückkehren in die App erneut prüfen;
+    // sobald die neue Version übernimmt, einmal neu laden (nicht während ein Dialog offen ist).
+    var hadCtrl = !!navigator.serviceWorker.controller, reloading = false;
+    function reloadWhenIdle() {
+      if (reloading) return;
+      if (document.getElementById('dlg').open || document.getElementById('scan').open) { setTimeout(reloadWhenIdle, 2000); return; }
+      reloading = true; location.reload();
+    }
+    navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtrl) reloadWhenIdle(); hadCtrl = true; });
+    window.addEventListener('load', function () {
+      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) {
+        function check() { reg.update().catch(function () {}); }
+        document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') check(); });
+        setInterval(check, 30 * 60 * 1000);
+      }).catch(function (e) { console.warn('SW', e); });
+    });
   }
 })();

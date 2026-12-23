@@ -1,12 +1,13 @@
 /* Service Worker: App vollständig offline. Version erhöhen, um den Cache zu erneuern. */
 var PREFIX = 'vorratsapp-';
-var CACHE = PREFIX + 'v0.10.2';
+var CACHE = PREFIX + 'v0.10.3';
 var ASSETS = ['./', 'index.html', 'app.css', 'app.js', 'core.js', 'barcode.js', 'bls.js', 'manifest.webmanifest', 'fuchs.svg', 'fuchs-192.png', 'fuchs-512.png', 'tests.html', 'tests.js'];
 // Texterkennung (ca. 9 MB): wird nach der Installation im Hintergrund geladen, Fehler blockieren den Start nicht.
 var OCR = ['vendor/ocr/tesseract.min.js', 'vendor/ocr/worker.min.js', 'vendor/ocr/lang/deu.traineddata.gz', 'vendor/ocr/core/tesseract-core-lstm.wasm.js', 'vendor/ocr/core/tesseract-core-simd-lstm.wasm.js'];
 
 self.addEventListener('install', function (e) {
-  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ASSETS); }).then(function () { return self.skipWaiting(); }));
+  // cache: 'reload' umgeht den HTTP-Cache des Browsers (GitHub Pages: 10 Min.), sonst landen alte Dateien im neuen Cache
+  e.waitUntil(caches.open(CACHE).then(function (c) { return c.addAll(ASSETS.map(function (u) { return new Request(u, { cache: 'reload' }); })); }).then(function () { return self.skipWaiting(); }));
 });
 // Nur eigene Caches löschen: andere Apps derselben Domain bleiben unberührt.
 self.addEventListener('activate', function (e) {

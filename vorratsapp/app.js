@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.9.7';
+  var APP_VERSION = '0.9.8';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -494,7 +494,7 @@
       '<dt>' + esc(t('f_location')) + '</dt><dd>' + esc(C.itemLids(it).map(locName).join(', ') || locName(null)) + '</dd>' +
       '<dt>' + esc(t('batches_label')) + '</dt><dd>' + batchList(it) + '</dd>' +
       '<dt>' + esc(t('f_content')) + '</dt><dd>' + (F(it, 'content', null) !== null ? esc(num(F(it, 'content')) + ' ' + F(it, 'contentUnit', '')) : '<span class="muted">' + esc(t('unknown')) + '</span>') + '</dd>' +
-      '<dt>' + esc(t('kcal100_label', { b: F(it, 'kcalBasis', 'g') })) + '</dt><dd>' + v(F(it, 'kcal100', null)) + (F(it, 'kcalSrc', null) ? '<br><span class="muted small">' + esc(t('source', { s: F(it, 'kcalSrc') })) + '</span>' : '') + '</dd>' +
+      '<dt>' + esc(t('kcal100_label', { b: F(it, 'kcalBasis', null) || (F(it, 'contentUnit', null) === 'ml' ? 'ml' : 'g') })) + '</dt><dd>' + v(F(it, 'kcal100', null)) + (F(it, 'kcalSrc', null) ? '<br><span class="muted small">' + esc(t('source', { s: F(it, 'kcalSrc') })) + '</span>' : '') + '</dd>' +
       '<dt>' + esc(t('kcal_label')) + '</dt><dd>' + v(C.kcalPerUnit(it) === null ? null : Math.round(C.kcalPerUnit(it))) + '<br><span class="muted small">' + esc(t('calc_title') + ': ' + calcText(it)) + '</span></dd>' +
       '<dt>' + esc(t('f_barcode')) + '</dt><dd>' + (F(it, 'barcode', null) ? esc(F(it, 'barcode')) : '<span class="muted">–</span>') + '</dd>' +
       '<dt>' + esc(t('liter_label')) + '</dt><dd>' + v(C.literPerUnit(it)) + (F(it, 'liter', null) === null && C.literPerUnit(it) !== null ? ' <span class="muted small">(' + esc(t('liter_derived')) + ')</span>' : '') + '</dd>' +
@@ -509,7 +509,8 @@
       '<section class="card"><h2>' + esc(t('history')) + '</h2>' + (hist.length ? '<ol class="list hist" reversed>' + hist.map(function (h) {
         var k = h.type.split('.')[1], txt = t('h_' + k, { q: num(h.data.qty) + ' ' + unit });
         var dev = h.device === device ? t('this_device') : t('h_device', { d: h.device });
-        return '<li><strong>' + esc(txt) + '</strong>' + (h.data.note ? ' – ' + esc(h.data.note) : '') + '<br><span class="muted">' + esc(fmtDateTime(h.ts) + ' · ' + dev) + '</span></li>';
+        return '<li class="histrow"><span class="grow"><strong>' + esc(txt) + '</strong>' + (h.data.note ? ' – ' + esc(h.data.note) : '') + '<br><span class="muted">' + esc(fmtDateTime(h.ts) + ' · ' + dev) + '</span></span>' +
+          '<button class="btn small" data-act="op-void" data-ref="' + esc(h.id) + '" data-iid="' + esc(iid) + '" aria-label="' + esc(t('void_btn') + ': ' + txt + ', ' + fmtDateTime(h.ts)) + '">' + esc(t('void_btn')) + '</button></li>';
       }).join('') + '</ol>' : '<p class="muted">' + esc(t('no_history')) + '</p>') + '</section>';
   }
 
@@ -1079,6 +1080,18 @@
     });
   }
 
+  // Buchung stornieren: Gegenbuchung im Journal (nichts wird gelöscht); Bestand und Verbrauch werden neu berechnet
+  function voidDialog(iid, ref) {
+    var it = state.items[iid], h = it && (it.history || []).filter(function (x) { return x.id === ref; })[0];
+    if (!h) return;
+    var txt = t('h_' + h.type.split('.')[1], { q: num(h.data.qty) + ' ' + F(it, 'unit', '') });
+    return openDialog({
+      title: t('void_title'), submitLabel: t('void_btn'), danger: true,
+      body: '<p>' + esc(t('void_confirm', { b: txt, d: fmtDateTime(h.ts) })) + '</p>' + (it.qty !== undefined ? '<p class="muted">' + esc(t('void_effect')) + '</p>' : ''),
+      onSubmit: function () { return commit([mk('op.void', { ref: ref })], t('void_ok')); }
+    });
+  }
+
   function personForm(p) {
     var isNew = !p, numv = function (k) { var x = F(p, k, null); return x === null ? '' : String(x).replace('.', ','); };
     return openDialog({
@@ -1587,6 +1600,7 @@
       case 'item-new': itemForm(null, { next: 'form' }); break;
       case 'scan-in': scanAndStore(); break;
       case 'scan-out': scanAndTake(); break;
+      case 'op-void': voidDialog(d.iid, d.ref); break;
       case 'receipt-book': receiptBook(); break;
       case 'receipt-all': if (ui.receipt) { ui.receipt.lines.forEach(function (l) { if (l.choice && l.choice !== '__ignore') l.checked = true; }); render(); } break;
       case 'receipt-discard': ui.receipt = null; location.hash = '#/stock'; break;

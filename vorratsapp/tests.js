@@ -545,6 +545,14 @@
     deepEq(r.liter.excludedExpired, ['Wasser']); deepEq(r.kcal.excludedExpired, ['Senf']);
   });
 
+  test('V1 Buchung stornieren: Bestand und Verbrauch ohne diese Buchung', function () {
+    var o1 = op('item.upsert', { iid: 'i1', name: 'Butter' }), o2 = op('stock.in', { iid: 'i1', qty: 16 }), o3 = op('stock.out', { iid: 'i1', qty: 2 }), o4 = op('stock.out', { iid: 'i1', qty: 1 });
+    var st = Core.computeState([o1, o2, o3, o4, op('op.void', { ref: o4.id })]);
+    eq(st.items.i1.qty, 14); eq(st.items.i1.history.length, 2);
+    var st2 = Core.computeState([o1, o2, o3, o4, op('op.void', { ref: o1.id })]); eq(st2.items.i1.deleted, false); // nur Lagerbuchungen
+    var v = op('op.void', { ref: o4.id }); eq(Core.computeState([o1, o2, o3, o4, v, v]).items.i1.qty, 14); // doppelt = einmal
+  });
+
   /* ---------- Open Food Facts / Mengen ---------- */
   test('O1 Mengenangaben', function () {
     deepEq(Core.parseQuantity('500 g'), { content: 500, unit: 'g', packs: 1 });

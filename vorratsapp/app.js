@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.10.1';
+  var APP_VERSION = '0.10.2';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -314,7 +314,7 @@
     } else {
       main = '<span class="big">' + (r.lowerBound ? '<small>' + esc(t('lower_bound')) + '</small> ' : '') + esc(daysText(r.days)) + '</span>' +
         (r.lowerBound ? ' ' + badge('b-warn', t('lower_bound_note')) : '');
-      sub.push(esc(t('need_per_day', { need: num(r.need) + ' ' + unit })) + ' · ' + esc(t('supply_total', { supply: num(r.dim === 'kcal' ? Math.round(r.supply) : Math.round(r.supply * 10) / 10) + ' ' + unit })));
+      sub.push(esc(t('need_per_day', { need: num(r.need) + ' ' + unit })) + ' · ' + esc(t('supply_total', { supply: num(r.dim === 'kcal' ? Math.round(r.supply) : Math.round(r.supply * 10) / 10) + ' ' + unit }) + massText(r)));
       if (r.target !== null) {
         var ts = r.meetsTarget === true ? 'target_met' : r.meetsTarget === false ? 'target_missed' : 'target_unknown';
         sub.push(esc(t('target', { n: r.target })) + ' – ' + esc(t(ts)));
@@ -334,6 +334,12 @@
         (extra.length ? '<ul class="sub">' + extra.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ul>' : '') + calc + '</details>' : '') + '</section>';
   }
 
+  function massText(r) { // Gewicht/Volumen der eingerechneten Lebensmittel, z. B. „ (120 kg · 15 l)“
+    if (r.dim !== 'kcal' || (!r.massG && !r.volMl)) return '';
+    var parts = [], f = function (v) { return num(v >= 100 ? Math.round(v) : Math.round(v * 10) / 10); };
+    if (r.massG) parts.push(f(r.massG / 1000) + ' kg'); if (r.volMl) parts.push(f(r.volMl / 1000) + ' l');
+    return ' (' + (r.massMissing ? t('supply_min') : '') + parts.join(' · ') + ')';
+  }
   function warningText(w, short) {
     if (w.kind === 'conflict') return t('w_conflict');
     var qp = w.qty ? num(w.qty) + ' ' + (w.unit || '') + ' ' : '';
@@ -807,10 +813,10 @@
       '<div class="grid2"><div>' + field({ name: 'unit', label: t('f_unit'), type: 'select', value: curUnit, options: (curUnit ? [] : [['', t('f_none')]]).concat(units.map(function (u) { return [u, u]; }), [['__newunit', t('unit_new')]]) }) +
       '<div id="newUnitBox" hidden>' + field({ name: 'newunit', label: t('unit_new_label'), hint: t('hint_unit_new') }) + '</div></div>' +
       '<div class="pair">' + field({ name: 'content', label: t('f_content'), type: 'num', value: nv(g('content', null)) }) +
-      field({ name: 'contentUnit', label: t('f_contentUnit'), type: 'select', value: g('contentUnit', 'g') || 'g', options: [['g', 'g'], ['ml', 'ml']] }) + '</div></div>' +
+      field({ name: 'contentUnit', label: t('f_contentUnit'), type: 'select', value: g('contentUnit', 'g') || 'g', options: [['g', 'g'], ['kg', 'kg'], ['ml', 'ml'], ['l', 'l']] }) + '</div></div>' +
       '<fieldset id="kcalBox"><legend>' + esc(t('energy')) + '</legend><div class="pair">' +
       field({ name: 'kcal100', label: t('f_kcal100'), type: 'num', value: nv(g('kcal100', null)) }) +
-      field({ name: 'kcalBasis', label: t('f_basis'), type: 'select', value: g('kcalBasis', null) || g('contentUnit', 'g') || 'g', options: [['g', t('per100g')], ['ml', t('per100ml')]] }) + '</div>' +
+      field({ name: 'kcalBasis', label: t('f_basis'), type: 'select', value: g('kcalBasis', null) || ({ kg: 'g', l: 'ml' }[g('contentUnit', 'g')] || g('contentUnit', 'g')) || 'g', options: [['g', t('per100g')], ['ml', t('per100ml')]] }) + '</div>' +
       '<p class="hint" id="srcLine"></p>' +
       '<div class="btnrow"><label class="btn" for="labelPhoto">' + esc(t('label_photo')) + '</label><input type="file" id="labelPhoto" class="visually-hidden-file" accept="image/*" capture="environment"></div>' +
       '<p class="hint" id="ocrStatus" role="status" aria-live="polite"></p>' +
@@ -851,12 +857,12 @@
           Object.keys(fake.fields).forEach(function (k) { if (typeof fake.fields[k] === 'number' && isNaN(fake.fields[k])) fake.fields[k] = null; });
           var k = C.kcalPerUnit(fake), p = f.querySelector('#kcalPreview'), unit = unitVal(f) || t('per_unit');
           if (k !== null) p.textContent = t('kcal_calc', { k: num(Math.round(k)), u: unit });
-          else if (fake.fields.kcal100 !== null && fake.fields.kcal100 > 0 && fake.fields.content !== null && fake.fields.contentUnit !== fake.fields.kcalBasis) p.textContent = t('kcal_basis_mismatch');
+          else if (fake.fields.kcal100 !== null && fake.fields.kcal100 > 0 && fake.fields.content !== null && ({ kg: 'g', l: 'ml' }[fake.fields.contentUnit] || fake.fields.contentUnit) !== fake.fields.kcalBasis) p.textContent = t('kcal_basis_mismatch');
           else if (fake.fields.kcal100 !== null && fake.fields.content === null) p.textContent = t('kcal_need_content');
           else p.textContent = t('kcal_unknown');
           // Trinkwasser: Liter je Einheit aus dem Inhalt in ml
           var c = C.parseNumber(el('content').value);
-          if (el('category').value === 'Trinkwasser' && el('contentUnit').value === 'ml' && c > 0 && (literAuto || !el('liter').value)) {
+          if (el('category').value === 'Trinkwasser' && (el('contentUnit').value === 'ml' || el('contentUnit').value === 'l') && c > 0 && (literAuto || !el('liter').value)) {
             el('liter').value = String(Math.round(c) / 1000).replace('.', ','); literAuto = true;
           }
         }
@@ -877,7 +883,7 @@
           var typed = C.fold(el('name').value), short = C.blsShortName(r[1]);
           if (!typed || C.fold(short).indexOf(typed) === 0 || C.fold(r[1]).indexOf(typed) === 0) el('name').value = short;
           if (!el('category').value || catAuto) { el('category').value = C.blsCategory(r[0], r[1]) || el('category').value; relevance(); }
-          if (el('contentUnit').value === 'ml' && r[2] > 0) toast(t('bls_ml_hint'));
+          if ((el('contentUnit').value === 'ml' || el('contentUnit').value === 'l') && r[2] > 0) toast(t('bls_ml_hint'));
           box.innerHTML = ''; preview(); el('content').focus();
         });
         el('kcal100').addEventListener('input', function () { src = null; preview(); });

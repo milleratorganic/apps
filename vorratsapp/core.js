@@ -67,7 +67,7 @@
       name: function (v) { return isStr(v, 200); }, category: function (v) { return isStr(v, 100); }, unit: function (v) { return isStr(v, 40); },
       lid: function (v) { return isNullOr(v, isId); }, mhd: function (v) { return isNullOr(v, isDate); },
       kcal: function (v) { return isNullOr(v, isNonNeg); }, liter: function (v) { return isNullOr(v, isNonNeg); }, minStock: function (v) { return isNullOr(v, isNonNeg); },
-      content: function (v) { return isNullOr(v, isPos); }, contentUnit: isUnit, kcal100: function (v) { return isNullOr(v, isNonNeg); }, kcalBasis: isUnit,
+      content: function (v) { return isNullOr(v, isPos); }, contentUnit: isCUnit, kcal100: function (v) { return isNullOr(v, isNonNeg); }, kcalBasis: isUnit,
       exchangeMonths: isMonths, cleanMonths: isMonths, usePerMonth: function (v) { return isNullOr(v, isPos); },
       kcalSrc: function (v) { return isNullOr(v, function (x) { return isStr(x, 200); }); }, barcode: function (v) { return v === null || (typeof v === 'string' && /^\d{8,14}$/.test(v)); }
     },
@@ -84,6 +84,7 @@
   function keyLid(k) { return k.split('@')[1] || null; }
   function isMonths(v) { return v === null || (Number.isInteger(v) && v >= 1 && v <= 240); }
   function isUnit(v) { return v === null || v === 'g' || v === 'ml'; }
+  function isCUnit(v) { return isUnit(v) || v === 'kg' || v === 'l'; } // Inhalt auch in kg/l
   var SETTING_RULES = {
     targetDays: function (v) { return v === null || (Number.isInteger(v) && v >= 1 && v <= 3650); },
     targetDaysWater: function (v) { return v === null || (Number.isInteger(v) && v >= 1 && v <= 3650); },
@@ -287,7 +288,7 @@
   var MEASURE_UNITS = { g: [1, 'g'], gramm: [1, 'g'], kg: [1000, 'g'], kilogramm: [1000, 'g'], ml: [1, 'ml'], milliliter: [1, 'ml'], l: [1000, 'ml'], liter: [1000, 'ml'], ltr: [1000, 'ml'] };
   function contentOf(it) {
     var c = F(it, 'content', null), cu = F(it, 'contentUnit', null);
-    if (c !== null && cu) return { content: c, unit: cu, from: 'content' };
+    if (c !== null && cu) return cu === 'kg' ? { content: round9(c * 1000), unit: 'g', from: 'content' } : cu === 'l' ? { content: round9(c * 1000), unit: 'ml', from: 'content' } : { content: c, unit: cu, from: 'content' };
     var m = MEASURE_UNITS[String(F(it, 'unit', '')).trim().toLowerCase()];
     return m ? { content: m[0], unit: m[1], from: 'unit' } : null;
   }
@@ -321,7 +322,9 @@
     var u = String(F(it, 'unit', '')).trim().toLowerCase();
     if (u === 'l' || u === 'liter' || u === 'ltr') return 1;
     if (u === 'ml' || u === 'milliliter') return 0.001;
-    if (F(it, 'contentUnit', null) === 'ml' && F(it, 'content', null) !== null) return round9(F(it, 'content') / 1000);
+    var cu = F(it, 'contentUnit', null), c = F(it, 'content', null);
+    if (c !== null && cu === 'ml') return round9(c / 1000);
+    if (c !== null && cu === 'l') return c;
     return null;
   }
 
@@ -494,7 +497,7 @@
   function reach(st, today) {
     var persons = active(st.persons), items = active(st.items), res = {};
     ['kcal', 'liter'].forEach(function (dim) {
-      var r = { dim: dim, status: 'ok', reason: null, days: null, need: null, supply: 0, lowerBound: false,
+      var r = { dim: dim, status: 'ok', reason: null, days: null, need: null, supply: 0, massG: 0, volMl: 0, massMissing: 0, lowerBound: false,
         unrated: [], conflicts: [], excludedExpired: [], missingPersons: [], target: dim === 'kcal' ? st.settings.targetDays : st.settings.targetDaysWater, meetsTarget: null };
       if (persons.length === 0) { r.status = 'not_ratable'; r.reason = 'no_persons'; }
       else {
@@ -523,6 +526,7 @@
         if (v === null) { r.unrated.push(name); return; }
         rated++;
         r.supply = round9(r.supply + usable * v);
+        if (dim === 'kcal') { var co = contentOf(it); if (co) { if (co.unit === 'g') r.massG += usable * co.content; else r.volMl += usable * co.content; } else r.massMissing++; }
       });
       if (r.status === 'ok' && rated === 0 && r.unrated.length > 0) { r.status = 'not_ratable'; r.reason = 'no_values'; }
       if (r.status === 'ok') {
@@ -1154,7 +1158,7 @@
       no_tasks: 'Keine Aufgaben. Z. B. „Reinigen“ alle 12 Monate oder „Wasser tauschen“ alle 6 Monate.', tasks_hint: 'Intervalle selbst festlegen.',
       confirm_delete_task: 'Aufgabe „{name}“ löschen?', task_hist: 'erledigt am {d}', tasks_due: '{n} fällig',
       w_taskOverdue: 'überfällig seit {n} Tagen', w_taskSoon: 'fällig in {n} Tagen', w_taskUnknown: 'Datum der letzten Erledigung eintragen',
-      f_content: 'Inhalt je Einheit', f_contentUnit: 'Maß', energy: 'Energie', f_kcal100: 'kcal je 100', f_basis: 'Bezug', per100g: 'je 100 g', per100ml: 'je 100 ml',
+      f_content: 'Inhalt je Einheit', f_contentUnit: 'Maß', supply_mass: '{p}{v}', supply_min: 'mind. ', energy: 'Energie', f_kcal100: 'kcal je 100', f_basis: 'Bezug', per100g: 'je 100 g', per100ml: 'je 100 ml',
       f_kcal_override: 'kcal je Einheit festlegen (optional)', hint_kcal_override: 'Nur ausfüllen, wenn der Wert abweichend festgelegt werden soll. Leer = aus Inhalt berechnet.',
       hint_bls: 'Beim Tippen werden Lebensmittel aus dem Bundeslebensmittelschlüssel vorgeschlagen.', bls_pick: 'Standardwert übernehmen (BLS 4.0, je 100 g):',
       bls_ml_hint: 'BLS-Werte gelten je 100 g. Bei Inhalt in ml wird nicht umgerechnet – Wert vom Etikett verwenden.',

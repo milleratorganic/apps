@@ -326,7 +326,7 @@
     eq(Core.kcalSuspect(a), null);
   });
   test('K3 Format: neue Felder validiert; v1-Backup wird angenommen; zu neue Version abgelehnt', function () {
-    ok(!Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'item.upsert', data: { iid: 'i', contentUnit: 'kg' } }));
+    ok(!Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'item.upsert', data: { iid: 'i', contentUnit: 'oz' } })); ok(Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'item.upsert', data: { iid: 'i', contentUnit: 'kg' } }));
     ok(!Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'item.upsert', data: { iid: 'i', barcode: '12ab' } }));
     ok(Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'alias.set', data: { key: 'BUTTER', iid: null } }));
     var b1 = backupOf(item('i', 'Reis', 3)); b1.version = 1;
@@ -563,6 +563,18 @@
     var w = Core.warnings(mk(100, '2027-02-23'), '2026-12-23').map(function (x) { return x.kind; }); ok(w.indexOf('eatOver') >= 0);
     var none = Core.computeState([op('item.upsert', { iid: 'i1', name: 'X' }), op('stock.in', { iid: 'i1', qty: 100, mhd: '2027-01-30' })]);
     eq(Core.eatPlan(none, '2026-12-23').length, 0);                          // ohne bekannten Verbrauch keine Rechnung
+  });
+
+  test('K9 Inhalt in kg/l; Vorrat mit Gewicht/Volumen', function () {
+    var it = function (f) { return { fields: f }; };
+    eq(Core.kcalPerUnit(it({ content: 2.5, contentUnit: 'kg', kcal100: 350, kcalBasis: 'g' })), 8750);
+    eq(Core.kcalPerUnit(it({ content: 1.5, contentUnit: 'l', kcal100: 40, kcalBasis: 'ml' })), 600);
+    eq(Core.literPerUnit(it({ category: 'Trinkwasser', content: 1.5, contentUnit: 'l' })), 1.5);
+    var st = Core.computeState([op('person.upsert', { pid: 'p', name: 'A', kcal: 2000, liter: 2 }),
+      op('item.upsert', { iid: 'a', name: 'Reis', content: 1, contentUnit: 'kg', kcal100: 350, kcalBasis: 'g' }), op('stock.in', { iid: 'a', qty: 5 }),
+      op('item.upsert', { iid: 'b', name: 'Milch', content: 1, contentUnit: 'l', kcal100: 64, kcalBasis: 'ml' }), op('stock.in', { iid: 'b', qty: 6 }),
+      op('item.upsert', { iid: 'c', name: 'Dose', kcal: 400 }), op('stock.in', { iid: 'c', qty: 2 })]);
+    var r = Core.reach(st, '2026-12-23').kcal; eq(r.massG, 5000); eq(r.volMl, 6000); eq(r.massMissing, 1);
   });
 
   /* ---------- Open Food Facts / Mengen ---------- */

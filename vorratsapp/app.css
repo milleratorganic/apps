@@ -193,3 +193,7 @@ details.photos { border: 1px solid var(--line); border-radius: 10px; padding: 4p
 .histrow .btn { flex: 0 0 auto; }
 
 .banner.bad { background: var(--bad-bg); color: var(--bad-fg); }
+
+/* Aufklappbares in Übersichtskarten (v0.10.1) */
+details.more summary { min-height: var(--tap); font-size: .95rem; color: var(--muted); }
+details.more[open] summary { color: inherit; }

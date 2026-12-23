@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.10.0';
+  var APP_VERSION = '0.10.1';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -326,11 +326,15 @@
     if (r.excludedExpired.length) sub.push(esc(t('expired_excluded', { names: r.excludedExpired.join(', ') })));
     if (r.season) sub.push(esc(t('season_note', { d: daysText(r.plainDays) })));
     if (r.dim === 'kcal') { var ku = C.kcalUsage(state, today()); if (ku.longPerDay !== null) sub.push(esc(t('kcal_used', { k: num(Math.round(ku.longPerDay)) }))); }
+    // Übersicht: nur das Wichtigste (Bedarf/Vorrat, Ziel bzw. Grund); alles Weitere aufklappbar unter „Mehr“
+    var keep = r.status === 'not_ratable' ? 1 : 2, extra = sub.slice(keep), calc = r.dim === 'kcal' ? calcDetails() : '';
     return '<section class="card reach ' + cls + '" aria-label="' + esc(t('reach_title') + ' ' + title) + '"><h2>' + esc(title) + '</h2><p>' + main + '</p><ul class="sub">' +
-      sub.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ul>' + (r.dim === 'kcal' ? calcDetails() : '') + '</section>';
+      sub.slice(0, keep).map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ul>' +
+      (extra.length || calc ? '<details class="more"><summary>' + esc(t('more_details')) + (extra.length ? ' <span class="count">' + extra.length + '</span>' : '') + '</summary>' +
+        (extra.length ? '<ul class="sub">' + extra.map(function (s) { return '<li>' + s + '</li>'; }).join('') + '</ul>' : '') + calc + '</details>' : '') + '</section>';
   }
 
-  function warningText(w) {
+  function warningText(w, short) {
     if (w.kind === 'conflict') return t('w_conflict');
     var qp = w.qty ? num(w.qty) + ' ' + (w.unit || '') + ' ' : '';
     if (w.kind === 'expired') return qp + (w.days === 0 ? t('w_expired0') : t('w_expired', { n: -w.days }));
@@ -338,7 +342,7 @@
     if (w.kind === 'belowMin') return t('w_belowMin', { qty: num(w.qty), min: num(w.min) });
     if (w.kind === 'eatOver' || w.kind === 'eatSoon') {
       var u = w.unit ? ' ' + w.unit : '';
-      return t('w_' + w.kind, { q: num(round2(w.cum)) + u, d: fmtDate(w.mhd), r: rateText(w.perMonth, w.unit), s: num(Math.ceil(w.surplus)) + u,
+      return t('w_' + w.kind + (short ? '_s' : ''), { q: num(round2(w.cum)) + u, d: fmtDate(w.mhd), r: rateText(w.perMonth, w.unit), s: num(Math.ceil(w.surplus)) + u,
         n: w.needPerMonth === null ? '–' : rateText(w.needPerMonth, w.unit), w: daysText(Math.max(0, Math.floor(w.slack))) });
     }
     if (w.kind.indexOf('task') === 0) return t('w_' + w.kind, { n: w.days === null ? '' : Math.abs(w.days) });
@@ -413,11 +417,16 @@
   function vOverview() {
     var r = C.reach(state, today()), w = C.warnings(state, today());
     var warnCard = '<section class="card"><h2>' + esc(t('warnings_title')) + ' <span class="count">' + w.length + '</span></h2>' +
-      (w.length ? '<ul class="list">' + w.map(function (x) {
-        var cls = x.kind === 'conflict' ? 'b-conflict' : (x.kind === 'expired' || x.kind === 'careOverdue' || x.kind === 'taskOverdue' || x.kind === 'eatOver') ? 'b-bad' : 'b-warn';
-        var href = x.lid ? '#/location/' + encodeURIComponent(x.lid) : '#/item/' + encodeURIComponent(x.iid);
-        return '<li><a class="row" href="' + href + '"><span class="dot ' + cls + '" aria-hidden="true"></span><span class="grow"><strong>' + esc(x.name) + '</strong><br><span class="muted">' + esc(warningText(x)) + '</span></span><span aria-hidden="true">›</span></a></li>';
-      }).join('') + '</ul>' : '<p class="muted">' + esc(t('no_warnings')) + '</p>') + '</section>';
+      (w.length ? (function () {
+        var row = function (x) {
+          var cls = x.kind === 'conflict' ? 'b-conflict' : (x.kind === 'expired' || x.kind === 'careOverdue' || x.kind === 'taskOverdue' || x.kind === 'eatOver') ? 'b-bad' : 'b-warn';
+          var href = x.lid ? '#/location/' + encodeURIComponent(x.lid) : '#/item/' + encodeURIComponent(x.iid);
+          return '<li><a class="row" href="' + href + '"><span class="dot ' + cls + '" aria-hidden="true"></span><span class="grow"><strong>' + esc(x.name) + '</strong><br><span class="muted">' + esc(warningText(x, true)) + '</span></span><span aria-hidden="true">›</span></a></li>';
+        };
+        var N = 5; // die dringendsten zuerst, Rest aufklappbar
+        return '<ul class="list">' + w.slice(0, N).map(row).join('') + '</ul>' +
+          (w.length > N ? '<details class="more"><summary>' + esc(t('show_all_n', { n: w.length - N })) + '</summary><ul class="list">' + w.slice(N).map(row).join('') + '</ul></details>' : '');
+      })() : '<p class="muted">' + esc(t('no_warnings')) + '</p>') + '</section>';
     // Reihenfolge: was zu tun ist zuerst (Warnungen), dann Reichweiten; ohne Warnungen erst die Reichweiten
     return '<p class="brand">' + esc(t('appName')) + '</p><h1 tabindex="-1">' + esc(t('nav_overview')) + '</h1>' + backupBanner() +
       adviceCard() + (w.length ? warnCard : '') + '<h2 class="sr-only">' + esc(t('reach_title')) + '</h2>' + reachCard(r.kcal) + reachCard(r.liter) + suppliesCard() + (w.length ? '' : warnCard);

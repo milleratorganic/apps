@@ -1057,6 +1057,7 @@
       w_expiring: 'läuft in {n} Tagen ab', w_expiring0: 'läuft heute ab', w_belowMin: 'unter Mindestbestand ({qty} von {min})',
       w_eatOver: 'Zu viel bis MHD {d}: {q} – bei {r} verfallen ca. {s}. Nötig wären {n}.',
       w_eatSoon: 'Jetzt regelmäßig verbrauchen: {q} bis MHD {d} – bei {r} bleiben nur {w} Puffer.',
+      w_eatOver_s: 'Zu viel bis MHD {d} – ca. {s} verfallen', w_eatSoon_s: 'Bis MHD {d} nur knapp – regelmäßig verbrauchen', more_details: 'Mehr', show_all_n: '{n} weitere anzeigen',
       per_week: '{v}/Woche', per_month: '{v}/Monat',
       backup_hint: 'Letzter Export: {when}. Bitte Backup erstellen.', backup_never: 'Noch kein Export. Bitte Backup erstellen.', backup_now: 'Jetzt exportieren',
       st_conflict: 'Bestandskonflikt', st_expired: 'Abgelaufen', st_expiring: 'Bald ablaufend', st_belowMin: 'Unter Mindestbestand', st_empty: 'Leer',

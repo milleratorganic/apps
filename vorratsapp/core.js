@@ -1127,7 +1127,7 @@
       f_barcode: 'Strichcode (EAN)', err_barcode: 'Ungültiger Strichcode (Prüfziffer).', err_barcode_dup: 'Dieser Strichcode gehört bereits zu einem anderen Artikel.',
       label_photo: 'Nährwerttabelle fotografieren', label_found: 'Erkannt: {k} kcal je {b} – bitte prüfen.', label_none: 'Kein kcal-Wert erkannt. Bitte von Hand eintragen.', basis_unknown: '100 g/ml (Bezug prüfen)',
       ocr_running: 'Texterkennung läuft … {p} %', ocr_failed: 'Texterkennung fehlgeschlagen. Beim ersten Mal ist eine Internetverbindung nötig.', ocr_first_hint: 'Beim ersten Mal werden die Erkennungsdaten (ca. 5 MB) geladen.',
-      scan_btn: 'Scannen', scan_in: 'Scannen & einlagern', scan_title: 'Strichcode scannen', scan_starting: 'Kamera wird gestartet …', scan_hint: 'Strichcode waagerecht ins Bild halten.',
+      scan_btn: 'Scannen', scan_in: 'Scannen & einlagern', scan_out: 'Scannen & verbrauchen', take_next: 'Entnehmen & nächster', book_next: 'Einlagern & nächster', take_title: 'Verbrauch buchen', take_unknown: 'Kein Artikel mit Strichcode {c} im Bestand.', take_empty: '{n} ist nicht mehr im Bestand.', take_store_instead: 'Stattdessen einlagern', scan_title: 'Strichcode scannen', scan_starting: 'Kamera wird gestartet …', scan_hint: 'Strichcode waagerecht ins Bild halten.',
       scan_nocam: 'Kamera nicht verfügbar. Foto aufnehmen oder Nummer eingeben.', scan_photo: 'Foto aufnehmen', scan_photo_running: 'Foto wird ausgewertet …',
       scan_photo_fail: 'Kein Strichcode erkannt. Näher heran, scharf und waagerecht fotografieren oder Nummer eingeben.', scan_manual: 'Nummer eingeben',
       lookup_running: 'Produkt wird gesucht …', lookup_local: 'Daten aus einem früheren Artikel übernommen.', lookup_off: 'Daten von {db} – bitte prüfen.',

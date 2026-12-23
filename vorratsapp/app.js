@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.9.6';
+  var APP_VERSION = '0.9.7';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -206,6 +206,7 @@
       var res = o.onSubmit ? o.onSubmit(form) : true;
       Promise.resolve(res).then(function (r) {
         if (r && typeof r === 'object') {
+          if (o.onError) o.onError(r);
           var first = null;
           Object.keys(r).forEach(function (k) {
             var e = form.querySelector('#f_' + k + '_e'), inp = form.querySelector('#f_' + k + '_d') || form.querySelector('#f_' + k);
@@ -423,6 +424,7 @@
         return '<option value="' + o[0] + '"' + (stockSort() === o[0] ? ' selected' : '') + '>' + esc(o[1]) + '</option>'; }).join('') + '</select></div>' +
       '<div class="btnrow"><button class="btn primary" data-act="scan-in">' + esc(t('scan_in')) + '</button>' +
       '<label class="btn primary" for="receiptFile">' + esc(t('receipt_btn')) + '</label><input type="file" id="receiptFile" class="visually-hidden-file" accept="image/*" capture="environment"></div>' +
+      '<button class="btn primary wide" data-act="scan-out">' + esc(t('scan_out')) + '</button>' +
       '<button class="btn wide" data-act="item-new">+ ' + esc(t('add_item')) + '</button>' +
       '<div id="stocklist">' + stockList() + '</div>';
   }
@@ -1034,9 +1036,10 @@
       }
     });
   }
-  function bookDialog(iid, kind, preset) {
+  function bookDialog(iid, kind, preset, opts) {
     var it = state.items[iid]; if (!it || it.deleted) return;
-    var unit = F(it, 'unit', ''), bts = it.batches || [], frzGet = null;
+    opts = opts || {};
+    var unit = F(it, 'unit', ''), bts = it.batches || [], frzGet = null, next = false, camPre = null;
     var batchOpts = bts.map(function (bt, i) { return [String(i), batchLabel(bt, unit)]; });
     var body = '<p class="muted">' + esc(F(it, 'name')) + ' – ' + esc(t('qty_label')) + ': ' + esc(num(it.qty) + ' ' + unit) + '</p>' +
       field({ name: 'qty', label: (kind === 'correct' ? t('f_counted') : t('f_amount')) + (unit ? ' (' + unit + ')' : ''), type: 'num', required: true, value: preset ? String(preset).replace('.', ',') : '', autofocus: true }) +
@@ -1047,6 +1050,8 @@
       field({ name: 'note', label: t('f_note'), value: '' }) + (kind === 'out' ? '<p class="hint">' + esc(t('hint_out_open')) + '</p>' : '');
     return openDialog({
       title: t('b_' + kind), body: body, submitLabel: t('b_' + kind),
+      extraLabel: opts.next ? t(kind === 'out' ? 'take_next' : 'book_next') : null,
+      onExtra: function () { next = true; if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) { camPre = camRequest(); camPre.catch(function () {}); } },
       onInit: function (f) { if (kind === 'in') frzGet = wireFreezeIntake(f, function () { return F(it, 'name', ''); }, function () { return F(it, 'category', ''); }); },
       onSubmit: function (f) {
         var e = {}, q = C.parseNumber(val(f, 'qty')), sel = f.elements.batch ? val(f, 'batch') : null, bt = sel !== null && /^\d+$/.test(sel) ? bts[Number(sel)] : null;
@@ -1065,7 +1070,12 @@
         if (kind === 'correct' && !bt && bts.length === 1) { d.mhd = bts[0].mhd; if (bts[0].lid) d.lid = bts[0].lid; } // nur eine Charge: diese korrigieren
         if (note) d.note = note;
         return commit([mk('stock.' + kind, d)], t('booked_ok'));
-      }
+      },
+      onError: function () { next = false; stopCam(camPre); camPre = null; }
+    }).then(function (ok) {
+      if (ok && next) setTimeout(function () { (opts.next === 'scanout' ? scanAndTake : scanAndStore)(camPre); }, 0);
+      else stopCam(camPre);
+      return ok;
     });
   }
 
@@ -1343,7 +1353,7 @@
     return scanBarcode(camPre).then(function (code) {
       if (!code) return;
       var known = C.active(state.items).filter(function (x) { return F(x, 'barcode', null) === code; })[0];
-      if (known) return bookDialog(known.id, 'in');
+      if (known) return bookDialog(known.id, 'in', null, { next: 'scan' });
       toast(t('lookup_running'));
       return lookupProduct(code).then(function (res) {
         var pre = { barcode: code, focusQty: true, stay: true, unit: 'Packung', next: 'scan' };
@@ -1353,6 +1363,21 @@
         pre.notice = (pre.notice ? pre.notice + ' ' : '') + t('lookup_' + res.source, { db: res.db || '' }) + (res.checked ? ' (' + res.checked.join(' · ') + ', ' + t('db_code', { c: code }) + ')' : '');
         return itemForm(null, pre);
       });
+    });
+  }
+
+  // Verbrauch per Strichcode: Artikel suchen, Entnahme mit Menge 1 vorbelegen
+  function scanAndTake(camPre) {
+    return scanBarcode(camPre).then(function (code) {
+      if (!code) return;
+      var hits = C.active(state.items).filter(function (x) { return F(x, 'barcode', null) === code; });
+      var known = hits.filter(function (x) { return x.qty > 0; })[0] || hits[0];
+      if (known && known.qty > 0) return bookDialog(known.id, 'out', 1, { next: 'scanout' });
+      return openDialog({
+        title: t('take_title'), submitLabel: t('take_store_instead'),
+        body: '<p>' + esc(known ? t('take_empty', { n: F(known, 'name') }) : t('take_unknown', { c: code })) + '</p>',
+        onSubmit: function () { return true; }
+      }).then(function (ok) { if (ok) { if (known) return bookDialog(known.id, 'in', null, { next: 'scan' }); return scanAndStore(); } });
     });
   }
 
@@ -1561,6 +1586,7 @@
     switch (a) {
       case 'item-new': itemForm(null, { next: 'form' }); break;
       case 'scan-in': scanAndStore(); break;
+      case 'scan-out': scanAndTake(); break;
       case 'receipt-book': receiptBook(); break;
       case 'receipt-all': if (ui.receipt) { ui.receipt.lines.forEach(function (l) { if (l.choice && l.choice !== '__ignore') l.checked = true; }); render(); } break;
       case 'receipt-discard': ui.receipt = null; location.hash = '#/stock'; break;

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.9.9';
+  var APP_VERSION = '0.10.0';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -336,10 +336,19 @@
     if (w.kind === 'expired') return qp + (w.days === 0 ? t('w_expired0') : t('w_expired', { n: -w.days }));
     if (w.kind === 'expiring') return qp + (w.days === 0 ? t('w_expiring0') : t('w_expiring', { n: w.days }));
     if (w.kind === 'belowMin') return t('w_belowMin', { qty: num(w.qty), min: num(w.min) });
+    if (w.kind === 'eatOver' || w.kind === 'eatSoon') {
+      var u = w.unit ? ' ' + w.unit : '';
+      return t('w_' + w.kind, { q: num(round2(w.cum)) + u, d: fmtDate(w.mhd), r: rateText(w.perMonth, w.unit), s: num(Math.ceil(w.surplus)) + u,
+        n: w.needPerMonth === null ? '–' : rateText(w.needPerMonth, w.unit), w: daysText(Math.max(0, Math.floor(w.slack))) });
+    }
     if (w.kind.indexOf('task') === 0) return t('w_' + w.kind, { n: w.days === null ? '' : Math.abs(w.days) });
     return t('w_' + w.kind + '_' + w.care, { n: w.days === null ? '' : Math.abs(w.days) });
   }
 
+  function rateText(perMonth, unit) { // ab 1 pro Woche in Wochen, sonst pro Monat
+    var wk = perMonth / (365.25 / 12) * 7, u = unit ? ' ' + unit : '';
+    return wk >= 0.95 ? t('per_week', { v: num(Math.round(wk * 10) / 10) + u }) : t('per_month', { v: num(Math.round(perMonth * 10) / 10) + u });
+  }
   function backupBanner() {
     if (!ops.length) return '';
     var last = meta.lastExport, days = last ? Math.floor((Date.now() - last) / 86400000) : null;
@@ -396,21 +405,22 @@
     return '<section class="card reach ' + (tg === null ? '' : below ? 'bad' : 'good') + '"><h2>' + esc(t('supplies_title')) + '</h2>' +
       '<p class="muted">' + esc(tg === null ? t('supplies_target_unset') : below ? t('supplies_below', { n: below, m: tg }) : t('supplies_ok', { m: tg })) + '</p><ul class="list">' +
       sp.slice(0, 5).map(function (x) {
-        return '<li><a class="row" href="#/item/' + encodeURIComponent(x.iid) + '"><span class="grow">' + esc(x.name) + '<br><span class="muted small">' + esc(t('supplies_line', { q: num(x.qty) + ' ' + x.unit, u: num(x.perMonth) + ' ' + x.unit })) + '</span></span>' +
+        return '<li><a class="row" href="#/item/' + encodeURIComponent(x.iid) + '"><span class="grow">' + esc(x.name) + '<br><span class="muted small">' + esc(t('supplies_line2', { q: num(x.qty) + ' ' + x.unit, u: rateText(x.perMonth, x.unit) })) + '</span></span>' +
           '<span class="qty">' + esc(t('months', { n: nf1.format(C.floor1(x.months)) })) + '</span></a></li>';
       }).join('') + '</ul>' + (sp.length > 5 ? '<p><a href="#/usage">' + esc(t('usage_all')) + '</a></p>' : '') + '</section>';
   }
 
   function vOverview() {
     var r = C.reach(state, today()), w = C.warnings(state, today());
-    return '<p class="brand">' + esc(t('appName')) + '</p><h1 tabindex="-1">' + esc(t('nav_overview')) + '</h1>' + backupBanner() +
-      adviceCard() + '<h2 class="sr-only">' + esc(t('reach_title')) + '</h2>' + reachCard(r.kcal) + reachCard(r.liter) + suppliesCard() +
-      '<section class="card"><h2>' + esc(t('warnings_title')) + ' <span class="count">' + w.length + '</span></h2>' +
+    var warnCard = '<section class="card"><h2>' + esc(t('warnings_title')) + ' <span class="count">' + w.length + '</span></h2>' +
       (w.length ? '<ul class="list">' + w.map(function (x) {
-        var cls = x.kind === 'conflict' ? 'b-conflict' : (x.kind === 'expired' || x.kind === 'careOverdue' || x.kind === 'taskOverdue') ? 'b-bad' : 'b-warn';
+        var cls = x.kind === 'conflict' ? 'b-conflict' : (x.kind === 'expired' || x.kind === 'careOverdue' || x.kind === 'taskOverdue' || x.kind === 'eatOver') ? 'b-bad' : 'b-warn';
         var href = x.lid ? '#/location/' + encodeURIComponent(x.lid) : '#/item/' + encodeURIComponent(x.iid);
         return '<li><a class="row" href="' + href + '"><span class="dot ' + cls + '" aria-hidden="true"></span><span class="grow"><strong>' + esc(x.name) + '</strong><br><span class="muted">' + esc(warningText(x)) + '</span></span><span aria-hidden="true">›</span></a></li>';
       }).join('') + '</ul>' : '<p class="muted">' + esc(t('no_warnings')) + '</p>') + '</section>';
+    // Reihenfolge: was zu tun ist zuerst (Warnungen), dann Reichweiten; ohne Warnungen erst die Reichweiten
+    return '<p class="brand">' + esc(t('appName')) + '</p><h1 tabindex="-1">' + esc(t('nav_overview')) + '</h1>' + backupBanner() +
+      adviceCard() + (w.length ? warnCard : '') + '<h2 class="sr-only">' + esc(t('reach_title')) + '</h2>' + reachCard(r.kcal) + reachCard(r.liter) + suppliesCard() + (w.length ? '' : warnCard);
   }
 
   function vStock() {
@@ -487,7 +497,7 @@
     var unit = F(it, 'unit', ''), v = function (x) { return x === null || x === undefined ? '<span class="muted">' + esc(t('unknown')) + '</span>' : esc(num(x)); };
     var hist = it.history.slice().reverse();
     return '<p><a class="back" href="#/stock">‹ ' + esc(t('back')) + '</a></p><h1 tabindex="-1">' + esc(F(it, 'name')) + '</h1><p>' + statusBadges(it) + '</p>' +
-      suspectBanner(it) + (it.conflict ? '<div class="banner conflict" role="alert"><p>' + esc(t('conflict_explain', { raw: num(it.raw) + ' ' + unit })) + '</p></div>' : '') +
+      suspectBanner(it) + eatBanner(it) + (it.conflict ? '<div class="banner conflict" role="alert"><p>' + esc(t('conflict_explain', { raw: num(it.raw) + ' ' + unit })) + '</p></div>' : '') +
       '<section class="card"><dl class="facts">' +
       '<dt>' + esc(t('qty_label')) + '</dt><dd class="qty">' + esc(num(it.qty)) + ' ' + esc(unit) + '</dd>' +
       '<dt>' + esc(t('f_category')) + '</dt><dd>' + esc(F(it, 'category', '')) + '</dd>' +
@@ -536,11 +546,17 @@
     return '<div class="banner" role="status"><p>' + esc(t('suspect', { v: num(sp.value), c: num(sp.content), u: sp.unit, p: num(Math.round(sp.per100 * 10) / 10) })) + '</p>' +
       '<button class="btn primary" data-act="suspect-fix" data-iid="' + esc(it.id) + '">' + esc(t('suspect_fix', { v: num(sp.value), u: sp.unit })) + '</button></div>';
   }
+  function eatBanner(it) {
+    var e = C.eatPlan(state, today()).filter(function (x) { return x.iid === it.id; })[0];
+    if (e) return '<div class="banner' + (e.surplus > 0 ? ' bad' : '') + '" role="status"><p>' + esc(warningText(Object.assign({ kind: e.surplus > 0 ? 'eatOver' : 'eatSoon' }, e))) + '</p></div>';
+    return '';
+  }
   function usageFacts(it) {
     var u = C.usageStats(state, it.id, today()), set = F(it, 'usePerMonth', null), unit = F(it, 'unit', '');
     var learned = usageText(u, unit);
-    return '<dt>' + esc(t('usage_label')) + '</dt><dd>' + (set !== null ? esc(t('usage_set', { v: num(set) + ' ' + unit })) + ' · ' + esc(t('months', { n: nf1.format(C.floor1(it.qty / set)) })) + '<br>' : '') +
-      '<span class="muted small">' + esc(learned) + '</span></dd>';
+    return '<dt>' + esc(t('usage_label')) + '</dt><dd>' + (set !== null ? esc(t('usage_set2', { v: rateText(set, unit) })) + ' · ' + esc(t('months', { n: nf1.format(C.floor1(it.qty / set)) })) + '<br>' : '') +
+      '<span class="muted small">' + esc(learned) + '</span>' +
+      (set === null && u.longPerMonth === null && it.qty > 0 && (it.batches || []).some(function (b) { return b.effMhd; }) ? '<br><span class="muted small">' + esc(t('eat_norate')) + '</span>' : '') + '</dd>';
   }
   function careSection(it) {
     var cs = C.careStatus(it, state.settings, today());
@@ -650,7 +666,7 @@
         var unit = F(x.it, 'unit', ''), set = F(x.it, 'usePerMonth', null);
         return '<li><a class="row" href="#/item/' + encodeURIComponent(x.it.id) + '"><span class="grow"><strong>' + esc(F(x.it, 'name')) + '</strong><br><span class="muted small">' +
           esc(usageText(x.u, unit) +
-          (set !== null ? ' · ' + t('usage_set', { v: num(set) + ' ' + unit }) : '')) + '</span></span><span aria-hidden="true">›</span></a></li>';
+          (set !== null ? ' · ' + t('usage_set2', { v: rateText(set, unit) }) : '')) + '</span></span><span aria-hidden="true">›</span></a></li>';
       }).join('') + '</ul>' : '<p class="muted">' + esc(t('usage_none')) + '</p>') + '</section>' +
       (sp.length ? '<section class="card"><h2>' + esc(t('supplies_title')) + '</h2><ul class="list">' + sp.map(function (x) {
         return '<li class="row"><span class="grow">' + esc(x.name) + '</span><span class="qty">' + esc(t('months', { n: nf1.format(C.floor1(x.months)) })) + '</span></li>'; }).join('') + '</ul></section>' : '');
@@ -795,7 +811,9 @@
       '<div class="pair">' + field({ name: 'barcode', label: t('f_barcode'), type: 'int', value: g('barcode', '') || '' }) +
       '<div class="field"><span class="lbl-spacer" aria-hidden="true">&nbsp;</span><button type="button" class="btn" id="scanInForm">' + esc(t('scan_btn')) + '</button></div></div>' +
       field({ name: 'minStock', label: t('f_minStock'), type: 'num', value: nv(g('minStock', null)) }) +
-      field({ name: 'usePerMonth', label: t('f_usePerMonth'), type: 'num', value: nv(g('usePerMonth', null)), hint: t('hint_usePerMonth') }) +
+      '<div class="grid2">' + field({ name: 'usePerMonth', label: t('f_usePerMonth'), type: 'num', value: nv(g('usePerMonth', null)) }) +
+        field({ name: 'useBasis', label: t('f_useBasis'), type: 'select', value: 'm', options: [['m', t('basis_month')], ['w', t('basis_week')]] }) + '</div>' +
+        '<p class="hint">' + esc(t('hint_usePerMonth')) + '</p>' +
       // Austausch/Reinigung je Artikel (v0.4.0) nur noch anzeigen, wenn schon Werte gesetzt sind – neu über Lagerort-Aufgaben
       (g('exchangeMonths', null) !== null || g('cleanMonths', null) !== null ? '<fieldset><legend>' + esc(t('care_title')) + '</legend><p class="hint">' + esc(t('hint_care_legacy')) + '</p>' +
       field({ name: 'exchangeMonths', label: t('f_exchangeMonths'), type: 'int', value: g('exchangeMonths', null) }) +
@@ -947,7 +965,7 @@
         var kcalOn = C.kcalRelevant(cat), literOn = C.literRelevant(cat);
         var content = optNum(f, 'content', e, true), k100 = kcalOn ? optNum(f, 'kcal100', e) : null;
         var d = { iid: iid, name: name, category: cat === '__newcat' ? '' : cat, unit: unitVal(f), lid: val(f, 'lid') || null, mhd: isNew ? null : (f.elements.mhd ? mhd : F(it, 'mhd', null)),
-          kcal: kcalOn ? optNum(f, 'kcal', e) : null, liter: literOn ? optNum(f, 'liter', e) : null, minStock: optNum(f, 'minStock', e), usePerMonth: optNum(f, 'usePerMonth', e, true),
+          kcal: kcalOn ? optNum(f, 'kcal', e) : null, liter: literOn ? optNum(f, 'liter', e) : null, minStock: optNum(f, 'minStock', e), usePerMonth: (function (v) { return v !== null && v !== undefined && val(f, 'useBasis') === 'w' ? Math.round(v * 365.25 / 12 / 7 * 1000) / 1000 : v; })(optNum(f, 'usePerMonth', e, true)),
           exchangeMonths: f.elements.exchangeMonths ? optInt(f, 'exchangeMonths', e, 1, 240) : g('exchangeMonths', null),
           cleanMonths: f.elements.cleanMonths ? optInt(f, 'cleanMonths', e, 1, 240) : g('cleanMonths', null),
           content: content, contentUnit: content === null ? null : val(f, 'contentUnit'), kcal100: k100,

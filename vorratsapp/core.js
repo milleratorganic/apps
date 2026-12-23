@@ -387,6 +387,32 @@
     }).sort(function (a, b) { return a.name.localeCompare(b.name); });
   }
 
+  /* ---------- Rechtzeitig verbrauchen ----------
+     Je Artikel mit bekanntem Verbrauch (eingestellt oder gelernt): Chargen nach MHD aufsummieren und prüfen,
+     ob der normale Verbrauch bis zum jeweiligen MHD reicht. Erinnert, sobald die nötige Zeit plus Vorlauf
+     (Warnschwelle „bald ablaufend“) die Restzeit erreicht. Beispiel: 100 Dosen, 1 pro Woche -> ca. 100 Wochen + Vorlauf vorher. */
+  function eatPlan(st, today) {
+    var out = [], lead = st.settings.expiryWarnDays;
+    active(st.items).forEach(function (it) {
+      if (!(it.qty > EPS)) return;
+      var set = F(it, 'usePerMonth', null), u = usageStats(st, it.id, today);
+      var perMonth = set !== null ? set : u.longPerMonth; if (!perMonth || perMonth <= 0) return;
+      var perDay = perMonth / MONTH_DAYS, cum = 0, worst = null;
+      (it.batches || []).forEach(function (bt) {
+        if (!(bt.qty > EPS) || !bt.effMhd) return;
+        var left = daysBetween(today, bt.effMhd); if (left < 0) return; // Abgelaufenes meldet die Ablauf-Warnung
+        cum = round9(cum + bt.qty);
+        var need = cum / perDay, surplus = round9(cum - perDay * left), slack = left - need;
+        if (need + lead < left) return;
+        var c = { mhd: bt.effMhd, left: left, cum: cum, need: Math.ceil(need), surplus: surplus > EPS ? surplus : 0, slack: slack,
+          needPerMonth: left > 0 ? cum / left * MONTH_DAYS : null };
+        if (!worst || c.surplus > worst.surplus || (c.surplus === worst.surplus && c.slack < worst.slack)) worst = c;
+      });
+      if (worst) out.push(Object.assign({ iid: it.id, name: F(it, 'name', ''), unit: F(it, 'unit', ''), perMonth: perMonth, src: set !== null ? 'set' : 'learned' }, worst));
+    });
+    return out.sort(function (a, b) { return (b.surplus > 0) - (a.surplus > 0) || a.slack - b.slack; });
+  }
+
   function warnings(st, today) {
     var out = [];
     active(st.items).forEach(function (it) {
@@ -400,12 +426,13 @@
         out.push({ kind: c.state === 'overdue' ? 'careOverdue' : c.state === 'soon' ? 'careSoon' : 'careUnknown', care: c.kind, iid: it.id, name: F(it, 'name', ''), days: c.days, due: c.due });
       });
     });
+    eatPlan(st, today).forEach(function (e) { out.push(Object.assign({ kind: e.surplus > 0 ? 'eatOver' : 'eatSoon', days: e.left }, e)); });
     taskList(st, today).forEach(function (tk) {
       if (tk.state === 'ok') return;
       out.push({ kind: tk.state === 'overdue' ? 'taskOverdue' : tk.state === 'soon' ? 'taskSoon' : 'taskUnknown', lid: tk.lid, tid: tk.tid,
         name: F(st.locations[tk.lid], 'name', '') + ': ' + tk.name, days: tk.days, due: tk.due });
     });
-    var order = { conflict: 0, expired: 1, careOverdue: 2, taskOverdue: 2, expiring: 3, careSoon: 4, taskSoon: 4, belowMin: 5, careUnknown: 6, taskUnknown: 6 };
+    var order = { conflict: 0, expired: 1, careOverdue: 2, taskOverdue: 2, expiring: 3, eatOver: 3, eatSoon: 4, careSoon: 4, taskSoon: 4, belowMin: 5, careUnknown: 6, taskUnknown: 6 };
     return out.sort(function (a, b) { return order[a.kind] - order[b.kind] || (a.days || 0) - (b.days || 0) || (a.name < b.name ? -1 : 1); });
   }
 
@@ -1028,6 +1055,9 @@
       warnings_title: 'Warnungen', no_warnings: 'Keine Warnungen.',
       w_conflict: 'Bestandskonflikt – Korrekturbuchung nötig', w_expired: 'abgelaufen seit {n} Tagen', w_expired0: 'abgelaufen',
       w_expiring: 'läuft in {n} Tagen ab', w_expiring0: 'läuft heute ab', w_belowMin: 'unter Mindestbestand ({qty} von {min})',
+      w_eatOver: 'Zu viel bis MHD {d}: {q} – bei {r} verfallen ca. {s}. Nötig wären {n}.',
+      w_eatSoon: 'Jetzt regelmäßig verbrauchen: {q} bis MHD {d} – bei {r} bleiben nur {w} Puffer.',
+      per_week: '{v}/Woche', per_month: '{v}/Monat',
       backup_hint: 'Letzter Export: {when}. Bitte Backup erstellen.', backup_never: 'Noch kein Export. Bitte Backup erstellen.', backup_now: 'Jetzt exportieren',
       st_conflict: 'Bestandskonflikt', st_expired: 'Abgelaufen', st_expiring: 'Bald ablaufend', st_belowMin: 'Unter Mindestbestand', st_empty: 'Leer',
       stock_title: 'Bestand', add_item: 'Artikel hinzufügen', search: 'Suchen', no_items: 'Noch keine Artikel.', filter_all: 'Alle Lagerorte',
@@ -1101,11 +1131,11 @@
       photo_read: 'Aus Fotos ausfüllen', photo_front: 'Vorderseite fotografieren', photo_back: 'Rückseite fotografieren',
       photo_hint: 'Name und Menge von vorn, Nährwerte/Zutaten von hinten. Erkannte Werte bitte prüfen.',
       photo_filled: 'Übernommen: {f} – bitte prüfen.', photo_nomore: 'Text erkannt, aber keine weiteren Angaben für leere Felder gefunden.', photo_nothing: 'Nichts Verwertbares erkannt. Näher heran, gerade und scharf fotografieren.',
-      fld_name: 'Name', fld_content: 'Inhalt', fld_kcal: 'kcal', fld_category: 'Kategorie', fld_mhd: 'MHD', f_usePerMonth: 'Verbrauch pro Monat (optional)', hint_usePerMonth: 'In der Einheit des Artikels. Wird aus Entnahmen gelernt und zur Übernahme vorgeschlagen.',
+      fld_name: 'Name', fld_content: 'Inhalt', fld_kcal: 'kcal', fld_category: 'Kategorie', fld_mhd: 'MHD', f_usePerMonth: 'Üblicher Verbrauch (optional)', f_useBasis: 'je', basis_month: 'Monat', basis_week: 'Woche', hint_usePerMonth: 'In der Einheit des Artikels, z. B. 1 je Woche. Damit erinnert die App rechtzeitig, wenn der Vorrat bis zum MHD nicht aufgebraucht wird. Wird sonst aus Entnahmen gelernt.', eat_norate: 'Tipp: Üblichen Verbrauch eintragen (Bearbeiten) – dann erinnert die App rechtzeitig, bevor zu viel abläuft.',
       hint_out_open: 'Bitte beim Öffnen buchen, nicht beim Wegwerfen – so lernt die App den Verbrauch richtig.',
-      usage_label: 'Verbrauch', usage_set: 'eingestellt {v}/Monat', usage_learned: 'erfasst Ø {v}/Monat ({n} seit {since}, zusammen {q})', usage_few: 'erfasst: {n}, zusammen {q} – für einen Schnitt nötig: mind. 2 Entnahmen über {d} Tage', outs_1: '1 Entnahme', outs_n: '{n} Entnahmen',
+      usage_label: 'Verbrauch', usage_set: 'eingestellt {v}/Monat', usage_set2: 'eingestellt {v}', usage_learned: 'erfasst Ø {v}/Monat ({n} seit {since}, zusammen {q})', usage_few: 'erfasst: {n}, zusammen {q} – für einen Schnitt nötig: mind. 2 Entnahmen über {d} Tage', outs_1: '1 Entnahme', outs_n: '{n} Entnahmen',
       months: '{n} Monate', supplies_title: 'Verbrauchsartikel', supplies_target_unset: 'Ziel in Monaten unter Haushalt festlegen.', supplies_below: '{n} Artikel unter Ziel ({m} Monate)', supplies_ok: 'Alle erreichen das Ziel ({m} Monate)',
-      supplies_line: '{q} · {u}/Monat', usage_all: 'Alle anzeigen', target_months_use: 'Ziel Verbrauchsartikel: Vorrat für … Monate', target_months_use_hint: 'Für Artikel mit „Verbrauch pro Monat“, z. B. Seife, Medikamente. Leer = kein Ziel.',
+      supplies_line: '{q} · {u}/Monat', supplies_line2: '{q} · {u}', usage_all: 'Alle anzeigen', target_months_use: 'Ziel Verbrauchsartikel: Vorrat für … Monate', target_months_use_hint: 'Für Artikel mit „Verbrauch pro Monat“, z. B. Seife, Medikamente. Leer = kein Ziel.',
       shop_need_target: 'für Ziel {m} Monate: {q}', s_adviceDev: 'Hinweis bei Abweichung ab … %', s_adviceDays: 'Verbrauch frühestens bewerten nach … Tagen',
       advice_title: 'Hinweise zum Verbrauch', adv_take: 'Übernehmen', adv_later: 'Nicht jetzt', adv_keep: 'Eingestellten Wert behalten', adv_changed: 'Ja, grundlegend geändert – neuen Wert übernehmen',
       adv_average: 'Nein, im Gesamtschnitt einfließen lassen', adv_kcal_changed: 'Ja, geändert – Haushalt prüfen',
@@ -1163,7 +1193,7 @@
     kcalPerUnit: kcalPerUnit, kcalExplain: kcalExplain, kcalSuspect: kcalSuspect, contentOf: contentOf, literPerUnit: literPerUnit, blsShortName: blsShortName, CATEGORIES: CATEGORIES, blsCategory: blsCategory, searchBls: searchBls, fold: fold, parseQuantity: parseQuantity,
     parseOffProduct: parseOffProduct, parseProductFront: parseProductFront, findQuantity: findQuantity, parseProductBack: parseProductBack, guessCategory: guessCategory, parseNutritionKcal: parseNutritionKcal, parseReceipt: parseReceipt, matchReceiptLine: matchReceiptLine, receiptKey: receiptKey,
     itemStatus: itemStatus, warnings: warnings, careStatus: careStatus, addMonths: addMonths, usageStats: usageStats, kcalUsage: kcalUsage, monthly: monthly, seasonFactors: seasonFactors, itemSeason: itemSeason, windowFactor: windowFactor,
-    seasonalDays: seasonalDays, personKcal: personKcal, itemLids: itemLids, personAge: personAge, DGE_SRC: DGE_SRC, freezeSuggest: freezeSuggest, advice: advice, supplies: supplies, MONTH_DAYS: MONTH_DAYS, taskList: taskList, kcalRelevant: kcalRelevant, literRelevant: literRelevant, reach: reach, floor1: floor1, shoppingList: shoppingList,
+    seasonalDays: seasonalDays, eatPlan: eatPlan, personKcal: personKcal, itemLids: itemLids, personAge: personAge, DGE_SRC: DGE_SRC, freezeSuggest: freezeSuggest, advice: advice, supplies: supplies, MONTH_DAYS: MONTH_DAYS, taskList: taskList, kcalRelevant: kcalRelevant, literRelevant: literRelevant, reach: reach, floor1: floor1, shoppingList: shoppingList,
     buildBackup: buildBackup, parseBackup: parseBackup, planImport: planImport, checksum: checksum, canonical: canonical,
     daysBetween: daysBetween, parseNumber: parseNumber, isDate: isDate, TEXT: TEXT, t: t
   };

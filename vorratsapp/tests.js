@@ -553,6 +553,18 @@
     var v = op('op.void', { ref: o4.id }); eq(Core.computeState([o1, o2, o3, o4, v, v]).items.i1.qty, 14); // doppelt = einmal
   });
 
+  test('E1 Rechtzeitig verbrauchen: 100 Dosen, 1 je Woche', function () {
+    var mk = function (q, mhd) { return Core.computeState([op('item.upsert', { iid: 'i1', name: 'Ravioli', unit: 'Dose', usePerMonth: 52 / 12 }), op('stock.in', { iid: 'i1', qty: q, mhd: mhd })]); };
+    eq(Core.eatPlan(mk(100, '2029-12-23'), '2026-12-23').length, 0);          // reicht locker
+    var e = Core.eatPlan(mk(100, '2028-12-01'), '2026-12-23')[0];           // 709 Tage Rest, ca. 703 nötig -> Erinnerung, noch kein Verfall
+    ok(e && e.surplus === 0 && e.need === 703);
+    var o = Core.eatPlan(mk(100, '2027-02-23'), '2026-12-23')[0];           // 62 Tage: ca. 91 Dosen verfallen
+    eq(Math.round(o.surplus), 91);
+    var w = Core.warnings(mk(100, '2027-02-23'), '2026-12-23').map(function (x) { return x.kind; }); ok(w.indexOf('eatOver') >= 0);
+    var none = Core.computeState([op('item.upsert', { iid: 'i1', name: 'X' }), op('stock.in', { iid: 'i1', qty: 100, mhd: '2027-01-30' })]);
+    eq(Core.eatPlan(none, '2026-12-23').length, 0);                          // ohne bekannten Verbrauch keine Rechnung
+  });
+
   /* ---------- Open Food Facts / Mengen ---------- */
   test('O1 Mengenangaben', function () {
     deepEq(Core.parseQuantity('500 g'), { content: 500, unit: 'g', packs: 1 });

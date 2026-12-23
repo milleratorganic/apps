@@ -183,3 +183,7 @@ details.photos { border: 1px solid var(--line); border-radius: 10px; padding: 4p
 .pair label { overflow-wrap: anywhere; }
 .datesel { display: grid; grid-template-columns: 1fr 1fr 1.3fr; gap: 6px; }
 .datesel select { padding-left: 8px; padding-right: 4px; min-width: 0; }
+
+/* Sortierung im Bestand (v0.9.6) */
+.sortbar { align-items: center; } .sortbar label { flex: 0 0 auto; color: var(--muted); } .sortbar select { flex: 1; }
+.grouphead { font-size: 1.05rem; margin: 18px 0 6px; }

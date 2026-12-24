@@ -577,6 +577,16 @@
     var r = Core.reach(st, '2026-12-23').kcal; eq(r.massG, 5000); eq(r.volMl, 6000); eq(r.massMissing, 1);
   });
 
+  test('S1 Läden je Artikel und Einkaufseintrag', function () {
+    var st = Core.computeState([op('item.upsert', { iid: 'a', name: 'Zahnpasta', minStock: 3, shops: ['dm'] }), op('item.upsert', { iid: 'b', name: 'Reis', minStock: 2, shops: ['Aldi', 'Lidl'] }),
+      op('item.upsert', { iid: 'c', name: 'Salz', minStock: 1 }), op('shop.add', { sid: 's1', name: 'Shampoo', qty: null, shops: ['DM'] })]);
+    var l = Core.shoppingList(st);
+    deepEq(l.auto.map(function (x) { return x.name + ':' + x.shops.join('/'); }), ['Reis:Aldi/Lidl', 'Salz:', 'Zahnpasta:dm']);
+    deepEq(l.manual[0].shops, ['DM']); deepEq(Core.allShops(st), ['Aldi', 'dm', 'Lidl']); // Schreibweise des ersten Vorkommens
+    ok(!Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'item.upsert', data: { iid: 'i', shops: [''] } }));
+    ok(Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'item.upsert', data: { iid: 'i', shops: null } }));
+  });
+
   /* ---------- Open Food Facts / Mengen ---------- */
   test('O1 Mengenangaben', function () {
     deepEq(Core.parseQuantity('500 g'), { content: 500, unit: 'g', packs: 1 });

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.10.3';
+  var APP_VERSION = '0.11.0';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -290,6 +290,7 @@
     if (key !== lastRoute) { lastRoute = key; var h = view.querySelector('h1'); if (h) h.focus({ preventScroll: false }); window.scrollTo(0, 0); }
     else if (keepFocusId) { var el = document.getElementById(keepFocusId); if (el) el.focus(); }
     if (r.name === 'stock') bindStock();
+    if (r.name === 'shop') { var sf = document.getElementById('shopf'); if (sf) sf.addEventListener('change', function () { ui.shop = sf.value; meta.shopFilter = sf.value; Store.setMeta({ shopFilter: sf.value }); render(); }); }
   }
 
   /* ================= Ansichten ================= */
@@ -604,15 +605,25 @@
   }
 
   function vShop() {
-    var l = C.shoppingList(state);
+    var l = C.shoppingList(state), sel = ui.shop === undefined ? (meta.shopFilter || '') : ui.shop; ui.shop = sel;
+    var shops = shopsByUse(), has = function (x) { return sel === '' ? true : sel === '-' ? !x.shops.length : x.shops.some(function (n) { return n.toLowerCase() === sel.toLowerCase(); }); };
+    var cnt = function (pred) { return l.auto.filter(pred).length + l.manual.filter(function (m) { return !m.done && pred(m); }).length; };
+    if (sel && sel !== '-' && !shops.some(function (n) { return n.toLowerCase() === sel.toLowerCase(); })) { sel = ''; ui.shop = ''; }
+    var tag = function (x) { return sel === '' && x.shops.length ? ' · ' + x.shops.join(', ') : ''; };
+    var full = l; l = { auto: l.auto.filter(has), manual: l.manual.filter(has) };
     return '<h1 tabindex="-1">' + esc(t('shop_title')) + '</h1>' +
+      (shops.length ? '<div class="toolbar sortbar"><label for="shopf">' + esc(t('shop_filter')) + '</label><select id="shopf">' +
+        [['', t('shop_all')]].concat(shops.map(function (n) { return [n, n]; }), [['-', t('shop_none')]]).map(function (o) {
+          var c = o[0] === '' ? cnt(function () { return true; }) : o[0] === '-' ? cnt(function (x) { return !x.shops.length; }) : cnt(function (x) { return x.shops.some(function (n) { return n.toLowerCase() === o[0].toLowerCase(); }); });
+          return '<option value="' + esc(o[0]) + '"' + (o[0].toLowerCase() === sel.toLowerCase() ? ' selected' : '') + '>' + esc(t('shop_count', { n: o[1], c: c })) + '</option>';
+        }).join('') + '</select></div>' : '') +
       '<section class="card"><h2>' + esc(t('shop_auto')) + '</h2>' + (l.auto.length ? '<ul class="list">' + l.auto.map(function (a) {
-        return '<li class="row"><span class="grow"><strong>' + esc(a.name) + '</strong><br><span class="muted">' + esc(t(a.reason === 'target' ? 'shop_need_target' : 'shop_need', { q: num(a.qty) + ' ' + a.unit, m: state.settings.targetMonthsUse })) + '</span></span>' +
+        return '<li class="row"><span class="grow"><strong>' + esc(a.name) + '</strong><br><span class="muted">' + esc(t(a.reason === 'target' ? 'shop_need_target' : 'shop_need', { q: num(a.qty) + ' ' + a.unit, m: state.settings.targetMonthsUse }) + tag(a)) + '</span></span>' +
           '<button class="btn small" data-act="book" data-kind="in" data-iid="' + esc(a.iid) + '" data-qty="' + a.qty + '" aria-label="' + esc(t('shop_book') + ': ' + a.name) + '">' + esc(t('shop_book')) + '</button></li>';
       }).join('') + '</ul>' : '<p class="muted">' + esc(t('shop_empty')) + '</p>') + '</section>' +
       '<section class="card"><h2>' + esc(t('shop_manual')) + '</h2><button class="btn primary wide" data-act="shop-add">+ ' + esc(t('shop_add')) + '</button>' +
       (l.manual.length ? '<ul class="list">' + l.manual.map(function (m) {
-        var id = 'sd_' + m.sid, detail = [m.qty !== null ? num(m.qty) + ' ' + m.unit : '', m.note].filter(Boolean).join(' · ');
+        var id = 'sd_' + m.sid, detail = [m.qty !== null ? num(m.qty) + ' ' + m.unit : '', m.note, sel === '' ? m.shops.join(', ') : ''].filter(Boolean).join(' · ');
         return '<li class="row' + (m.done ? ' done' : '') + '"><input type="checkbox" id="' + esc(id) + '" data-act="shop-done" data-sid="' + esc(m.sid) + '"' + (m.done ? ' checked' : '') + '>' +
           '<label class="grow" for="' + esc(id) + '"><strong>' + esc(m.name) + '</strong>' + (detail ? '<br><span class="muted">' + esc(detail) + '</span>' : '') + '</label>' +
           '<button class="btn small danger-outline" data-act="shop-delete" data-sid="' + esc(m.sid) + '" aria-label="' + esc(t('delete') + ': ' + m.name) + '">✕</button></li>';
@@ -828,7 +839,7 @@
       field({ name: 'minStock', label: t('f_minStock'), type: 'num', value: nv(g('minStock', null)) }) +
       '<div class="grid2">' + field({ name: 'usePerMonth', label: t('f_usePerMonth'), type: 'num', value: nv(g('usePerMonth', null)) }) +
         field({ name: 'useBasis', label: t('f_useBasis'), type: 'select', value: 'm', options: [['m', t('basis_month')], ['w', t('basis_week')]] }) + '</div>' +
-        '<p class="hint">' + esc(t('hint_usePerMonth')) + '</p>' +
+        '<p class="hint">' + esc(t('hint_usePerMonth')) + '</p>' + shopsField(g('shops', null)) +
       // Austausch/Reinigung je Artikel (v0.4.0) nur noch anzeigen, wenn schon Werte gesetzt sind – neu über Lagerort-Aufgaben
       (g('exchangeMonths', null) !== null || g('cleanMonths', null) !== null ? '<fieldset><legend>' + esc(t('care_title')) + '</legend><p class="hint">' + esc(t('hint_care_legacy')) + '</p>' +
       field({ name: 'exchangeMonths', label: t('f_exchangeMonths'), type: 'int', value: g('exchangeMonths', null) }) +
@@ -980,7 +991,7 @@
         var kcalOn = C.kcalRelevant(cat), literOn = C.literRelevant(cat);
         var content = optNum(f, 'content', e, true), k100 = kcalOn ? optNum(f, 'kcal100', e) : null;
         var d = { iid: iid, name: name, category: cat === '__newcat' ? '' : cat, unit: unitVal(f), lid: val(f, 'lid') || null, mhd: isNew ? null : (f.elements.mhd ? mhd : F(it, 'mhd', null)),
-          kcal: kcalOn ? optNum(f, 'kcal', e) : null, liter: literOn ? optNum(f, 'liter', e) : null, minStock: optNum(f, 'minStock', e), usePerMonth: (function (v) { return v !== null && v !== undefined && val(f, 'useBasis') === 'w' ? Math.round(v * 365.25 / 12 / 7 * 1000) / 1000 : v; })(optNum(f, 'usePerMonth', e, true)),
+          kcal: kcalOn ? optNum(f, 'kcal', e) : null, liter: literOn ? optNum(f, 'liter', e) : null, minStock: optNum(f, 'minStock', e), shops: readShops(f), usePerMonth: (function (v) { return v !== null && v !== undefined && val(f, 'useBasis') === 'w' ? Math.round(v * 365.25 / 12 / 7 * 1000) / 1000 : v; })(optNum(f, 'usePerMonth', e, true)),
           exchangeMonths: f.elements.exchangeMonths ? optInt(f, 'exchangeMonths', e, 1, 240) : g('exchangeMonths', null),
           cleanMonths: f.elements.cleanMonths ? optInt(f, 'cleanMonths', e, 1, 240) : g('cleanMonths', null),
           content: content, contentUnit: content === null ? null : val(f, 'contentUnit'), kcal100: k100,
@@ -1131,6 +1142,27 @@
       : t('usage_few', { n: n, q: q, d: state.settings.adviceMinDays });
   }
 
+  // Läden: bekannte als Ankreuzfelder (zuletzt genutzte zuerst), dazu Feld für neue
+  function shopsByUse() { return byRecent(C.allShops(state), function (n) { return n.toLowerCase(); }, lastUse(function (o) { var sh = o.data && o.data.shops; return sh && sh.length ? sh[sh.length - 1].toLowerCase() : null; })); }
+  function shopsField(cur) {
+    cur = (cur || []).map(function (x) { return x.toLowerCase(); });
+    var known = shopsByUse();
+    return '<fieldset class="field shops"><legend>' + esc(t('f_shops')) + '</legend>' +
+      (known.length ? '<div class="chips">' + known.map(function (n, i) {
+        return '<label class="chip"><input type="checkbox" name="shopk" value="' + esc(n) + '"' + (cur.indexOf(n.toLowerCase()) >= 0 ? ' checked' : '') + '> ' + esc(n) + '</label>'; }).join('') + '</div>' : '') +
+      field({ name: 'shopNew', label: t('f_shop_new'), hint: t('hint_shop_new') }) + '</fieldset>';
+  }
+  function readShops(f) {
+    var known = C.allShops(state), out = [], seen = {};
+    f.querySelectorAll('input[name=shopk]:checked').forEach(function (c) { out.push(c.value); });
+    String(val(f, 'shopNew') || '').split(',').forEach(function (n) {
+      n = n.trim().replace(/\s+/g, ' '); if (!n) return;
+      var ex = known.filter(function (k) { return k.toLowerCase() === n.toLowerCase(); })[0]; out.push(ex || n.slice(0, 60));
+    });
+    out = out.filter(function (n) { var k = n.toLowerCase(); if (seen[k]) return false; seen[k] = 1; return true; }).slice(0, 10);
+    return out.length ? out : null;
+  }
+
   function personForm(p) {
     var isNew = !p, numv = function (k) { var x = F(p, k, null); return x === null ? '' : String(x).replace('.', ','); };
     return openDialog({
@@ -1180,7 +1212,7 @@
     return openDialog({
       title: t('shop_add'),
       body: field({ name: 'name', label: t('f_name'), required: true, autofocus: true }) + field({ name: 'qty', label: t('f_amount') + ' (optional)', type: 'num' }) +
-        field({ name: 'unit', label: t('f_unit') }) + field({ name: 'note', label: t('f_note') }),
+        field({ name: 'unit', label: t('f_unit') }) + field({ name: 'note', label: t('f_note') }) + shopsField(ui.shop && ui.shop !== '-' ? [ui.shop] : []),
       onSubmit: function (f) {
         var e = {}, name = val(f, 'name');
         if (!name) e.name = t('err_required');
@@ -1189,6 +1221,7 @@
         var d = { sid: nid('s'), name: name, qty: qty };
         if (val(f, 'unit')) d.unit = val(f, 'unit');
         if (val(f, 'note')) d.note = val(f, 'note');
+        var sh = readShops(f); if (sh) d.shops = sh;
         return commit([mk('shop.add', d)], t('saved_ok'));
       }
     });
@@ -1377,7 +1410,7 @@
     var local = Object.keys(state.items).map(function (k) { return state.items[k]; }).filter(function (x) { return F(x, 'barcode', null) === code; })
       .sort(function (a, b) { return b.updatedTs - a.updatedTs; })[0];
     if (local) {
-      var o = {}; ['name', 'category', 'unit', 'content', 'contentUnit', 'kcal100', 'kcalBasis', 'kcalSrc', 'kcal', 'liter', 'lid', 'minStock', 'usePerMonth'].forEach(function (k) { o[k] = F(local, k, null); });
+      var o = {}; ['name', 'category', 'unit', 'content', 'contentUnit', 'kcal100', 'kcalBasis', 'kcalSrc', 'kcal', 'liter', 'lid', 'minStock', 'usePerMonth', 'shops'].forEach(function (k) { o[k] = F(local, k, null); });
       return Promise.resolve({ source: 'local', data: o });
     }
     if (navigator.onLine === false) return Promise.resolve({ source: 'offline' });

@@ -197,3 +197,10 @@ details.photos { border: 1px solid var(--line); border-radius: 10px; padding: 4p
 /* Aufklappbares in Übersichtskarten (v0.10.1) */
 details.more summary { min-height: var(--tap); font-size: .95rem; color: var(--muted); }
 details.more[open] summary { color: inherit; }
+
+/* Läden (v0.11.0) */
+fieldset.shops { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+fieldset.shops legend { padding: 0 6px; font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.chip { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; }
+.chip input { width: 20px; height: 20px; }

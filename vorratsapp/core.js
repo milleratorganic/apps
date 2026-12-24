@@ -6,7 +6,7 @@
   'use strict';
 
   var FORMAT = 'notvorrat-backup';
-  var FORMAT_VERSION = 10; // 10: Buchungen stornieren (op.void); // 9: Geburtsjahr/Geschlecht/PAL je Person, Einfrieren, Gefrierort; 8: eigene Kategorien; 7: Chargen mit eigenem MHD; 6: Verbrauch pro Monat, Lernhinweise; 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle; 4: eigenes Wasser-Ziel; 5: Aufgaben je Lagerort
+  var FORMAT_VERSION = 11; // 11: Läden je Artikel/Einkaufseintrag; // 10: Buchungen stornieren (op.void); // 9: Geburtsjahr/Geschlecht/PAL je Person, Einfrieren, Gefrierort; 8: eigene Kategorien; 7: Chargen mit eigenem MHD; 6: Verbrauch pro Monat, Lernhinweise; 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle; 4: eigenes Wasser-Ziel; 5: Aufgaben je Lagerort
   var EPS = 1e-9;
 
   var DEFAULT_SETTINGS = {
@@ -69,12 +69,13 @@
       kcal: function (v) { return isNullOr(v, isNonNeg); }, liter: function (v) { return isNullOr(v, isNonNeg); }, minStock: function (v) { return isNullOr(v, isNonNeg); },
       content: function (v) { return isNullOr(v, isPos); }, contentUnit: isCUnit, kcal100: function (v) { return isNullOr(v, isNonNeg); }, kcalBasis: isUnit,
       exchangeMonths: isMonths, cleanMonths: isMonths, usePerMonth: function (v) { return isNullOr(v, isPos); },
+      shops: isShops,
       kcalSrc: function (v) { return isNullOr(v, function (x) { return isStr(x, 200); }); }, barcode: function (v) { return v === null || (typeof v === 'string' && /^\d{8,14}$/.test(v)); }
     },
     location: { name: function (v) { return isStr(v, 100); }, freezer: function (v) { return typeof v === 'boolean'; } },
     category: { name: function (v) { return isStr(v, 60) && v.trim() !== ''; } },
     task: { lid: isId, name: function (v) { return isStr(v, 100) && v.trim() !== ''; }, months: function (v) { return Number.isInteger(v) && v >= 1 && v <= 240; } },
-    shop: { name: function (v) { return isStr(v, 200); }, qty: function (v) { return isNullOr(v, isPos); }, unit: function (v) { return isStr(v, 40); }, note: function (v) { return isStr(v, 500); } }
+    shop: { shops: isShops, name: function (v) { return isStr(v, 200); }, qty: function (v) { return isNullOr(v, isPos); }, unit: function (v) { return isStr(v, 40); }, note: function (v) { return isStr(v, 500); } }
   };
   function okNote(d) { return d.note === undefined || isStr(d.note, 500); }
   function okMhd(d) { return (d.mhd === undefined || d.mhd === null || isDate(d.mhd)) && (d.lid === undefined || isId(d.lid)) && (d.frozen === undefined || isDate(d.frozen)) && (d.origMhd === undefined || isDate(d.origMhd)); }
@@ -84,6 +85,8 @@
   function keyLid(k) { return k.split('@')[1] || null; }
   function isMonths(v) { return v === null || (Number.isInteger(v) && v >= 1 && v <= 240); }
   function isUnit(v) { return v === null || v === 'g' || v === 'ml'; }
+  // Läden: Liste von Namen (z. B. ["dm", "Aldi"]), höchstens 10
+  function isShops(v) { return v === null || (Array.isArray(v) && v.length <= 10 && v.every(function (x) { return isStr(x, 60) && x.trim() !== ''; })); }
   function isCUnit(v) { return isUnit(v) || v === 'kg' || v === 'l'; } // Inhalt auch in kg/l
   var SETTING_RULES = {
     targetDays: function (v) { return v === null || (Number.isInteger(v) && v >= 1 && v <= 3650); },
@@ -690,12 +693,18 @@
       var m = F(it, 'minStock', null), u = F(it, 'usePerMonth', null);
       var a = m !== null && m > 0 && it.qty < m - EPS ? round9(m - it.qty) : 0;
       var b = target !== null && u !== null && it.qty < target * u - EPS ? round9(target * u - it.qty) : 0;
-      return { auto: true, iid: it.id, name: F(it, 'name', ''), qty: Math.max(a, b), unit: F(it, 'unit', ''), reason: b > a ? 'target' : 'min' };
+      return { auto: true, iid: it.id, name: F(it, 'name', ''), qty: Math.max(a, b), unit: F(it, 'unit', ''), reason: b > a ? 'target' : 'min', shops: F(it, 'shops', null) || [] };
     }).filter(function (x) { return x.qty > 0; }).sort(function (a, b) { return a.name < b.name ? -1 : 1; });
     var manual = active(st.shop).map(function (e) {
-      return { auto: false, sid: e.id, name: F(e, 'name', ''), qty: F(e, 'qty', null), unit: F(e, 'unit', ''), note: F(e, 'note', ''), done: !!F(e, 'done', false), ts: e.createdTs };
+      return { auto: false, sid: e.id, name: F(e, 'name', ''), qty: F(e, 'qty', null), unit: F(e, 'unit', ''), note: F(e, 'note', ''), done: !!F(e, 'done', false), ts: e.createdTs, shops: F(e, 'shops', null) || [] };
     }).sort(function (a, b) { return (a.done - b.done) || (a.ts - b.ts); });
     return { auto: auto, manual: manual };
+  }
+  // Alle bekannten Läden (aus Artikeln und Einkaufseinträgen), Schreibweise des ersten Vorkommens
+  function allShops(st) {
+    var seen = {}, out = [];
+    active(st.items).concat(active(st.shop)).forEach(function (e) { (F(e, 'shops', null) || []).forEach(function (n) { var k = n.toLowerCase(); if (!seen[k]) { seen[k] = 1; out.push(n); } }); });
+    return out.sort(function (a, b) { return a.localeCompare(b, 'de'); });
   }
 
   /* ---------- Kategorien und BLS ---------- */
@@ -1168,7 +1177,8 @@
       f_barcode: 'Strichcode (EAN)', err_barcode: 'Ungültiger Strichcode (Prüfziffer).', err_barcode_dup: 'Dieser Strichcode gehört bereits zu einem anderen Artikel.',
       label_photo: 'Nährwerttabelle fotografieren', label_found: 'Erkannt: {k} kcal je {b} – bitte prüfen.', label_none: 'Kein kcal-Wert erkannt. Bitte von Hand eintragen.', basis_unknown: '100 g/ml (Bezug prüfen)',
       ocr_running: 'Texterkennung läuft … {p} %', ocr_failed: 'Texterkennung fehlgeschlagen. Beim ersten Mal ist eine Internetverbindung nötig.', ocr_first_hint: 'Beim ersten Mal werden die Erkennungsdaten (ca. 5 MB) geladen.',
-      scan_btn: 'Scannen', scan_in: 'Scannen & einlagern', scan_out: 'Scannen & verbrauchen', void_btn: 'Löschen', void_title: 'Buchung löschen', void_confirm: '„{b}“ vom {d} löschen?', void_effect: 'Bestand und Verbrauch werden ohne diese Buchung neu berechnet.', void_ok: 'Buchung gelöscht.', take_next: 'Entnehmen & nächster', book_next: 'Einlagern & nächster', take_title: 'Verbrauch buchen', take_unknown: 'Kein Artikel mit Strichcode {c} im Bestand.', take_empty: '{n} ist nicht mehr im Bestand.', take_store_instead: 'Stattdessen einlagern', scan_title: 'Strichcode scannen', scan_starting: 'Kamera wird gestartet …', scan_hint: 'Strichcode waagerecht ins Bild halten.',
+      scan_btn: 'Scannen', scan_in: 'Scannen & einlagern', scan_out: 'Scannen & verbrauchen', f_shops: 'Laden (wo kaufen?)', f_shop_new: 'Weiterer Laden', hint_shop_new: 'Z. B. dm, Aldi, Lidl. Mehrere mit Komma trennen.',
+      shop_filter: 'Laden', shop_all: 'Alle Läden', shop_none: 'Ohne Laden', shop_count: '{n} ({c})', void_btn: 'Löschen', void_title: 'Buchung löschen', void_confirm: '„{b}“ vom {d} löschen?', void_effect: 'Bestand und Verbrauch werden ohne diese Buchung neu berechnet.', void_ok: 'Buchung gelöscht.', take_next: 'Entnehmen & nächster', book_next: 'Einlagern & nächster', take_title: 'Verbrauch buchen', take_unknown: 'Kein Artikel mit Strichcode {c} im Bestand.', take_empty: '{n} ist nicht mehr im Bestand.', take_store_instead: 'Stattdessen einlagern', scan_title: 'Strichcode scannen', scan_starting: 'Kamera wird gestartet …', scan_hint: 'Strichcode waagerecht ins Bild halten.',
       scan_nocam: 'Kamera nicht verfügbar. Foto aufnehmen oder Nummer eingeben.', scan_photo: 'Foto aufnehmen', scan_photo_running: 'Foto wird ausgewertet …',
       scan_photo_fail: 'Kein Strichcode erkannt. Näher heran, scharf und waagerecht fotografieren oder Nummer eingeben.', scan_manual: 'Nummer eingeben',
       lookup_running: 'Produkt wird gesucht …', lookup_local: 'Daten aus einem früheren Artikel übernommen.', lookup_off: 'Daten von {db} – bitte prüfen.',
@@ -1198,7 +1208,7 @@
     kcalPerUnit: kcalPerUnit, kcalExplain: kcalExplain, kcalSuspect: kcalSuspect, contentOf: contentOf, literPerUnit: literPerUnit, blsShortName: blsShortName, CATEGORIES: CATEGORIES, blsCategory: blsCategory, searchBls: searchBls, fold: fold, parseQuantity: parseQuantity,
     parseOffProduct: parseOffProduct, parseProductFront: parseProductFront, findQuantity: findQuantity, parseProductBack: parseProductBack, guessCategory: guessCategory, parseNutritionKcal: parseNutritionKcal, parseReceipt: parseReceipt, matchReceiptLine: matchReceiptLine, receiptKey: receiptKey,
     itemStatus: itemStatus, warnings: warnings, careStatus: careStatus, addMonths: addMonths, usageStats: usageStats, kcalUsage: kcalUsage, monthly: monthly, seasonFactors: seasonFactors, itemSeason: itemSeason, windowFactor: windowFactor,
-    seasonalDays: seasonalDays, eatPlan: eatPlan, personKcal: personKcal, itemLids: itemLids, personAge: personAge, DGE_SRC: DGE_SRC, freezeSuggest: freezeSuggest, advice: advice, supplies: supplies, MONTH_DAYS: MONTH_DAYS, taskList: taskList, kcalRelevant: kcalRelevant, literRelevant: literRelevant, reach: reach, floor1: floor1, shoppingList: shoppingList,
+    seasonalDays: seasonalDays, allShops: allShops, eatPlan: eatPlan, personKcal: personKcal, itemLids: itemLids, personAge: personAge, DGE_SRC: DGE_SRC, freezeSuggest: freezeSuggest, advice: advice, supplies: supplies, MONTH_DAYS: MONTH_DAYS, taskList: taskList, kcalRelevant: kcalRelevant, literRelevant: literRelevant, reach: reach, floor1: floor1, shoppingList: shoppingList,
     buildBackup: buildBackup, parseBackup: parseBackup, planImport: planImport, checksum: checksum, canonical: canonical,
     daysBetween: daysBetween, parseNumber: parseNumber, isDate: isDate, TEXT: TEXT, t: t
   };

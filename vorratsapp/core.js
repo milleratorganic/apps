@@ -6,7 +6,7 @@
   'use strict';
 
   var FORMAT = 'notvorrat-backup';
-  var FORMAT_VERSION = 12; // 12: Verbrauchsgruppen (group, item.gid); // 11: Läden je Artikel/Einkaufseintrag; // 10: Buchungen stornieren (op.void); // 9: Geburtsjahr/Geschlecht/PAL je Person, Einfrieren, Gefrierort; 8: eigene Kategorien; 7: Chargen mit eigenem MHD; 6: Verbrauch pro Monat, Lernhinweise; 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle; 4: eigenes Wasser-Ziel; 5: Aufgaben je Lagerort
+  var FORMAT_VERSION = 13; // 13: Lebensmittelgruppe je Artikel (Ausgewogenheit); // 12: Verbrauchsgruppen (group, item.gid); // 11: Läden je Artikel/Einkaufseintrag; // 10: Buchungen stornieren (op.void); // 9: Geburtsjahr/Geschlecht/PAL je Person, Einfrieren, Gefrierort; 8: eigene Kategorien; 7: Chargen mit eigenem MHD; 6: Verbrauch pro Monat, Lernhinweise; 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle; 4: eigenes Wasser-Ziel; 5: Aufgaben je Lagerort
   var EPS = 1e-9;
 
   var DEFAULT_SETTINGS = {
@@ -69,7 +69,7 @@
       kcal: function (v) { return isNullOr(v, isNonNeg); }, liter: function (v) { return isNullOr(v, isNonNeg); }, minStock: function (v) { return isNullOr(v, isNonNeg); },
       content: function (v) { return isNullOr(v, isPos); }, contentUnit: isCUnit, kcal100: function (v) { return isNullOr(v, isNonNeg); }, kcalBasis: isUnit,
       exchangeMonths: isMonths, cleanMonths: isMonths, usePerMonth: function (v) { return isNullOr(v, isPos); },
-      shops: isShops, gid: function (v) { return isNullOr(v, isId); },
+      foodGroup: function (v) { return v === null || FG_KEYS.indexOf(v) >= 0; }, shops: isShops, gid: function (v) { return isNullOr(v, isId); },
       kcalSrc: function (v) { return isNullOr(v, function (x) { return isStr(x, 200); }); }, barcode: function (v) { return v === null || (typeof v === 'string' && /^\d{8,14}$/.test(v)); }
     },
     location: { name: function (v) { return isStr(v, 100); }, freezer: function (v) { return typeof v === 'boolean'; } },
@@ -502,6 +502,59 @@
     for (var i = 0; i < FREEZE.length; i++) if (FREEZE[i][0].test(name || '')) return { months: FREEZE[i][1], src: FREEZE[i][2] };
     if (FREEZE_CAT[category]) return { months: FREEZE_CAT[category][0], src: FREEZE_CAT[category][1] };
     return null;
+  }
+
+  /* ---------- Ausgewogenheit nach Lebensmittelgruppen (BBK) ----------
+     Grundvorrat pro Person für 10 Tage bei ca. 2.200 kcal/Tag laut BBK-„Ratgeber für Notfallvorsorge“ (Checkliste).
+     Umgerechnet auf den kcal-Bedarf des Haushalts und das Ziel in Tagen. Gewicht aus Inhalt je Einheit (ml ≈ g). */
+  var FOOD_GROUPS = [['grain', 3500], ['veg', 4000], ['fruit', 2500], ['dairy', 2600], ['protein', 1500], ['fat', 357]];
+  var FG_KEYS = FOOD_GROUPS.map(function (g) { return g[0]; }).concat(['other']);
+  var BBK_KCAL = 2200, BBK_SRC = 'BBK, Ratgeber für Notfallvorsorge: 10-Tage-Grundvorrat je Person (ca. 2.200 kcal/Tag)';
+  var FG_NAME = [ // Reihenfolge zählt: „Thunfisch in Öl“ = Eiweiß, „Erdnussbutter“ = Nüsse
+    ['protein', /(fleisch|wurst|schinken|salami|corned|fisch|hering|makrele|sardine|lachs|sprotte|h(ä|ae)hnchen|huhn|gefl(ü|ue)gel|pute|rind|schwein|\beier\b|\bei\b|volleipulver|tofu)/i],
+    ['fruit', /(obst|pfirsich|birne|apfel|(ä|ae)pfel|aprikose|kirsch|mandarine|ananas|pflaume|zwetschge|beere|frucht|n(u|ü)ss|mandel|rosine|dattel|feige|banane)/i],
+    ['veg', /(gem(ü|ue)se|bohne|erbse|linse|kichererbse|\bmais\b|karotte|m(ö|oe)hre|tomate|gurke|paprika|sauerkraut|rote bete|k(ü|ue)rbis|pilz|champignon|spargel|sellerie|zwiebel|spinat|kohl|peperoni|oliven)/i],
+    ['fat', /(\b(ö|oe)l\b|olivenöl|rapsöl|sonnenblumenöl|butter(?!milch|keks)|margarine|schmalz|ghee|kokosfett)/i],
+    ['dairy', /(milch|k(ä|ae)se|joghurt|jogurt|quark|sahne|kefir|skyr|pudding)/i],
+    ['grain', /(reis|nudel|pasta|spaghetti|teigwaren|mehl|haferflocken|flocken|brot|zwieback|kn(ä|ae)cke|m(ü|ue)sli|gr(ie|ei)(ß|ss)|couscous|bulgur|kartoffel|cracker|hirse|quinoa|polenta)/i]
+  ];
+  var FG_CAT = { 'Getreide, Mehl & Reis': 'grain', 'Brot & Backwaren': 'grain', 'Kartoffeln, Pilze & Stärke': 'grain', 'Teigwaren & Eier': 'grain', 'Gemüse': 'veg',
+    'Hülsenfrüchte, Nüsse & Samen': 'veg', 'Obst': 'fruit', 'Milch & Käse': 'dairy', 'Fleisch': 'protein', 'Wurst & Fleischwaren': 'protein', 'Fisch': 'protein', 'Fette & Öle': 'fat' };
+  function foodGroupOf(it) { // { group, auto } – eigener Wert vor BLS-Code vor Name vor Kategorie
+    var own = F(it, 'foodGroup', null); if (own) return { group: own, auto: false };
+    var name = F(it, 'name', ''), src = F(it, 'kcalSrc', '') || '', m = src.match(/\(([A-Z])\d{6}\)/);
+    if (m) {
+      var c = m[1];
+      if (c === 'E') return { group: /\bei/i.test(src) && !/teigwar|nudel/i.test(src) ? 'protein' : 'grain', auto: true };
+      if (c === 'H') return { group: /(n(u|ü)ss|mandel|samen|kern)/i.test(src) ? 'fruit' : 'veg', auto: true };
+      if (c === 'K') return { group: /pilz|champignon/i.test(src) ? 'veg' : 'grain', auto: true };
+      var byCode = { B: 'grain', C: 'grain', D: 'grain', F: 'fruit', G: 'veg', M: 'dairy', Q: 'fat', T: 'protein', U: 'protein', V: 'protein', W: 'protein' }[c];
+      if (byCode) return { group: byCode, auto: true };
+    }
+    for (var i = 0; i < FG_NAME.length; i++) if (FG_NAME[i][1].test(name)) return { group: FG_NAME[i][0], auto: true };
+    return { group: FG_CAT[F(it, 'category', '')] || 'other', auto: true };
+  }
+  function balance(st, today) {
+    var r = reach(st, today), need = r.kcal.need, days = st.settings.targetDays || 10;
+    var res = { factor: null, days: days, groups: [], missing: [], src: BBK_SRC };
+    if (need === null || !(need > 0)) return res;
+    res.factor = need / BBK_KCAL * days / 10;
+    var have = {}, miss = {};
+    active(st.items).forEach(function (it) {
+      if (!(it.qty > EPS) || !kcalRelevant(F(it, 'category', ''))) return;
+      var fg = foodGroupOf(it).group; if (fg === 'other') return;
+      var usable = it.qty;
+      if (!st.settings.countExpired) usable = round9(it.qty - itemStatus(it, st.settings, today).expiredQty);
+      if (usable <= EPS) return;
+      var co = contentOf(it);
+      if (!co) { (miss[fg] || (miss[fg] = [])).push(F(it, 'name', '')); return; }
+      have[fg] = (have[fg] || 0) + usable * co.content;
+    });
+    res.groups = FOOD_GROUPS.map(function (g) {
+      var target = g[1] * res.factor, h = have[g[0]] || 0;
+      return { key: g[0], target: target, have: h, pct: target > 0 ? Math.round(h / target * 100) : null, missing: miss[g[0]] || [] };
+    });
+    return res;
   }
 
   function reach(st, today) {
@@ -1210,7 +1263,11 @@
       f_barcode: 'Strichcode (EAN)', err_barcode: 'Ungültiger Strichcode (Prüfziffer).', err_barcode_dup: 'Dieser Strichcode gehört bereits zu einem anderen Artikel.',
       label_photo: 'Nährwerttabelle fotografieren', label_found: 'Erkannt: {k} kcal je {b} – bitte prüfen.', label_none: 'Kein kcal-Wert erkannt. Bitte von Hand eintragen.', basis_unknown: '100 g/ml (Bezug prüfen)',
       ocr_running: 'Texterkennung läuft … {p} %', ocr_failed: 'Texterkennung fehlgeschlagen. Beim ersten Mal ist eine Internetverbindung nötig.', ocr_first_hint: 'Beim ersten Mal werden die Erkennungsdaten (ca. 5 MB) geladen.',
-      scan_btn: 'Scannen', scan_in: 'Scannen & einlagern', scan_out: 'Scannen & verbrauchen', f_group: 'Gruppe (gemeinsamer Verbrauch)', group_none: 'keine', group_new: '+ Neue Gruppe …', group_new_label: 'Name der Gruppe',
+      scan_btn: 'Scannen', scan_in: 'Scannen & einlagern', scan_out: 'Scannen & verbrauchen', fg_grain: 'Getreide, Brot, Kartoffeln', fg_veg: 'Gemüse, Hülsenfrüchte', fg_fruit: 'Obst, Nüsse', fg_dairy: 'Milch, Milchprodukte',
+      fg_protein: 'Fisch, Fleisch, Eier', fg_fat: 'Fette, Öle', fg_other: 'Sonstiges (zählt nicht)', f_foodGroup: 'Lebensmittelgruppe (Ausgewogenheit)', fg_auto: 'automatisch: {g}',
+      hint_foodGroup: 'Für die Ausgewogenheits-Prüfung nach BBK. Bei Konserven, Fertiggerichten u. Ä. bei Bedarf selbst wählen.',
+      bal_title: 'Ausgewogenheit', auto_short: 'automatisch', bal_ok: 'Alle Lebensmittelgruppen zu mindestens 80 % gedeckt.', bal_low: 'Zu wenig: {l}', bal_line: '{h} von {t} kg ({p} %)',
+      bal_noneed: 'Erst Personen mit kcal-Bedarf anlegen.', bal_missing: 'Ohne Inhaltsangabe, nicht mitgezählt: {n}', bal_basis: 'Ziel: {d} Tage für den Haushalt (Faktor {f} gegenüber 1 Person/10 Tage). Quelle: {s}. Gewicht aus „Inhalt je Einheit“, ml wie g gerechnet.', f_group: 'Gruppe (gemeinsamer Verbrauch)', group_none: 'keine', group_new: '+ Neue Gruppe …', group_new_label: 'Name der Gruppe',
       hint_group: 'Z. B. „Kakaopulver“ für Kaba und ein anderes Pulver: Verbrauch, Mindestbestand und üblicher Verbrauch gelten dann für alle zusammen – auch wenn ein Produkt ersetzt wird.',
       f_minStock_group: 'Mindestbestand der Gruppe {g}', f_use_group: 'Üblicher Verbrauch der Gruppe {g}', group_info: 'Gruppe „{g}“: {n} Produkte, zusammen {q}', group_mixed: 'Achtung: Die Produkte der Gruppe haben unterschiedliche Einheiten – Summen sind dann nur bedingt aussagekräftig.',
       group_pick_title: 'Welches Produkt?', next_step: 'Weiter', group_pick: 'Gekauft wurde', group_products: 'Produkte', f_shops: 'Laden (wo kaufen?)', f_shop_new: 'Weiterer Laden', hint_shop_new: 'Z. B. dm, Aldi, Lidl. Mehrere mit Komma trennen.',
@@ -1244,7 +1301,7 @@
     kcalPerUnit: kcalPerUnit, kcalExplain: kcalExplain, kcalSuspect: kcalSuspect, contentOf: contentOf, literPerUnit: literPerUnit, blsShortName: blsShortName, CATEGORIES: CATEGORIES, blsCategory: blsCategory, searchBls: searchBls, fold: fold, parseQuantity: parseQuantity,
     parseOffProduct: parseOffProduct, parseProductFront: parseProductFront, findQuantity: findQuantity, parseProductBack: parseProductBack, guessCategory: guessCategory, parseNutritionKcal: parseNutritionKcal, parseReceipt: parseReceipt, matchReceiptLine: matchReceiptLine, receiptKey: receiptKey,
     itemStatus: itemStatus, warnings: warnings, careStatus: careStatus, addMonths: addMonths, usageStats: usageStats, kcalUsage: kcalUsage, monthly: monthly, seasonFactors: seasonFactors, itemSeason: itemSeason, windowFactor: windowFactor,
-    seasonalDays: seasonalDays, units: units, groupOfItem: groupOfItem, groupMembers: groupMembers, allShops: allShops, eatPlan: eatPlan, personKcal: personKcal, itemLids: itemLids, personAge: personAge, DGE_SRC: DGE_SRC, freezeSuggest: freezeSuggest, advice: advice, supplies: supplies, MONTH_DAYS: MONTH_DAYS, taskList: taskList, kcalRelevant: kcalRelevant, literRelevant: literRelevant, reach: reach, floor1: floor1, shoppingList: shoppingList,
+    seasonalDays: seasonalDays, foodGroupOf: foodGroupOf, balance: balance, FG_KEYS: FG_KEYS, BBK_SRC: BBK_SRC, units: units, groupOfItem: groupOfItem, groupMembers: groupMembers, allShops: allShops, eatPlan: eatPlan, personKcal: personKcal, itemLids: itemLids, personAge: personAge, DGE_SRC: DGE_SRC, freezeSuggest: freezeSuggest, advice: advice, supplies: supplies, MONTH_DAYS: MONTH_DAYS, taskList: taskList, kcalRelevant: kcalRelevant, literRelevant: literRelevant, reach: reach, floor1: floor1, shoppingList: shoppingList,
     buildBackup: buildBackup, parseBackup: parseBackup, planImport: planImport, checksum: checksum, canonical: canonical,
     daysBetween: daysBetween, parseNumber: parseNumber, isDate: isDate, TEXT: TEXT, t: t
   };

@@ -204,3 +204,7 @@ fieldset.shops legend { padding: 0 6px; font-weight: 600; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .chip { display: inline-flex; align-items: center; gap: 6px; min-height: var(--tap); padding: 0 12px; border: 1px solid var(--line); border-radius: 999px; }
 .chip input { width: 20px; height: 20px; }
+
+/* Ausgewogenheit (v0.13.0) */
+.bars .bf.low { background: var(--danger); }
+.reach.warn { border-left: 6px solid var(--warn-fg); }

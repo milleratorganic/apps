@@ -604,6 +604,20 @@
     eq(Core.advice(st2, '2026-03-15').filter(function (a) { return a.type === 'useNew'; }).length, 1); // ein Hinweis je Gruppe, nicht je Produkt
   });
 
+  test('B1 Ausgewogenheit nach BBK-Gruppen', function () {
+    var I = function (f) { return { fields: f }; };
+    eq(Core.foodGroupOf(I({ name: 'Mais', category: 'Konserven & Eingelegtes' })).group, 'veg');
+    eq(Core.foodGroupOf(I({ name: 'Thunfisch in Öl', category: 'Konserven & Eingelegtes' })).group, 'protein');
+    eq(Core.foodGroupOf(I({ name: 'Ravioli', category: 'Fertiggerichte, Suppen & Saucen' })).group, 'other');
+    eq(Core.foodGroupOf(I({ name: 'Ravioli', foodGroup: 'grain' })).auto, false);
+    var st = Core.computeState([op('person.upsert', { pid: 'p', name: 'A', kcal: 2200, liter: 2 }), op('settings.set', { key: 'targetDays', value: 10 }),
+      op('item.upsert', { iid: 'a', name: 'Reis', category: 'Getreide, Mehl & Reis', content: 1, contentUnit: 'kg', kcal100: 350, kcalBasis: 'g' }), op('stock.in', { iid: 'a', qty: 3.5 }),
+      op('item.upsert', { iid: 'b', name: 'Pfirsiche', category: 'Konserven & Eingelegtes', content: 500, contentUnit: 'g', kcal100: 60, kcalBasis: 'g' }), op('stock.in', { iid: 'b', qty: 2 }),
+      op('item.upsert', { iid: 'c', name: 'Erbsen', category: 'Gemüse', kcal: 200 }), op('stock.in', { iid: 'c', qty: 4 })]);
+    var b = Core.balance(st, '2026-12-27'), by = {}; b.groups.forEach(function (g) { by[g.key] = g; });
+    eq(b.factor, 1); eq(by.grain.pct, 100); eq(by.fruit.pct, 40); deepEq(by.veg.missing, ['Erbsen']);
+  });
+
   /* ---------- Open Food Facts / Mengen ---------- */
   test('O1 Mengenangaben', function () {
     deepEq(Core.parseQuantity('500 g'), { content: 500, unit: 'g', packs: 1 });

@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.12.0';
+  var APP_VERSION = '0.13.0';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -360,6 +360,21 @@
     var wk = perMonth / (365.25 / 12) * 7, u = unit ? ' ' + unit : '';
     return wk >= 0.95 ? t('per_week', { v: num(Math.round(wk * 10) / 10) + u }) : t('per_month', { v: num(Math.round(perMonth * 10) / 10) + u });
   }
+  function balanceCard() {
+    var b = C.balance(state, today());
+    if (b.factor === null) return C.active(state.items).length ? '<section class="card"><h2>' + esc(t('bal_title')) + '</h2><p class="muted">' + esc(t('bal_noneed')) + '</p></section>' : '';
+    var kg = function (g) { return num(g >= 10000 ? Math.round(g / 1000) : Math.round(g / 100) / 10); };
+    var low = b.groups.filter(function (g) { return g.pct < 80; }).sort(function (a, c) { return a.pct - c.pct; });
+    var head = low.length ? t('bal_low', { l: low.slice(0, 3).map(function (g) { return t('fg_' + g.key).split(',')[0] + ' ' + g.pct + ' %'; }).join(' · ') + (low.length > 3 ? ' …' : '') }) : t('bal_ok');
+    var miss = [].concat.apply([], b.groups.map(function (g) { return g.missing; }));
+    var rows = '<ul class="bars">' + b.groups.map(function (g) {
+      return '<li><span class="bl">' + esc(t('fg_' + g.key).split(',')[0]) + '</span><span class="bt"><span class="bf' + (g.pct < 80 ? ' low' : '') + '" data-w="' + Math.min(100, g.pct) + '"></span></span><span class="bv">' + esc(g.pct + ' %') + '</span></li>'; }).join('') + '</ul>';
+    return '<section class="card reach ' + (low.length ? 'warn' : 'ok') + '"><h2>' + esc(t('bal_title')) + '</h2><p>' + esc(head) + '</p>' +
+      '<details class="more"><summary>' + esc(t('more_details')) + '</summary>' + rows +
+      '<ul class="sub">' + b.groups.map(function (g) { return '<li>' + esc(t('fg_' + g.key) + ': ' + t('bal_line', { h: kg(g.have), t: kg(g.target), p: g.pct })) + '</li>'; }).join('') + '</ul>' +
+      (miss.length ? '<p class="muted small">' + esc(t('bal_missing', { n: miss.join(', ') })) + '</p>' : '') +
+      '<p class="muted small">' + esc(t('bal_basis', { d: b.days, f: nf1.format(Math.round(b.factor * 10) / 10), s: b.src })) + '</p></details></section>';
+  }
   function backupBanner() {
     if (!ops.length) return '';
     var last = meta.lastExport, days = last ? Math.floor((Date.now() - last) / 86400000) : null;
@@ -437,7 +452,7 @@
       })() : '<p class="muted">' + esc(t('no_warnings')) + '</p>') + '</section>';
     // Reihenfolge: was zu tun ist zuerst (Warnungen), dann Reichweiten; ohne Warnungen erst die Reichweiten
     return '<p class="brand">' + esc(t('appName')) + '</p><h1 tabindex="-1">' + esc(t('nav_overview')) + '</h1>' + backupBanner() +
-      adviceCard() + (w.length ? warnCard : '') + '<h2 class="sr-only">' + esc(t('reach_title')) + '</h2>' + reachCard(r.kcal) + reachCard(r.liter) + suppliesCard() + (w.length ? '' : warnCard);
+      adviceCard() + (w.length ? warnCard : '') + '<h2 class="sr-only">' + esc(t('reach_title')) + '</h2>' + reachCard(r.kcal) + reachCard(r.liter) + balanceCard() + suppliesCard() + (w.length ? '' : warnCard);
   }
 
   function vStock() {
@@ -526,6 +541,7 @@
       '<dt>' + esc(t('kcal_label')) + '</dt><dd>' + v(C.kcalPerUnit(it) === null ? null : Math.round(C.kcalPerUnit(it))) + '<br><span class="muted small">' + esc(t('calc_title') + ': ' + calcText(it)) + '</span></dd>' +
       '<dt>' + esc(t('f_barcode')) + '</dt><dd>' + (F(it, 'barcode', null) ? esc(F(it, 'barcode')) : '<span class="muted">–</span>') + '</dd>' +
       '<dt>' + esc(t('liter_label')) + '</dt><dd>' + v(C.literPerUnit(it)) + (F(it, 'liter', null) === null && C.literPerUnit(it) !== null ? ' <span class="muted small">(' + esc(t('liter_derived')) + ')</span>' : '') + '</dd>' +
+      '<dt>' + esc(t('f_foodGroup').split(' (')[0]) + '</dt><dd>' + esc(t('fg_' + C.foodGroupOf(it).group)) + (C.foodGroupOf(it).auto ? ' <span class="muted small">(' + esc(t('auto_short')) + ')</span>' : '') + '</dd>' +
       groupFacts(it) + '<dt>' + esc(t('min_label')) + '</dt><dd>' + v(C.groupOfItem(state, it) ? F(C.groupOfItem(state, it), 'minStock', null) : F(it, 'minStock', null)) + '</dd>' + usageFacts(it) + '</dl></section>' +
       '<div class="btnrow"><button class="btn primary" data-act="book" data-kind="in" data-iid="' + esc(iid) + '">+ ' + esc(t('b_in')) + '</button>' +
       '<button class="btn primary" data-act="book" data-kind="out" data-iid="' + esc(iid) + '">− ' + esc(t('b_out')) + '</button>' +
@@ -833,6 +849,8 @@
       (isNew ? freezeIntakeHtml() : '') +
       field({ name: 'category', label: t('f_category'), type: 'select', value: cur, options: [['', t('f_none')]].concat(cats.map(function (c) { return [c, c]; }), [['__newcat', t('cat_new')]]) }) +
       '<div id="newCatBox" hidden>' + field({ name: 'newcat', label: t('cat_new_label') }) + '</div>' +
+      field({ name: 'foodGroup', label: t('f_foodGroup'), type: 'select', value: g('foodGroup', null) || '', hint: t('hint_foodGroup'),
+        options: [['', t('fg_auto', { g: t('fg_' + C.foodGroupOf(it || { fields: { name: pre.name || '', category: pre.category || '', kcalSrc: pre.kcalSrc || null } }).group) })]].concat(C.FG_KEYS.map(function (k) { return [k, t('fg_' + k)]; })) }) +
       '<div class="grid2"><div>' + field({ name: 'unit', label: t('f_unit'), type: 'select', value: curUnit, options: (curUnit ? [] : [['', t('f_none')]]).concat(units.map(function (u) { return [u, u]; }), [['__newunit', t('unit_new')]]) }) +
       '<div id="newUnitBox" hidden>' + field({ name: 'newunit', label: t('unit_new_label'), hint: t('hint_unit_new') }) + '</div></div>' +
       '<div class="pair">' + field({ name: 'content', label: t('f_content'), type: 'num', value: nv(g('content', null)) }) +
@@ -877,6 +895,11 @@
           if (gr) { el('minStock').value = nv(F(gr, 'minStock', null)); el('usePerMonth').value = nv(F(gr, 'usePerMonth', null)); }
           else if (!v) { el('minStock').value = own.minStock; el('usePerMonth').value = own.usePerMonth; }
         });
+        function fgAuto() {
+          var o = el('foodGroup').querySelector('option[value=""]'); if (!o) return;
+          o.textContent = t('fg_auto', { g: t('fg_' + C.foodGroupOf({ fields: { name: el('name').value, category: el('category').value, kcalSrc: f.dataset.blsSrc || null } }).group) });
+        }
+        el('name').addEventListener('input', fgAuto); el('category').addEventListener('change', fgAuto);
         el('newgroup').addEventListener('input', function () { var gn = el('newgroup').value.trim() || '…'; f.querySelector('label[for=f_minStock]').textContent = t('f_minStock_group', { g: gn }); f.querySelector('label[for=f_usePerMonth]').textContent = t('f_use_group', { g: gn }); });
         if (isNew) frzGet = wireFreezeIntake(f, function () { return el('name').value; }, function () { return el('category').value; });
         var catAuto = !el('category').value; // Kategorie automatisch vorbelegen, solange nicht von Hand gewählt
@@ -915,7 +938,7 @@
           var b = ev.target.closest('[data-bls]'); if (!b) return;
           var r = BLS.items.filter(function (x) { return x[0] === b.dataset.bls; })[0]; if (!r) return;
           el('kcal100').value = String(r[2]).replace('.', ','); el('kcalBasis').value = 'g';
-          src = 'BLS 4.0: ' + r[1] + ' (' + r[0] + ')';
+          src = 'BLS 4.0: ' + r[1] + ' (' + r[0] + ')'; f.dataset.blsSrc = src; fgAuto();
           // Eingetipptes Suchwort durch die BLS-Bezeichnung ersetzen, wenn es nur deren Anfang ist (z. B. „Trin“ -> „Trinkwasser“)
           var typed = C.fold(el('name').value), short = C.blsShortName(r[1]);
           if (!typed || C.fold(short).indexOf(typed) === 0 || C.fold(r[1]).indexOf(typed) === 0) el('name').value = short;
@@ -1017,7 +1040,7 @@
         var kcalOn = C.kcalRelevant(cat), literOn = C.literRelevant(cat);
         var content = optNum(f, 'content', e, true), k100 = kcalOn ? optNum(f, 'kcal100', e) : null;
         var d = { iid: iid, name: name, category: cat === '__newcat' ? '' : cat, unit: unitVal(f), lid: val(f, 'lid') || null, mhd: isNew ? null : (f.elements.mhd ? mhd : F(it, 'mhd', null)),
-          kcal: kcalOn ? optNum(f, 'kcal', e) : null, liter: literOn ? optNum(f, 'liter', e) : null, minStock: optNum(f, 'minStock', e), shops: readShops(f), usePerMonth: (function (v) { return v !== null && v !== undefined && val(f, 'useBasis') === 'w' ? Math.round(v * 365.25 / 12 / 7 * 1000) / 1000 : v; })(optNum(f, 'usePerMonth', e, true)),
+          kcal: kcalOn ? optNum(f, 'kcal', e) : null, liter: literOn ? optNum(f, 'liter', e) : null, minStock: optNum(f, 'minStock', e), shops: readShops(f), foodGroup: val(f, 'foodGroup') || null, usePerMonth: (function (v) { return v !== null && v !== undefined && val(f, 'useBasis') === 'w' ? Math.round(v * 365.25 / 12 / 7 * 1000) / 1000 : v; })(optNum(f, 'usePerMonth', e, true)),
           exchangeMonths: f.elements.exchangeMonths ? optInt(f, 'exchangeMonths', e, 1, 240) : g('exchangeMonths', null),
           cleanMonths: f.elements.cleanMonths ? optInt(f, 'cleanMonths', e, 1, 240) : g('cleanMonths', null),
           content: content, contentUnit: content === null ? null : val(f, 'contentUnit'), kcal100: k100,

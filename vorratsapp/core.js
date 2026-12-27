@@ -6,7 +6,7 @@
   'use strict';
 
   var FORMAT = 'notvorrat-backup';
-  var FORMAT_VERSION = 11; // 11: Läden je Artikel/Einkaufseintrag; // 10: Buchungen stornieren (op.void); // 9: Geburtsjahr/Geschlecht/PAL je Person, Einfrieren, Gefrierort; 8: eigene Kategorien; 7: Chargen mit eigenem MHD; 6: Verbrauch pro Monat, Lernhinweise; 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle; 4: eigenes Wasser-Ziel; 5: Aufgaben je Lagerort
+  var FORMAT_VERSION = 12; // 12: Verbrauchsgruppen (group, item.gid); // 11: Läden je Artikel/Einkaufseintrag; // 10: Buchungen stornieren (op.void); // 9: Geburtsjahr/Geschlecht/PAL je Person, Einfrieren, Gefrierort; 8: eigene Kategorien; 7: Chargen mit eigenem MHD; 6: Verbrauch pro Monat, Lernhinweise; 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle; 4: eigenes Wasser-Ziel; 5: Aufgaben je Lagerort
   var EPS = 1e-9;
 
   var DEFAULT_SETTINGS = {
@@ -69,12 +69,13 @@
       kcal: function (v) { return isNullOr(v, isNonNeg); }, liter: function (v) { return isNullOr(v, isNonNeg); }, minStock: function (v) { return isNullOr(v, isNonNeg); },
       content: function (v) { return isNullOr(v, isPos); }, contentUnit: isCUnit, kcal100: function (v) { return isNullOr(v, isNonNeg); }, kcalBasis: isUnit,
       exchangeMonths: isMonths, cleanMonths: isMonths, usePerMonth: function (v) { return isNullOr(v, isPos); },
-      shops: isShops,
+      shops: isShops, gid: function (v) { return isNullOr(v, isId); },
       kcalSrc: function (v) { return isNullOr(v, function (x) { return isStr(x, 200); }); }, barcode: function (v) { return v === null || (typeof v === 'string' && /^\d{8,14}$/.test(v)); }
     },
     location: { name: function (v) { return isStr(v, 100); }, freezer: function (v) { return typeof v === 'boolean'; } },
     category: { name: function (v) { return isStr(v, 60) && v.trim() !== ''; } },
     task: { lid: isId, name: function (v) { return isStr(v, 100) && v.trim() !== ''; }, months: function (v) { return Number.isInteger(v) && v >= 1 && v <= 240; } },
+    group: { name: function (v) { return isStr(v, 100); }, minStock: function (v) { return isNullOr(v, isNonNeg); }, usePerMonth: function (v) { return isNullOr(v, isPos); } },
     shop: { shops: isShops, name: function (v) { return isStr(v, 200); }, qty: function (v) { return isNullOr(v, isPos); }, unit: function (v) { return isStr(v, 40); }, note: function (v) { return isStr(v, 500); } }
   };
   function okNote(d) { return d.note === undefined || isStr(d.note, 500); }
@@ -98,7 +99,7 @@
     adviceMinDays: function (v) { return Number.isInteger(v) && v >= 7 && v <= 365; },
     backupReminderDays: function (v) { return Number.isInteger(v) && v >= 1 && v <= 365; }
   };
-  var ENT_KEY = { person: 'pid', item: 'iid', location: 'lid', shop: 'sid', task: 'tid', category: 'cid' };
+  var ENT_KEY = { person: 'pid', item: 'iid', location: 'lid', shop: 'sid', task: 'tid', category: 'cid', group: 'gid' };
 
   function validFields(kind, data, idKey) {
     var rules = FIELD_RULES[kind];
@@ -117,6 +118,9 @@
     'location.delete': function (d) { return isId(d.lid); },
     'category.upsert': function (d) { return isId(d.cid) && validFields('category', d, 'cid'); },
     'category.delete': function (d) { return isId(d.cid); },
+    // Verbrauchsgruppe: mehrere Produkte teilen Verbrauch, Mindestbestand und üblichen Verbrauch (z. B. zwei Kakaopulver)
+    'group.upsert': function (d) { return isId(d.gid) && validFields('group', d, 'gid'); },
+    'group.delete': function (d) { return isId(d.gid); },
     'task.upsert': function (d) { return isId(d.tid) && validFields('task', d, 'tid'); },
     'task.delete': function (d) { return isId(d.tid); },
     'advice.ack': function (d) { return typeof d.key === 'string' && d.key.length > 0 && d.key.length <= 120 && isNonNeg(d.value); },
@@ -169,8 +173,8 @@
 
   /* ---------- Zustand aus Journal ---------- */
   function computeState(ops) {
-    var st = { persons: {}, items: {}, locations: {}, shop: {}, stock: {}, aliases: {}, care: {}, tasks: {}, taskDone: {}, categories: {}, acks: {}, rateReset: {}, settings: Object.assign({}, DEFAULT_SETTINGS), opCount: 0 };
-    var colls = { person: st.persons, item: st.items, location: st.locations, shop: st.shop, task: st.tasks, category: st.categories };
+    var st = { persons: {}, items: {}, locations: {}, shop: {}, stock: {}, aliases: {}, care: {}, tasks: {}, taskDone: {}, categories: {}, groups: {}, acks: {}, rateReset: {}, settings: Object.assign({}, DEFAULT_SETTINGS), opCount: 0 };
+    var colls = { person: st.persons, item: st.items, location: st.locations, shop: st.shop, task: st.tasks, category: st.categories, group: st.groups };
     var list = normalize(ops);
     st.opCount = list.length;
     var voided = {}; // nur Lagerbuchungen sind stornierbar
@@ -399,9 +403,9 @@
      (Warnschwelle „bald ablaufend“) die Restzeit erreicht. Beispiel: 100 Dosen, 1 pro Woche -> ca. 100 Wochen + Vorlauf vorher. */
   function eatPlan(st, today) {
     var out = [], lead = st.settings.expiryWarnDays;
-    active(st.items).forEach(function (it) {
-      if (!(it.qty > EPS)) return;
-      var set = F(it, 'usePerMonth', null), u = usageStats(st, it.id, today);
+    units(st).forEach(function (un) {
+      if (!(un.qty > EPS)) return;
+      var it = { id: un.rep.id, batches: un.batches }, set = un.usePerMonth, u = usageStats(st, un.rep.id, today);
       var perMonth = set !== null ? set : u.longPerMonth; if (!perMonth || perMonth <= 0) return;
       var perDay = perMonth / MONTH_DAYS, cum = 0, worst = null;
       (it.batches || []).forEach(function (bt) {
@@ -414,7 +418,7 @@
           needPerMonth: left > 0 ? cum / left * MONTH_DAYS : null };
         if (!worst || c.surplus > worst.surplus || (c.surplus === worst.surplus && c.slack < worst.slack)) worst = c;
       });
-      if (worst) out.push(Object.assign({ iid: it.id, name: F(it, 'name', ''), unit: F(it, 'unit', ''), perMonth: perMonth, src: set !== null ? 'set' : 'learned' }, worst));
+      if (worst) out.push(Object.assign({ iid: un.rep.id, gid: un.group ? un.gid : null, members: un.members.map(function (m) { return m.id; }), name: un.name, unit: un.unit, perMonth: perMonth, src: set !== null ? 'set' : 'learned' }, worst));
     });
     return out.sort(function (a, b) { return (b.surplus > 0) - (a.surplus > 0) || a.slack - b.slack; });
   }
@@ -426,11 +430,14 @@
       if (s.conflict) out.push({ kind: 'conflict', iid: it.id, name: F(it, 'name', '') });
       if (s.expired) out.push({ kind: 'expired', iid: it.id, name: F(it, 'name', ''), days: s.expiredDays, qty: s.expiredQty, unit: F(it, 'unit', '') });
       if (s.expiringSoon) out.push({ kind: 'expiring', iid: it.id, name: F(it, 'name', ''), days: s.expiringDays, qty: s.expiringQty, unit: F(it, 'unit', '') });
-      if (s.belowMin) out.push({ kind: 'belowMin', iid: it.id, name: F(it, 'name', ''), qty: it.qty, min: F(it, 'minStock', null) });
+      if (s.belowMin && !groupOfItem(st, it)) out.push({ kind: 'belowMin', iid: it.id, name: F(it, 'name', ''), qty: it.qty, min: F(it, 'minStock', null) });
       careStatus(it, st.settings, today).forEach(function (c) {
         if (c.state === 'ok') return;
         out.push({ kind: c.state === 'overdue' ? 'careOverdue' : c.state === 'soon' ? 'careSoon' : 'careUnknown', care: c.kind, iid: it.id, name: F(it, 'name', ''), days: c.days, due: c.due });
       });
+    });
+    units(st).forEach(function (un) { // Mindestbestand einer Gruppe: eine Warnung für die ganze Gruppe
+      if (un.group && un.minStock !== null && un.minStock > 0 && un.qty < un.minStock - EPS) out.push({ kind: 'belowMin', iid: un.rep.id, gid: un.gid, name: un.name, qty: un.qty, min: un.minStock });
     });
     eatPlan(st, today).forEach(function (e) { out.push(Object.assign({ kind: e.surplus > 0 ? 'eatOver' : 'eatSoon', days: e.left }, e)); });
     taskList(st, today).forEach(function (tk) {
@@ -552,10 +559,33 @@
   function dayTs(iso) { var p = iso.split('-').map(Number); return Date.UTC(p[0], p[1] - 1, p[2]); }
   function endTs(today) { return dayTs(today) + DAY; }
   function dev(a, b) { return Math.abs(a - b) / Math.max(Math.abs(b), 1e-9); }
+  function groupOfItem(st, it) { var g = it && F(it, 'gid', null); return g && st.groups[g] && !st.groups[g].deleted ? st.groups[g] : null; }
+  function groupMembers(st, gid, withDeleted) { return Object.keys(st.items).map(function (k) { return st.items[k]; }).filter(function (x) { return F(x, 'gid', null) === gid && (withDeleted || !x.deleted); }); }
   function outsOf(st, iid) {
-    var it = st.items[iid], from = st.rateReset[iid] ? dayTs(st.rateReset[iid]) : 0;
-    return (it && it.history || []).filter(function (o) { return o.type === 'stock.out' && o.ts >= from; });
+    var it = st.items[iid], g = groupOfItem(st, it), key = g ? g.id : iid, from = st.rateReset[key] ? dayTs(st.rateReset[key]) : 0;
+    var hist = g ? groupMembers(st, g.id, true).reduce(function (a, m) { return a.concat(m.history || []); }, []).sort(function (a, b) { return a.ts - b.ts; }) : (it && it.history || []);
+    return hist.filter(function (o) { return o.type === 'stock.out' && o.ts >= from; });
   }
+  /* Planungseinheiten: einzelne Artikel oder ganze Verbrauchsgruppen (ein Eintrag je Gruppe).
+     Mindestbestand/üblicher Verbrauch kommen bei Gruppen von der Gruppe, Bestand und Chargen werden zusammengezählt. */
+  function units(st) {
+    var out = [], seen = {};
+    active(st.items).forEach(function (it) {
+      var g = groupOfItem(st, it);
+      if (!g) { out.push({ group: false, id: it.id, rep: it, members: [it], name: F(it, 'name', ''), unit: F(it, 'unit', ''), qty: it.qty, conflict: it.conflict,
+        minStock: F(it, 'minStock', null), usePerMonth: F(it, 'usePerMonth', null), batches: it.batches || [], shops: F(it, 'shops', null) || [] }); return; }
+      if (seen[g.id]) return; seen[g.id] = 1;
+      var ms = groupMembers(st, g.id).sort(function (a, b) { return lastIn(b) - lastIn(a); }); // zuletzt eingelagertes Produkt zuerst
+      var bs = []; ms.forEach(function (m) { (m.batches || []).forEach(function (b) { bs.push(Object.assign({ iid: m.id }, b)); }); });
+      bs.sort(function (a, b) { var x = a.effMhd || '9999', y = b.effMhd || '9999'; return x < y ? -1 : x > y ? 1 : 0; });
+      var sh = [], seenS = {}; ms.forEach(function (m) { (F(m, 'shops', null) || []).forEach(function (n) { if (!seenS[n.toLowerCase()]) { seenS[n.toLowerCase()] = 1; sh.push(n); } }); });
+      out.push({ group: true, id: g.id, gid: g.id, rep: ms[0], members: ms, name: F(g, 'name', ''), unit: F(ms[0], 'unit', ''), qty: round9(ms.reduce(function (a, m) { return a + m.qty; }, 0)),
+        conflict: ms.some(function (m) { return m.conflict; }), minStock: F(g, 'minStock', null), usePerMonth: F(g, 'usePerMonth', null), batches: bs, shops: sh,
+        mixedUnits: ms.some(function (m) { return F(m, 'unit', '') !== F(ms[0], 'unit', ''); }) });
+    });
+    return out;
+  }
+  function lastIn(it) { var h = (it.history || []).filter(function (o) { return o.type === 'stock.in'; }); return h.length ? h[h.length - 1].ts : 0; }
   function usageStats(st, iid, today) {
     var outs = outsOf(st, iid), n = outs.length, now = endTs(today), minD = st.settings.adviceMinDays;
     var r = { n: n, total: round9(outs.reduce(function (a, o) { return a + o.data.qty; }, 0)), since: n ? outs[0].ts : null, spanDays: 0, longPerMonth: null, recentPerMonth: null, windowDays: null };
@@ -654,16 +684,17 @@
   function advice(st, today) {
     var thr = st.settings.adviceDeviation / 100, out = [];
     function acked(key, v) { return has(st.acks, key) && dev(v, st.acks[key]) <= thr; }
-    active(st.items).forEach(function (it) {
-      var u = usageStats(st, it.id, today), set = F(it, 'usePerMonth', null), name = F(it, 'name', ''), unit = F(it, 'unit', '');
+    units(st).forEach(function (un) {
+      var it = un.rep, u = usageStats(st, it.id, today), set = un.usePerMonth, name = un.name, unit = un.unit, gk = un.group ? 'g:' + un.gid : null;
+      if (gk) it = { id: it.id, gid: un.gid, ackId: gk }; else it = { id: it.id, gid: null, ackId: it.id };
       if (u.longPerMonth !== null) {
-        if (set === null && !acked('useNew:' + it.id, u.longPerMonth)) out.push({ type: 'useNew', key: 'useNew:' + it.id, iid: it.id, name: name, unit: unit, value: u.longPerMonth, since: u.since, n: u.n });
-        else if (set !== null && dev(u.longPerMonth, set) > thr && !acked('useDiff:' + it.id, u.longPerMonth)) out.push({ type: 'useDiff', key: 'useDiff:' + it.id, iid: it.id, name: name, unit: unit, set: set, value: u.longPerMonth, since: u.since, n: u.n });
+        if (set === null && !acked('useNew:' + it.ackId, u.longPerMonth)) out.push({ type: 'useNew', key: 'useNew:' + it.ackId, iid: it.id, gid: it.gid, name: name, unit: unit, value: u.longPerMonth, since: u.since, n: u.n });
+        else if (set !== null && dev(u.longPerMonth, set) > thr && !acked('useDiff:' + it.ackId, u.longPerMonth)) out.push({ type: 'useDiff', key: 'useDiff:' + it.ackId, iid: it.id, gid: it.gid, name: name, unit: unit, set: set, value: u.longPerMonth, since: u.since, n: u.n });
       }
       if (u.recentPerMonth !== null && u.longPerMonth !== null) {
         var fi = itemSeason(st, it.id, today), expI = u.longPerMonth * windowFactor(fi, today, u.windowDays); // saisonal erwarteter Wert
-        if (dev(u.recentPerMonth, expI) > thr && !acked('useShift:' + it.id, u.recentPerMonth))
-          out.push({ type: 'useShift', key: 'useShift:' + it.id, iid: it.id, name: name, unit: unit, long: u.longPerMonth, expected: fi ? expI : null, value: u.recentPerMonth, windowDays: u.windowDays });
+        if (dev(u.recentPerMonth, expI) > thr && !acked('useShift:' + it.ackId, u.recentPerMonth))
+          out.push({ type: 'useShift', key: 'useShift:' + it.ackId, iid: it.id, gid: it.gid, name: name, unit: unit, long: u.longPerMonth, expected: fi ? expI : null, value: u.recentPerMonth, windowDays: u.windowDays });
       }
     });
     var k = kcalUsage(st, today);
@@ -677,10 +708,10 @@
   /* Verbrauchsartikel: Reichweite je Artikel in Monaten (eingestellter Verbrauch pro Monat) */
   function supplies(st) {
     var target = st.settings.targetMonthsUse;
-    return active(st.items).filter(function (it) { return F(it, 'usePerMonth', null) !== null; }).map(function (it) {
-      var u = F(it, 'usePerMonth'), months = it.qty / u;
-      return { iid: it.id, name: F(it, 'name', ''), unit: F(it, 'unit', ''), qty: it.qty, perMonth: u, months: months, conflict: it.conflict,
-        meetsTarget: target === null ? null : months >= target - EPS, missing: target === null ? 0 : Math.max(0, round9(target * u - it.qty)) };
+    return units(st).filter(function (un) { return un.usePerMonth !== null; }).map(function (un) {
+      var u = un.usePerMonth, months = un.qty / u;
+      return { iid: un.rep.id, gid: un.group ? un.gid : null, name: un.name, unit: un.unit, qty: un.qty, perMonth: u, months: months, conflict: un.conflict,
+        meetsTarget: target === null ? null : months >= target - EPS, missing: target === null ? 0 : Math.max(0, round9(target * u - un.qty)) };
     }).sort(function (a, b) { return a.months - b.months; });
   }
 
@@ -689,11 +720,12 @@
   /* ---------- Einkaufsliste ---------- */
   function shoppingList(st) {
     var target = st.settings.targetMonthsUse;
-    var auto = active(st.items).map(function (it) {
-      var m = F(it, 'minStock', null), u = F(it, 'usePerMonth', null);
-      var a = m !== null && m > 0 && it.qty < m - EPS ? round9(m - it.qty) : 0;
-      var b = target !== null && u !== null && it.qty < target * u - EPS ? round9(target * u - it.qty) : 0;
-      return { auto: true, iid: it.id, name: F(it, 'name', ''), qty: Math.max(a, b), unit: F(it, 'unit', ''), reason: b > a ? 'target' : 'min', shops: F(it, 'shops', null) || [] };
+    var auto = units(st).map(function (un) {
+      var m = un.minStock, u = un.usePerMonth;
+      var a = m !== null && m > 0 && un.qty < m - EPS ? round9(m - un.qty) : 0;
+      var b = target !== null && u !== null && un.qty < target * u - EPS ? round9(target * u - un.qty) : 0;
+      return { auto: true, iid: un.rep.id, gid: un.group ? un.gid : null, name: un.name, qty: Math.max(a, b), unit: un.unit, reason: b > a ? 'target' : 'min', shops: un.shops,
+        members: un.group ? un.members.map(function (x) { return { iid: x.id, name: F(x, 'name', ''), shops: F(x, 'shops', null) || [] }; }) : null };
     }).filter(function (x) { return x.qty > 0; }).sort(function (a, b) { return a.name < b.name ? -1 : 1; });
     var manual = active(st.shop).map(function (e) {
       return { auto: false, sid: e.id, name: F(e, 'name', ''), qty: F(e, 'qty', null), unit: F(e, 'unit', ''), note: F(e, 'note', ''), done: !!F(e, 'done', false), ts: e.createdTs, shops: F(e, 'shops', null) || [] };
@@ -726,7 +758,7 @@
   function fold(s) {
     return String(s || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, ' ').trim();
   }
-  var BLS_SYN = { nudeln: ['teigwaren'], pasta: ['teigwaren'], spaghetti: ['teigwaren'], dosenbrot: ['konserve'], konserve: ['konserve'], wasser: ['mineralwasser', 'trinkwasser'] };
+  var BLS_SYN = { kaba: ['getraenkepulver'], nesquik: ['getraenkepulver'], kakao: ['kakaopulver', 'getraenkepulver'], nudeln: ['teigwaren'], pasta: ['teigwaren'], spaghetti: ['teigwaren'], dosenbrot: ['konserve'], konserve: ['konserve'], wasser: ['mineralwasser', 'trinkwasser'] };
   var PREPARED = /\b(gebraten|gekocht|frittiert|gebacken|geduenstet|gegrillt|pochiert|zubereitet|gedaempft|geschmort)\b/;
   function tokenHit(words, tok) {
     var best = 0;
@@ -751,6 +783,7 @@
     var q = fold(query).split(' ').filter(Boolean);
     if (!q.length) return [];
     var res = searchTokens(items, q, 0);
+    if (!res.length && q.length > 1) q.forEach(function (tok) { res = res.concat(searchTokens(items, [tok], 6)); }); // Markennamen u. Ä.: einzelne Wörter
     if (q.length === 1 && q[0].length >= 7) { // Komposita zerlegen: weizenmehl -> weizen mehl, haferflocken -> hafer flocken
       for (var k = 3; k <= q[0].length - 3; k++) res = res.concat(searchTokens(items, [q[0].slice(0, k), q[0].slice(k)], 4));
     }
@@ -1177,7 +1210,10 @@
       f_barcode: 'Strichcode (EAN)', err_barcode: 'Ungültiger Strichcode (Prüfziffer).', err_barcode_dup: 'Dieser Strichcode gehört bereits zu einem anderen Artikel.',
       label_photo: 'Nährwerttabelle fotografieren', label_found: 'Erkannt: {k} kcal je {b} – bitte prüfen.', label_none: 'Kein kcal-Wert erkannt. Bitte von Hand eintragen.', basis_unknown: '100 g/ml (Bezug prüfen)',
       ocr_running: 'Texterkennung läuft … {p} %', ocr_failed: 'Texterkennung fehlgeschlagen. Beim ersten Mal ist eine Internetverbindung nötig.', ocr_first_hint: 'Beim ersten Mal werden die Erkennungsdaten (ca. 5 MB) geladen.',
-      scan_btn: 'Scannen', scan_in: 'Scannen & einlagern', scan_out: 'Scannen & verbrauchen', f_shops: 'Laden (wo kaufen?)', f_shop_new: 'Weiterer Laden', hint_shop_new: 'Z. B. dm, Aldi, Lidl. Mehrere mit Komma trennen.',
+      scan_btn: 'Scannen', scan_in: 'Scannen & einlagern', scan_out: 'Scannen & verbrauchen', f_group: 'Gruppe (gemeinsamer Verbrauch)', group_none: 'keine', group_new: '+ Neue Gruppe …', group_new_label: 'Name der Gruppe',
+      hint_group: 'Z. B. „Kakaopulver“ für Kaba und ein anderes Pulver: Verbrauch, Mindestbestand und üblicher Verbrauch gelten dann für alle zusammen – auch wenn ein Produkt ersetzt wird.',
+      f_minStock_group: 'Mindestbestand der Gruppe {g}', f_use_group: 'Üblicher Verbrauch der Gruppe {g}', group_info: 'Gruppe „{g}“: {n} Produkte, zusammen {q}', group_mixed: 'Achtung: Die Produkte der Gruppe haben unterschiedliche Einheiten – Summen sind dann nur bedingt aussagekräftig.',
+      group_pick_title: 'Welches Produkt?', next_step: 'Weiter', group_pick: 'Gekauft wurde', group_products: 'Produkte', f_shops: 'Laden (wo kaufen?)', f_shop_new: 'Weiterer Laden', hint_shop_new: 'Z. B. dm, Aldi, Lidl. Mehrere mit Komma trennen.',
       shop_filter: 'Laden', shop_all: 'Alle Läden', shop_none: 'Ohne Laden', shop_count: '{n} ({c})', void_btn: 'Löschen', void_title: 'Buchung löschen', void_confirm: '„{b}“ vom {d} löschen?', void_effect: 'Bestand und Verbrauch werden ohne diese Buchung neu berechnet.', void_ok: 'Buchung gelöscht.', take_next: 'Entnehmen & nächster', book_next: 'Einlagern & nächster', take_title: 'Verbrauch buchen', take_unknown: 'Kein Artikel mit Strichcode {c} im Bestand.', take_empty: '{n} ist nicht mehr im Bestand.', take_store_instead: 'Stattdessen einlagern', scan_title: 'Strichcode scannen', scan_starting: 'Kamera wird gestartet …', scan_hint: 'Strichcode waagerecht ins Bild halten.',
       scan_nocam: 'Kamera nicht verfügbar. Foto aufnehmen oder Nummer eingeben.', scan_photo: 'Foto aufnehmen', scan_photo_running: 'Foto wird ausgewertet …',
       scan_photo_fail: 'Kein Strichcode erkannt. Näher heran, scharf und waagerecht fotografieren oder Nummer eingeben.', scan_manual: 'Nummer eingeben',
@@ -1208,7 +1244,7 @@
     kcalPerUnit: kcalPerUnit, kcalExplain: kcalExplain, kcalSuspect: kcalSuspect, contentOf: contentOf, literPerUnit: literPerUnit, blsShortName: blsShortName, CATEGORIES: CATEGORIES, blsCategory: blsCategory, searchBls: searchBls, fold: fold, parseQuantity: parseQuantity,
     parseOffProduct: parseOffProduct, parseProductFront: parseProductFront, findQuantity: findQuantity, parseProductBack: parseProductBack, guessCategory: guessCategory, parseNutritionKcal: parseNutritionKcal, parseReceipt: parseReceipt, matchReceiptLine: matchReceiptLine, receiptKey: receiptKey,
     itemStatus: itemStatus, warnings: warnings, careStatus: careStatus, addMonths: addMonths, usageStats: usageStats, kcalUsage: kcalUsage, monthly: monthly, seasonFactors: seasonFactors, itemSeason: itemSeason, windowFactor: windowFactor,
-    seasonalDays: seasonalDays, allShops: allShops, eatPlan: eatPlan, personKcal: personKcal, itemLids: itemLids, personAge: personAge, DGE_SRC: DGE_SRC, freezeSuggest: freezeSuggest, advice: advice, supplies: supplies, MONTH_DAYS: MONTH_DAYS, taskList: taskList, kcalRelevant: kcalRelevant, literRelevant: literRelevant, reach: reach, floor1: floor1, shoppingList: shoppingList,
+    seasonalDays: seasonalDays, units: units, groupOfItem: groupOfItem, groupMembers: groupMembers, allShops: allShops, eatPlan: eatPlan, personKcal: personKcal, itemLids: itemLids, personAge: personAge, DGE_SRC: DGE_SRC, freezeSuggest: freezeSuggest, advice: advice, supplies: supplies, MONTH_DAYS: MONTH_DAYS, taskList: taskList, kcalRelevant: kcalRelevant, literRelevant: literRelevant, reach: reach, floor1: floor1, shoppingList: shoppingList,
     buildBackup: buildBackup, parseBackup: parseBackup, planImport: planImport, checksum: checksum, canonical: canonical,
     daysBetween: daysBetween, parseNumber: parseNumber, isDate: isDate, TEXT: TEXT, t: t
   };

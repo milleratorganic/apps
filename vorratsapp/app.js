@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.11.0';
+  var APP_VERSION = '0.12.0';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -398,10 +398,11 @@
     var x = C.advice(state, today())[i]; if (!x) return;
     var list = [['advice.ack', { key: x.key, value: Math.round(x.value * 1e6) / 1e6 }]];
     if (yes) {
-      if (x.type === 'useNew' || x.type === 'useDiff') list.unshift(['item.upsert', { iid: x.iid, usePerMonth: round2(x.value) }]);
+      var setUse = function (v) { return x.gid ? ['group.upsert', { gid: x.gid, usePerMonth: v }] : ['item.upsert', { iid: x.iid, usePerMonth: v }]; };
+      if (x.type === 'useNew' || x.type === 'useDiff') list.unshift(setUse(round2(x.value)));
       if (x.type === 'useShift') {
         var from = new Date(Date.now() - x.windowDays * 86400000), iso = from.getFullYear() + '-' + ('0' + (from.getMonth() + 1)).slice(-2) + '-' + ('0' + from.getDate()).slice(-2);
-        list.unshift(['item.upsert', { iid: x.iid, usePerMonth: round2(x.value) }], ['rate.reset', { key: x.iid, date: iso }]);
+        list.unshift(setUse(round2(x.value)), ['rate.reset', { key: x.gid || x.iid, date: iso }]);
       }
       if (x.type === 'kcalShift') list.unshift(['rate.reset', { key: 'kcal', date: (function () { var f = new Date(Date.now() - x.windowDays * 86400000); return f.getFullYear() + '-' + ('0' + (f.getMonth() + 1)).slice(-2) + '-' + ('0' + f.getDate()).slice(-2); })() }]);
     }
@@ -465,7 +466,8 @@
     var bts = (it.batches || []).filter(function (b) { return !lidOnly || b.at === lidOnly; });
     var first = bts.filter(function (b) { return b.effMhd; })[0], nb = bts.length, mode = stockSort();
     var qty = lidOnly && (it.batches || []).length ? bts.reduce(function (a, b) { return a + b.qty; }, 0) : it.qty;
-    var meta = [mode === 'category' ? '' : F(it, 'category', ''), mode === 'location' ? '' : C.itemLids(it).map(locName).join(', '),
+    var grp = C.groupOfItem(state, it);
+    var meta = [grp ? '⟲ ' + F(grp, 'name') : '', mode === 'category' ? '' : F(it, 'category', ''), mode === 'location' ? '' : C.itemLids(it).map(locName).join(', '),
       first ? t('mhd_label') + ' ' + fmtDate(first.effMhd) : '', nb > 1 ? t('batches_n', { n: nb }) : ''].filter(Boolean).join(' · ');
     return '<li><a class="row" href="#/item/' + encodeURIComponent(it.id) + '"><span class="grow"><strong>' + esc(F(it, 'name')) + '</strong>' +
       (meta ? '<br><span class="muted">' + esc(meta) + '</span>' : '') + '<br>' + statusBadges(it) + '</span><span class="qty">' + esc(num(Math.round(qty * 1000) / 1000)) + ' ' + esc(F(it, 'unit', '')) + '</span></a></li>';
@@ -524,7 +526,7 @@
       '<dt>' + esc(t('kcal_label')) + '</dt><dd>' + v(C.kcalPerUnit(it) === null ? null : Math.round(C.kcalPerUnit(it))) + '<br><span class="muted small">' + esc(t('calc_title') + ': ' + calcText(it)) + '</span></dd>' +
       '<dt>' + esc(t('f_barcode')) + '</dt><dd>' + (F(it, 'barcode', null) ? esc(F(it, 'barcode')) : '<span class="muted">–</span>') + '</dd>' +
       '<dt>' + esc(t('liter_label')) + '</dt><dd>' + v(C.literPerUnit(it)) + (F(it, 'liter', null) === null && C.literPerUnit(it) !== null ? ' <span class="muted small">(' + esc(t('liter_derived')) + ')</span>' : '') + '</dd>' +
-      '<dt>' + esc(t('min_label')) + '</dt><dd>' + v(F(it, 'minStock', null)) + '</dd>' + usageFacts(it) + '</dl></section>' +
+      groupFacts(it) + '<dt>' + esc(t('min_label')) + '</dt><dd>' + v(C.groupOfItem(state, it) ? F(C.groupOfItem(state, it), 'minStock', null) : F(it, 'minStock', null)) + '</dd>' + usageFacts(it) + '</dl></section>' +
       '<div class="btnrow"><button class="btn primary" data-act="book" data-kind="in" data-iid="' + esc(iid) + '">+ ' + esc(t('b_in')) + '</button>' +
       '<button class="btn primary" data-act="book" data-kind="out" data-iid="' + esc(iid) + '">− ' + esc(t('b_out')) + '</button>' +
       '<button class="btn" data-act="book" data-kind="correct" data-iid="' + esc(iid) + '">= ' + esc(t('b_correct')) + '</button>' +
@@ -567,8 +569,16 @@
     if (e) return '<div class="banner' + (e.surplus > 0 ? ' bad' : '') + '" role="status"><p>' + esc(warningText(Object.assign({ kind: e.surplus > 0 ? 'eatOver' : 'eatSoon' }, e))) + '</p></div>';
     return '';
   }
+  function groupUnit(it) { var gr = C.groupOfItem(state, it); return gr ? C.units(state).filter(function (u) { return u.group && u.gid === gr.id; })[0] : null; }
+  function groupFacts(it) {
+    var un = groupUnit(it); if (!un) return '';
+    return '<dt>' + esc(t('f_group').split(' (')[0]) + '</dt><dd>' + esc(t('group_info', { g: un.name, n: un.members.length, q: num(un.qty) + ' ' + un.unit })) +
+      '<br><span class="muted small">' + un.members.map(function (m) { return m.id === it.id ? esc(F(m, 'name')) : '<a href="#/item/' + encodeURIComponent(m.id) + '">' + esc(F(m, 'name')) + '</a>'; }).join(' · ') + '</span>' +
+      (un.mixedUnits ? '<br><span class="muted small">' + esc(t('group_mixed')) + '</span>' : '') + '</dd>';
+  }
   function usageFacts(it) {
-    var u = C.usageStats(state, it.id, today()), set = F(it, 'usePerMonth', null), unit = F(it, 'unit', '');
+    var un = groupUnit(it), u = C.usageStats(state, it.id, today()), set = un ? un.usePerMonth : F(it, 'usePerMonth', null), unit = F(it, 'unit', '');
+    it = un ? { qty: un.qty, batches: un.batches } : it;
     var learned = usageText(u, unit);
     return '<dt>' + esc(t('usage_label')) + '</dt><dd>' + (set !== null ? esc(t('usage_set2', { v: rateText(set, unit) })) + ' · ' + esc(t('months', { n: nf1.format(C.floor1(it.qty / set)) })) + '<br>' : '') +
       '<span class="muted small">' + esc(learned) + '</span>' +
@@ -618,8 +628,9 @@
           return '<option value="' + esc(o[0]) + '"' + (o[0].toLowerCase() === sel.toLowerCase() ? ' selected' : '') + '>' + esc(t('shop_count', { n: o[1], c: c })) + '</option>';
         }).join('') + '</select></div>' : '') +
       '<section class="card"><h2>' + esc(t('shop_auto')) + '</h2>' + (l.auto.length ? '<ul class="list">' + l.auto.map(function (a) {
-        return '<li class="row"><span class="grow"><strong>' + esc(a.name) + '</strong><br><span class="muted">' + esc(t(a.reason === 'target' ? 'shop_need_target' : 'shop_need', { q: num(a.qty) + ' ' + a.unit, m: state.settings.targetMonthsUse }) + tag(a)) + '</span></span>' +
-          '<button class="btn small" data-act="book" data-kind="in" data-iid="' + esc(a.iid) + '" data-qty="' + a.qty + '" aria-label="' + esc(t('shop_book') + ': ' + a.name) + '">' + esc(t('shop_book')) + '</button></li>';
+        return '<li class="row"><span class="grow"><strong>' + esc(a.name) + '</strong><br><span class="muted">' + esc(t(a.reason === 'target' ? 'shop_need_target' : 'shop_need', { q: num(a.qty) + ' ' + a.unit, m: state.settings.targetMonthsUse }) + (a.members ? '' : tag(a))) + '</span>' +
+          (a.members ? '<br><span class="muted small">' + esc(a.members.filter(has).map(function (m) { return m.name + (sel === '' && m.shops.length ? ' (' + m.shops.join(', ') + ')' : ''); }).join(' · ')) + '</span>' : '') + '</span>' +
+          '<button class="btn small" data-act="' + (a.gid ? 'group-in' : 'book') + '" data-kind="in" data-iid="' + esc(a.iid) + '" data-gid="' + esc(a.gid || '') + '" data-qty="' + a.qty + '" aria-label="' + esc(t('shop_book') + ': ' + a.name) + '">' + esc(t('shop_book')) + '</button></li>';
       }).join('') + '</ul>' : '<p class="muted">' + esc(t('shop_empty')) + '</p>') + '</section>' +
       '<section class="card"><h2>' + esc(t('shop_manual')) + '</h2><button class="btn primary wide" data-act="shop-add">+ ' + esc(t('shop_add')) + '</button>' +
       (l.manual.length ? '<ul class="list">' + l.manual.map(function (m) {
@@ -803,6 +814,7 @@
     // Zuletzt genutzte Kategorien oben, absteigend nach letzter Nutzung; ungenutzte danach in Standardreihenfolge
     cats = byRecent(cats, String, lastUse(function (o) { return o.type === 'item.upsert' && o.data && o.data.category; }));
     var curUnit = isNew ? (g('unit', '') || 'Packung') : g('unit', '');
+    var curG = it ? C.groupOfItem(state, it) : null;
     if (curUnit && units.indexOf(curUnit) < 0) units.push(curUnit);
     units = byRecent(units, String, lastUse(function (o) { return o.type === 'item.upsert' && o.data && o.data.unit; }));
     var src = g('kcalSrc', null), literAuto = false;
@@ -836,8 +848,11 @@
       '<div id="literBox">' + field({ name: 'liter', label: t('f_liter'), type: 'num', value: nv(g('liter', null)), hint: t('hint_optional_value') }) + '</div>' +
       '<div class="pair">' + field({ name: 'barcode', label: t('f_barcode'), type: 'int', value: g('barcode', '') || '' }) +
       '<div class="field"><span class="lbl-spacer" aria-hidden="true">&nbsp;</span><button type="button" class="btn" id="scanInForm">' + esc(t('scan_btn')) + '</button></div></div>' +
-      field({ name: 'minStock', label: t('f_minStock'), type: 'num', value: nv(g('minStock', null)) }) +
-      '<div class="grid2">' + field({ name: 'usePerMonth', label: t('f_usePerMonth'), type: 'num', value: nv(g('usePerMonth', null)) }) +
+      field({ name: 'gid', label: t('f_group'), type: 'select', value: curG ? curG.id : '', hint: t('hint_group'),
+        options: [['', t('group_none')]].concat(groupsByUse().map(function (gr) { return [gr.id, F(gr, 'name')]; }), [['__newgroup', t('group_new')]]) }) +
+      '<div id="newGroupBox" hidden>' + field({ name: 'newgroup', label: t('group_new_label') }) + '</div>' +
+      field({ name: 'minStock', label: curG ? t('f_minStock_group', { g: F(curG, 'name') }) : t('f_minStock'), type: 'num', value: nv(curG ? F(curG, 'minStock', null) : g('minStock', null)) }) +
+      '<div class="grid2">' + field({ name: 'usePerMonth', label: curG ? t('f_use_group', { g: F(curG, 'name') }) : t('f_usePerMonth'), type: 'num', value: nv(curG ? F(curG, 'usePerMonth', null) : g('usePerMonth', null)) }) +
         field({ name: 'useBasis', label: t('f_useBasis'), type: 'select', value: 'm', options: [['m', t('basis_month')], ['w', t('basis_week')]] }) + '</div>' +
         '<p class="hint">' + esc(t('hint_usePerMonth')) + '</p>' + shopsField(g('shops', null)) +
       // Austausch/Reinigung je Artikel (v0.4.0) nur noch anzeigen, wenn schon Werte gesetzt sind – neu über Lagerort-Aufgaben
@@ -852,6 +867,17 @@
       },
       onInit: function (f) {
         var box = f.querySelector('#blsBox'), timer = null, el = function (n) { return f.elements[n]; };
+        // Gruppe wählen: Mindestbestand/Verbrauch zeigen dann die Werte der Gruppe
+        var own = { minStock: el('minStock').value, usePerMonth: el('usePerMonth').value };
+        el('gid').addEventListener('change', function () {
+          var v = el('gid').value, gr = v && v !== '__newgroup' ? state.groups[v] : null, nb = f.querySelector('#newGroupBox');
+          nb.hidden = v !== '__newgroup'; if (!nb.hidden) el('newgroup').focus();
+          var lm = f.querySelector('label[for=f_minStock]'), lu = f.querySelector('label[for=f_usePerMonth]'), gn = gr ? F(gr, 'name') : (v === '__newgroup' ? (el('newgroup').value || '…') : null);
+          lm.textContent = gn ? t('f_minStock_group', { g: gn }) : t('f_minStock'); lu.textContent = gn ? t('f_use_group', { g: gn }) : t('f_usePerMonth');
+          if (gr) { el('minStock').value = nv(F(gr, 'minStock', null)); el('usePerMonth').value = nv(F(gr, 'usePerMonth', null)); }
+          else if (!v) { el('minStock').value = own.minStock; el('usePerMonth').value = own.usePerMonth; }
+        });
+        el('newgroup').addEventListener('input', function () { var gn = el('newgroup').value.trim() || '…'; f.querySelector('label[for=f_minStock]').textContent = t('f_minStock_group', { g: gn }); f.querySelector('label[for=f_usePerMonth]').textContent = t('f_use_group', { g: gn }); });
         if (isNew) frzGet = wireFreezeIntake(f, function () { return el('name').value; }, function () { return el('category').value; });
         var catAuto = !el('category').value; // Kategorie automatisch vorbelegen, solange nicht von Hand gewählt
         function autoCat() {
@@ -998,7 +1024,20 @@
           kcalBasis: k100 === null ? null : val(f, 'kcalBasis'), kcalSrc: k100 === null ? null : (src || t('src_manual')), barcode: bc };
         var qty = isNew ? optNum(f, 'qty', e) : null;
         if (hasErr(e)) { next = false; stopCam(camPre); camPre = null; return e; }
-        var list = (newCatOp ? [newCatOp] : []).concat([['item.upsert', d]]);
+        var gsel = val(f, 'gid'), groupOp = null;
+        if (gsel === '__newgroup') {
+          var gname = (val(f, 'newgroup') || '').trim().replace(/\s+/g, ' ');
+          if (!gname) e.newgroup = t('err_required');
+          var gex = C.active(state.groups).filter(function (gr) { return F(gr, 'name', '').toLowerCase() === gname.toLowerCase(); })[0];
+          gsel = gex ? gex.id : nid('g'); if (!gex) groupOp = ['group.upsert', { gid: gsel, name: gname }];
+        }
+        if (hasErr(e)) { next = false; return e; }
+        if (gsel) { // Werte gehören der Gruppe, nicht dem einzelnen Produkt
+          groupOp = groupOp || ['group.upsert', { gid: gsel }];
+          groupOp[1].minStock = d.minStock; groupOp[1].usePerMonth = d.usePerMonth; d.minStock = null; d.usePerMonth = null;
+        }
+        d.gid = gsel || null;
+        var list = (newCatOp ? [newCatOp] : []).concat(groupOp ? [groupOp] : [], [['item.upsert', d]]);
         if (qty) { var si = { iid: d.iid, qty: qty, note: pre.note || t('initial_stock') }; if (isNew && frz) { si.mhd = frz.mhd; si.frozen = frz.frozen; if (frz.origMhd) si.origMhd = frz.origMhd; } else if (isNew && mhd) si.mhd = mhd; list.push(['stock.in', si]); }
         return commit(mkMany(list), t('saved_ok')).then(function (okd) {
           if (okd) created = d.iid;
@@ -1125,6 +1164,20 @@
   }
 
   // Buchung stornieren: Gegenbuchung im Journal (nichts wird gelöscht); Bestand und Verbrauch werden neu berechnet
+  // Zugang für eine Gruppe: erst das gekaufte Produkt wählen (Laden-Filter bzw. zuletzt eingelagertes zuerst)
+  function groupInDialog(gid, qty) {
+    var un = C.units(state).filter(function (u) { return u.group && u.gid === gid; })[0]; if (!un) return;
+    if (un.members.length === 1) return bookDialog(un.members[0].id, 'in', qty);
+    var shop = ui.shop && ui.shop !== '-' ? ui.shop.toLowerCase() : null;
+    var inShop = function (m) { return shop && (F(m, 'shops', null) || []).some(function (n) { return n.toLowerCase() === shop; }) ? 0 : 1; };
+    var ms = un.members.slice().sort(function (a, b) { return inShop(a) - inShop(b); }), pick = null;
+    return openDialog({
+      title: t('group_pick_title'), submitLabel: t('next_step'),
+      body: '<p class="muted">' + esc(un.name) + '</p>' + field({ name: 'iid', label: t('group_pick'), type: 'select', value: ms[0].id, options: ms.map(function (m) { return [m.id, F(m, 'name') + ((F(m, 'shops', null) || []).length ? ' (' + F(m, 'shops').join(', ') + ')' : '')]; }) }),
+      onSubmit: function (f) { pick = val(f, 'iid'); return true; }
+    }).then(function (ok) { if (ok && pick) return bookDialog(pick, 'in', qty); });
+  }
+
   function voidDialog(iid, ref) {
     var it = state.items[iid], h = it && (it.history || []).filter(function (x) { return x.id === ref; })[0];
     if (!h) return;
@@ -1143,6 +1196,7 @@
   }
 
   // Läden: bekannte als Ankreuzfelder (zuletzt genutzte zuerst), dazu Feld für neue
+  function groupsByUse() { return byRecent(activeSorted(state.groups), function (gr) { return gr.id; }, lastUse(function (o) { return o.type === 'item.upsert' && o.data && o.data.gid; })); }
   function shopsByUse() { return byRecent(C.allShops(state), function (n) { return n.toLowerCase(); }, lastUse(function (o) { var sh = o.data && o.data.shops; return sh && sh.length ? sh[sh.length - 1].toLowerCase() : null; })); }
   function shopsField(cur) {
     cur = (cur || []).map(function (x) { return x.toLowerCase(); });
@@ -1673,6 +1727,7 @@
       case 'scan-in': scanAndStore(); break;
       case 'scan-out': scanAndTake(); break;
       case 'op-void': voidDialog(d.iid, d.ref); break;
+      case 'group-in': groupInDialog(d.gid, Number(d.qty)); break;
       case 'receipt-book': receiptBook(); break;
       case 'receipt-all': if (ui.receipt) { ui.receipt.lines.forEach(function (l) { if (l.choice && l.choice !== '__ignore') l.checked = true; }); render(); } break;
       case 'receipt-discard': ui.receipt = null; location.hash = '#/stock'; break;

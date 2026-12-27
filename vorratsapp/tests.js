@@ -587,6 +587,23 @@
     ok(Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'item.upsert', data: { iid: 'i', shops: null } }));
   });
 
+  test('G1 Verbrauchsgruppe: gemeinsamer Verbrauch, Mindestbestand, eine Einkaufszeile', function () {
+    var D = 86400000, base = Date.UTC(2026, 0, 1), k = 0;
+    var o = function (type, data, day) { k++; return { id: 'D-' + k, ts: base + day * D, device: 'D', type: type, data: data }; };
+    var ops = [o('group.upsert', { gid: 'g1', name: 'Kakaopulver', minStock: 3, usePerMonth: null }, 0),
+      o('item.upsert', { iid: 'a', name: 'Kaba', unit: 'Packung', gid: 'g1', shops: ['dm'] }, 0), o('stock.in', { iid: 'a', qty: 2 }, 0),
+      o('stock.out', { iid: 'a', qty: 1 }, 10), o('stock.out', { iid: 'a', qty: 1 }, 40),
+      o('item.upsert', { iid: 'b', name: 'Pulver 2', unit: 'Packung', gid: 'g1', shops: ['Aldi'] }, 41), o('stock.in', { iid: 'b', qty: 2 }, 41),
+      o('stock.out', { iid: 'b', qty: 1 }, 70), o('item.delete', { iid: 'a' }, 71)];
+    var st = Core.computeState(ops), u = Core.usageStats(st, 'b', '2026-03-15');
+    eq(u.n, 3); eq(Math.round(u.longPerMonth * 100) / 100, 1.01);   // Kaba-Entnahmen laufen im Nachfolger weiter
+    var sl = Core.shoppingList(st).auto; eq(sl.length, 1); eq(sl[0].name, 'Kakaopulver'); eq(sl[0].qty, 2); eq(sl[0].members.length, 1);
+    var w = Core.warnings(st, '2026-03-15').filter(function (x) { return x.kind === 'belowMin'; }); eq(w.length, 1); eq(w[0].name, 'Kakaopulver');
+    var st2 = Core.computeState(ops.slice(0, 8)); // beide aktiv
+    var sl2 = Core.shoppingList(st2).auto[0]; eq(sl2.qty, 2); deepEq(sl2.members.map(function (m) { return m.name; }), ['Pulver 2', 'Kaba']); deepEq(sl2.shops, ['Aldi', 'dm']);
+    eq(Core.advice(st2, '2026-03-15').filter(function (a) { return a.type === 'useNew'; }).length, 1); // ein Hinweis je Gruppe, nicht je Produkt
+  });
+
   /* ---------- Open Food Facts / Mengen ---------- */
   test('O1 Mengenangaben', function () {
     deepEq(Core.parseQuantity('500 g'), { content: 500, unit: 'g', packs: 1 });

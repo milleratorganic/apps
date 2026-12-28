@@ -82,6 +82,9 @@ nav button.on{color:var(--sage)}nav svg{width:26px;height:26px;fill:none;stroke:
 .sub{margin-top:-4px}.sub>summary{min-height:36px;font-size:14px}
 header img{height:28px;vertical-align:middle;margin-right:8px}.product{width:100%;border-radius:16px}
 a.btn{text-decoration:none}
+/* iOS gibt Datumsfeldern eine eigene Mindestbreite und ragt sonst über den Rahmen. */
+input[type=datetime-local]{-webkit-appearance:none;appearance:none;display:block;width:100%;max-width:100%;min-width:0;text-align:center}
+input[type=datetime-local]::-webkit-date-and-time-value{margin:0;text-align:center}
 </style>
 </head>
 <body>

@@ -1,0 +1,2003 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>BakeMind</title>
+<meta name="claude:search" content="BakeMind ist eine deutschsprachige Sauerteig-App mit Rezeptversionen, Backplanung, Timern, Starterverwaltung und Backprotokoll.">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex, nofollow">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="BakeMind">
+<meta name="theme-color" content="#f8f3e9">
+<style>
+:root{--bg:#f8f3e9;--card:#fffdf8;--ink:#3a2a1e;--muted:#786556;--brown:#8a5a36;--sage:#5f7a5a;--sage-soft:#e2ead9;--line:#e6dccb;--warn:#a4432c;--diff:#f6dfa8;--font-heading:ui-serif,Georgia,serif;--font-body:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-app-theme=light]):not([data-theme=light]){--bg:#1d1814;--card:#29221c;--ink:#f1e8da;--muted:#b7a795;--brown:#d29a6c;--sage:#9dbb93;--sage-soft:#2f3a2b;--line:#40362d;--warn:#f08a6e;--diff:#5c4a1e;color-scheme:dark}}
+:root[data-app-theme=dark],:root[data-theme=dark]:not([data-app-theme=light]){--bg:#1d1814;--card:#29221c;--ink:#f1e8da;--muted:#b7a795;--brown:#d29a6c;--sage:#9dbb93;--sage-soft:#2f3a2b;--line:#40362d;--warn:#f08a6e;--diff:#5c4a1e;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+body{background:var(--bg);color:var(--ink);font:17px/1.45 var(--font-body);-webkit-text-size-adjust:100%}
+[hidden]{display:none!important}
+header{max-width:640px;margin:0 auto;padding:calc(env(safe-area-inset-top) + 12px) 16px 0;font:600 20px var(--font-heading);color:var(--brown)}
+main{max-width:640px;margin:0 auto;padding:8px 16px calc(100px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
+h2{font:600 24px var(--font-heading)}h3{font-size:19px;margin-bottom:6px}
+.head{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px;display:flex;flex-direction:column;gap:8px}
+.card.focus{border:2px solid var(--sage)}
+.eyebrow{font-size:13px;color:var(--sage);font-weight:600}
+.muted,small{color:var(--muted)}.small,small{font-size:14px}small{display:block}
+.btn{min-height:52px;padding:10px 14px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 16px inherit;font-family:inherit;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;text-align:center;gap:6px}
+.btn.primary{background:var(--sage);border-color:var(--sage);color:var(--card)}
+.btn.danger{color:var(--warn)}
+.btn.wide,.wide{width:100%}.btn.small{min-height:44px;font-size:15px}
+.btn.icon{min-width:44px;min-height:44px;padding:4px;flex:none}
+.btn.pill{min-height:44px;border-radius:22px;flex:none}
+.btn.on{background:var(--brown);border-color:var(--brown);color:var(--card)}
+.btn:focus-visible,.row:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid var(--brown);outline-offset:2px}
+.sticky{position:sticky;bottom:calc(76px + env(safe-area-inset-bottom));z-index:2;box-shadow:0 4px 14px #0003}
+.grid2,.grid3{display:grid;gap:8px;grid-template-columns:1fr 1fr}.grid3{grid-template-columns:repeat(3,1fr)}.grid2>.wide{grid-column:1/-1}
+.stack{display:flex;flex-direction:column;gap:8px}
+.scroller{display:flex;gap:8px;overflow-x:auto;padding:2px}
+.seg{display:flex;gap:6px}.seg .btn{flex:1;font-size:14px;padding:6px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;min-height:52px;padding:6px 0;border:0;border-bottom:1px solid var(--line);background:none;color:inherit;font:inherit;text-align:left}
+button.row{cursor:pointer}.row:last-child{border-bottom:0}.row>span:not(.time):not(.count):not(.score):not(.actions){flex:1;min-width:0;overflow-wrap:anywhere}
+.row .time{flex:none;width:82px;font-size:14px;color:var(--muted)}
+.actions{display:flex;gap:4px}
+.st-done,.st-skipped{opacity:.65}
+.pick{display:flex;align-items:center;gap:8px}.pick label{padding:12px 4px}.pick input{width:26px;height:26px}
+.count{font:600 18px ui-monospace,Menlo,monospace;white-space:nowrap}.count.over,.warn{color:var(--warn)}
+.timeline{display:flex;flex-wrap:wrap;gap:8px;align-items:baseline}
+.chips{display:flex;flex-wrap:wrap;gap:6px}.chip{background:var(--sage-soft);border-radius:10px;padding:2px 10px;font-size:14px;align-self:flex-start}
+.banner{background:var(--diff);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}.stats div{background:var(--sage-soft);border-radius:12px;padding:8px 4px}.stats b{font-size:19px}.stats small{font-size:12px;line-height:1.25}
+.tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:8px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px;text-align:left;color:inherit;font:inherit;cursor:pointer}
+.jar{width:40px;height:44px;flex:none;color:var(--brown)}
+.score{font-weight:700;color:var(--brown);white-space:nowrap}
+table.ing{width:100%;border-collapse:collapse}.ing td{padding:5px 0;border-bottom:1px solid var(--line)}.ing td:last-child{text-align:right;font-variant-numeric:tabular-nums}
+.field{display:flex;flex-direction:column;gap:3px;min-width:0}.field>span{font-size:13px;color:var(--muted)}
+input,select,textarea{width:100%;min-width:0;min-height:48px;padding:8px 10px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:17px inherit;font-family:inherit}
+input[type=checkbox]{width:24px;height:24px;min-height:0;accent-color:var(--sage)}
+.check{display:flex;gap:10px;align-items:center;min-height:48px}
+form{display:flex;flex-direction:column;gap:10px}
+fieldset{border:1px solid var(--line);border-radius:14px;padding:10px;display:flex;flex-direction:column;gap:8px;min-width:0}legend{font-weight:600;padding:0 6px}
+.line{display:flex;gap:6px;align-items:flex-end}.line>.field{flex:1}.line>.field:first-child{flex:2}
+details>summary{min-height:48px;display:flex;align-items:center;font-weight:600;cursor:pointer;color:var(--brown)}details>summary::before{content:"▸";margin-right:8px}details[open]>summary::before{content:"▾"}
+details>*+*{margin-top:8px}
+.btn.off{opacity:.5}
+.file{position:relative;overflow:hidden}.file input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.photos{display:grid;grid-template-columns:1fr 1fr;gap:8px}figure img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:12px}figcaption{display:flex;justify-content:space-between;align-items:center;font-size:14px}
+.cmpwrap{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:14px}
+.cmp{border-collapse:collapse;font-size:14px;min-width:100%}.cmp th,.cmp td{border-bottom:1px solid var(--line);padding:8px;text-align:left;vertical-align:top;min-width:110px;max-width:220px}
+.cmp tbody th{position:sticky;left:0;background:var(--card);font-weight:600;min-width:100px;max-width:130px}
+.diff{background:var(--diff)}.cmp td.diff{font-weight:700}
+.link{border:0;background:none;color:var(--brown);font:inherit;text-decoration:underline;cursor:pointer;min-height:44px}
+ul{padding-left:20px}
+nav{position:fixed;left:0;right:0;bottom:0;display:flex;justify-content:center;background:var(--card);border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom);z-index:3}
+nav button{flex:1;max-width:128px;min-height:64px;border:0;background:none;color:var(--muted);font:600 12px inherit;font-family:inherit;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;cursor:pointer}
+nav button.on{color:var(--sage)}nav svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+#modal{position:fixed;inset:0;background:#0007;display:flex;align-items:flex-end;justify-content:center;z-index:5}
+.sheet{background:var(--card);width:100%;max-width:640px;max-height:85vh;overflow:auto;border-radius:20px 20px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:10px}
+#toast{position:fixed;left:16px;right:16px;bottom:calc(84px + env(safe-area-inset-bottom));max-width:600px;margin:auto;background:var(--ink);color:var(--bg);padding:14px;border-radius:14px;z-index:6;text-align:center}
+.sub{margin-top:-4px}.sub>summary{min-height:36px;font-size:14px}
+header img{height:28px;vertical-align:middle;margin-right:8px}.product{width:100%;border-radius:16px}
+a.btn{text-decoration:none}
+</style>
+</head>
+<body>
+<header><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAzMiAzMiI+PHJlY3Qgd2lkdGg9IjMyIiBoZWlnaHQ9IjMyIiByeD0iNyIgZmlsbD0iIzVmN2E1YSIvPjxwYXRoIGQ9Ik01IDE4YzAtNiA1LTkgMTEtOXMxMSAzIDExIDl2NUg1eiIgZmlsbD0iI2Y4ZjNlOSIvPjxwYXRoIGQ9Ik0xMSAxM2wyIDRNMTYgMTJsMiA0TTIxIDEzbDIgNCIgc3Ryb2tlPSIjOGE1YTM2IiBzdHJva2Utd2lkdGg9IjEuOCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIi8+PC9zdmc+Cg==" alt="">BakeMind</header>
+<main id="main"><p>Lädt …</p></main>
+<nav id="tabs"></nav>
+<div id="modal" hidden></div>
+<div id="toast" role="status" hidden></div>
+<script>
+const BRAND = {"id": "bakemind", "storageId": "bakemind", "appName": "BakeMind", "description": "BakeMind ist eine deutschsprachige Sauerteig-App mit Rezeptversionen, Backplanung, Timern, Starterverwaltung und Backprotokoll.", "manufacturer": {"name": "", "about": "", "contact": "", "shopUrl": "", "legal": ""}, "modules": ["sourdough", "pizza"], "personalSeed": true};
+const CATALOG = {"recipes": [], "products": [], "guides": []};
+const MODULE_LIST = [{"id": "sourdough", "name": "Sauerteig und Brot", "status": "active"}, {"id": "pizza", "name": "Pizza und Semmeln", "status": "active", "sharedWith": "sourdough"}, {"id": "kombucha", "name": "Kombucha", "status": "planned"}, {"id": "milkkefir", "name": "Milchkefir", "status": "planned"}, {"id": "waterkefir", "name": "Wasserkefir", "status": "planned"}, {"id": "tempeh", "name": "Tempeh", "status": "planned"}, {"id": "miso", "name": "Miso", "status": "planned"}, {"id": "koji", "name": "Koji", "status": "planned"}, {"id": "yogurt", "name": "Joghurt", "status": "planned"}, {"id": "vegetables", "name": "Fermentiertes Gemüse", "status": "planned"}, {"id": "custom", "name": "Eigene Fermentationsprodukte", "status": "planned"}];
+const PROCESS_SOURDOUGH = {"id": "sourdough-bread", "steps": [{"key": "fridge_out", "title": "Starter aus dem Kühlschrank holen", "min": 60, "when": "cultureCold"}, {"key": "feed", "title": "Starter füttern (Reifezeit)", "min": 600, "learn": true, "group": "feeding"}, {"key": "check", "title": "Starter kontrollieren", "min": 15, "group": "feeding", "decision": {"question": "Ist der Starter reif?", "noLabel": "Noch nicht", "extend": 30}}, {"key": "mix", "title": "Brotteig ansetzen", "min": 20, "learn": true}, {"key": "rest", "title": "Teigruhe", "min": 40, "learn": true}, {"key": "fold1", "title": "Dehnen und Falten 1", "min": 30, "learn": true}, {"key": "fold2", "title": "Dehnen und Falten 2", "min": 30, "learn": true}, {"key": "fold3", "title": "Dehnen und Falten 3", "min": 30, "learn": true}, {"key": "bulk", "title": "Stockgare", "min": 60, "learn": true}, {"key": "cold", "title": "Kalte Gare im Kühlschrank", "min": 720, "learn": true, "temp": "4–7"}, {"key": "shape", "title": "Portionieren und Formen", "min": 20, "learn": true}, {"key": "proof", "title": "Stückgare im Gärkorb", "min": 90, "learn": true}], "repeatGroups": {"feeding": {"countFrom": "feedStages", "titles": {"feed": "Starter erneut füttern (Reifezeit)"}}}};
+// Reine Logik ohne DOM – per Node testbar.
+const Core = (() => {
+  const MIN = 60000;
+  const num = (v) => {
+    const n = parseFloat(String(v ?? '').replace(',', '.'));
+    return Number.isFinite(n) ? n : 0;
+  };
+  const sum = (a, f) => a.reduce((s, x) => s + num(f(x)), 0);
+  const clone = (o) => JSON.parse(JSON.stringify(o));
+  const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+
+  // ---- Teig ----
+  const flourSum = (d) => sum(d.flours || [], (f) => f.g);
+  const mixGrams = (d) => sum(d.mixes || [], (m) => m.g);
+  const totalWeight = (d) =>
+    num(d.sourdough) + flourSum(d) + num(d.water) + num(d.salt) +
+    sum(d.extras || [], (x) => x.g) + sum(d.spices || [], (x) => x.g) + mixGrams(d);
+
+  // Sauerteig wird nach seiner Hydration (Wasser/Mehl in %) aufgeteilt.
+  function hydration(d) {
+    const h = (d.starterHydration === '' || d.starterHydration == null ? 100 : num(d.starterHydration)) / 100;
+    const starterFlour = num(d.sourdough) / (1 + h);
+    const flour = flourSum(d) + starterFlour;
+    const water = num(d.water) + num(d.sourdough) - starterFlour;
+    return {
+      total: flour ? (water / flour) * 100 : 0,
+      pourOnly: flourSum(d) ? (num(d.water) / flourSum(d)) * 100 : 0,
+      flour, water,
+    };
+  }
+
+  const piecesTotal = (d) => sum(d.pieces || [], (p) => num(p.count) * num(p.g));
+  const pieceCount = (d) => sum(d.pieces || [], (p) => p.count);
+
+  const round = (g) => (g >= 20 ? Math.round(g) : Math.round(g * 10) / 10);
+  function scale(d, targetTotal) {
+    const now = totalWeight(d);
+    if (!now || !(targetTotal > 0)) return clone(d);
+    const k = targetTotal / now;
+    const out = clone(d);
+    out.sourdough = round(num(d.sourdough) * k);
+    out.water = round(num(d.water) * k);
+    out.salt = round(num(d.salt) * k);
+    for (const key of ['flours', 'extras', 'spices', 'mixes'])
+      (out[key] || []).forEach((x) => (x.g = round(num(x.g) * k)));
+    (out.pieces || []).forEach((p) => (p.g = round(num(p.g) * k)));
+    return out;
+  }
+
+  // ---- Starter ----
+  // Liefert die Fütterungsschritte, damit need + keep Gramm entstehen.
+  function feedPlan({ need, keep, have, ratio }) {
+    const [s, f, w] = ratio.map(num);
+    const target = num(need) + num(keep);
+    if (!(s > 0) || !(f > 0) || !(w >= 0) || !(have > 0) || !(target > 0)) return null;
+    const fs = f / s, ws = w / s, mult = 1 + fs + ws;
+    const stages = [];
+    let available = num(have);
+    for (let i = 0; i < 5; i++) {
+      const wanted = Math.ceil(target / mult - 1e-9);
+      const seed = Math.min(wanted, available);
+      const flour = Math.ceil(seed * fs - 1e-9);
+      const water = Math.ceil(seed * ws - 1e-9);
+      const total = seed + flour + water;
+      stages.push({ seed, flour, water, total, rest: Math.round((available - seed) * 10) / 10 });
+      if (total >= target) return { stages, target, final: total, reachable: true };
+      available = total;
+    }
+    return { stages, target, final: available, reachable: false };
+  }
+
+  // ---- Zeitplan ----
+  const median = (a) => {
+    if (!a.length) return null;
+    const s = [...a].sort((x, y) => x - y);
+    const m = s.length >> 1;
+    return s.length % 2 ? s[m] : Math.round((s[m - 1] + s[m]) / 2);
+  };
+
+  // Erfahrungswerte: Median der tatsächlichen Dauern der letzten 5 Versuche je Schritt.
+  function experience(bakes, recipeId) {
+    const byKey = {};
+    bakes
+      .filter((b) => b.recipeId === recipeId && b.status === 'done')
+      .sort((a, b) => (b.finishedAt || 0) - (a.finishedAt || 0))
+      .forEach((b) =>
+        (b.steps || []).forEach((s) => {
+          if (s.status !== 'done' || !s.learn || s.actStart == null || s.actEnd == null) return;
+          const d = Math.round((s.actEnd - s.actStart) / MIN - (s.holdMin || 0));
+          if (d < 1) return;
+          (byKey[s.key] ||= []).length < 5 && byKey[s.key].push(d);
+        }),
+      );
+    const out = {};
+    for (const k in byKey) out[k] = { min: median(byKey[k]), n: byKey[k].length };
+    return out;
+  }
+
+  const depsOf = (s) => [].concat(s.after || []);
+  const isClosed = (s) => s.status === 'done' || s.status === 'skipped';
+
+  const dur = (s) => Math.max(0, num(s.dur) + num(s.ext));
+
+  // Berechnet start/end jedes Schritts. Liste ist in Abhängigkeitsreihenfolge
+  // (Vorlauf-Schritte mit "lead" werden im zweiten Durchgang gesetzt).
+  function schedule(steps, base, now) {
+    const by = {};
+    for (const s of steps) by[s.id] = s;
+    const out = {};
+    for (const s of steps) {
+      if (s.lead) continue;
+      const prevs = depsOf(s).map((id) => out[id]).filter(Boolean);
+      const prev = prevs.length ? { end: Math.max(...prevs.map((p) => p.end)), closed: prevs.every((p) => p.closed) } : null;
+      let start = s.actStart ?? (prev ? prev.end : base) + num(s.delay) * MIN;
+      let end;
+      if (s.status === 'done') end = s.actEnd;
+      else if (s.status === 'skipped') end = start = s.actEnd ?? start;
+      else {
+        end = start + dur(s) * MIN;
+        // Überfällige Schritte gelten nie als fertig: Folgezeiten rücken mit "jetzt".
+        if (now != null && (!prev || prev.closed) && end < now) end = now;
+      }
+      out[s.id] = { start, end, closed: s.status === 'done' || s.status === 'skipped' };
+    }
+    for (const s of steps) {
+      if (!s.lead) continue;
+      const target = out[s.lead];
+      const closed = s.status === 'done' || s.status === 'skipped';
+      const start = s.actStart ?? target.start - dur(s) * MIN;
+      out[s.id] = { start, end: closed ? s.actEnd : Math.max(start + dur(s) * MIN, now ?? 0), closed };
+    }
+    return out;
+  }
+
+  // Rückwärtsplanung: anchor = 'oven' | 'done' | 'cooled'
+  function planBackward(steps, anchor, targetMs) {
+    const t = schedule(steps, 0, null);
+    const pick = (role, side) => steps.filter((s) => s.role === role).map((s) => t[s.id][side]);
+    let ref;
+    if (anchor === 'oven') ref = Math.min(...pick('bake', 'start'));
+    else if (anchor === 'done') ref = Math.max(...pick('bake', 'end'));
+    else ref = Math.max(...steps.map((s) => t[s.id].end));
+    if (!Number.isFinite(ref)) ref = Math.max(...steps.map((s) => t[s.id].end));
+    const base = targetMs - ref;
+    const times = schedule(steps, base, null);
+    for (const s of steps) {
+      s.planStart = times[s.id].start;
+      s.planEnd = times[s.id].end;
+    }
+    return { base, first: Math.min(...steps.map((s) => s.planStart)) };
+  }
+
+  // Offene Schritte, deren Vorgänger abgeschlossen ist.
+  function current(steps, times, now) {
+    const by = {};
+    for (const s of steps) by[s.id] = s;
+    const closed = (s) => s.status === 'done' || s.status === 'skipped';
+    return steps.filter((s) => {
+      if (closed(s)) return false;
+      if (s.lead) return times[s.id].start <= now;
+      return depsOf(s).every((id) => closed(by[id]));
+    });
+  }
+
+  // Aktionen auf einem laufenden Vorgang (verändern bake direkt).
+  function completeStep(bake, id, now, status = 'done') {
+    const t = schedule(bake.steps, bake.base, now);
+    const s = bake.steps.find((x) => x.id === id);
+    const ends = depsOf(s).map((d) => bake.steps.find((x) => x.id === d)?.actEnd).filter((x) => x != null);
+    s.actStart = s.actStart ?? Math.min(ends.length ? Math.max(...ends) : t[id].start, now);
+    s.actEnd = now;
+    s.status = status;
+    if (bake.steps.every((x) => x.status === 'done' || x.status === 'skipped')) {
+      bake.status = 'done';
+      bake.finishedAt = now;
+    }
+  }
+
+  // Ende = max(geplantes Ende, jetzt) + minutes
+  function extendStep(bake, id, minutes, now) {
+    const t = schedule(bake.steps, bake.base, null)[id];
+    const s = bake.steps.find((x) => x.id === id);
+    const overdue = Math.max(0, Math.ceil((now - t.end) / MIN));
+    s.ext = num(s.ext) + overdue + minutes;
+    if (s.lead) delayTarget(bake, s, t.start, overdue + minutes);
+  }
+
+  // Vorlauf-Schritt (Vorheizen) braucht länger: Beginn bleibt, Backbeginn rückt nach hinten.
+  function delayTarget(bake, s, start, minutes) {
+    s.actStart ??= start;
+    const after = String(bake.steps.find((x) => x.id === s.lead).after);
+    bake.steps.filter((x) => String(x.after) === after && x.role === 'bake').forEach((x) => (x.delay = num(x.delay) + minutes));
+  }
+
+  function extendUntil(bake, id, until) {
+    const t = schedule(bake.steps, bake.base, null)[id];
+    const s = bake.steps.find((x) => x.id === id);
+    const add = Math.round((until - t.end) / MIN);
+    s.ext = num(s.ext) + add;
+    if (s.lead) delayTarget(bake, s, t.start, add);
+    if (dur(s) < 0) s.ext = -num(s.dur);
+  }
+
+  // Kühlschrank / Unterbrechung: die Restzeit der laufenden Schritte bleibt erhalten.
+  function startHold(bake, type, now) {
+    if (!bake.hold) bake.hold = { type, since: now };
+  }
+  function endHold(bake, now) {
+    if (!bake.hold) return 0;
+    const min = Math.round((now - bake.hold.since) / MIN);
+    const t = schedule(bake.steps, bake.base, null);
+    const running = current(bake.steps, t, now).filter((s) => !s.lead);
+    if (running.length) {
+      for (const s of running) {
+        s.ext = num(s.ext) + min;
+        s.holdMin = num(s.holdMin) + min;
+      }
+    } else bake.base += min * MIN;
+    (bake.events ||= []).push({ at: now, type: bake.hold.type + 'End', min });
+    bake.hold = null;
+    return min;
+  }
+
+  // Fügt Schritte nach "afterId" ein und hängt Nachfolger um.
+  function insertAfter(steps, afterId, news) {
+    const i = steps.findIndex((s) => s.id === afterId);
+    const followers = steps.filter((s) => depsOf(s).includes(afterId));
+    let last = afterId;
+    for (const n of news) {
+      n.after = last;
+      last = n.id;
+    }
+    followers.forEach((s) => (s.after = Array.isArray(s.after) ? s.after.map((d) => (d === afterId ? last : d)) : last));
+    steps.splice(i + 1, 0, ...news);
+  }
+
+  // ---- Export ----
+  const icsDate = (ms) => new Date(ms).toISOString().replace(/[-:]/g, '').replace(/\.\d{3}/, '');
+  const icsText = (s) => String(s).replace(/\\/g, '\\\\').replace(/\n/g, '\\n').replace(/([,;])/g, '\\$1');
+  // Zeilen nach max. 75 Byte umbrechen (RFC 5545).
+  function fold(line) {
+    let out = '', bytes = 0;
+    for (const ch of line) {
+      const n = new TextEncoder().encode(ch).length;
+      if (bytes + n > 73) {
+        out += '\r\n ';
+        bytes = 1;
+      }
+      out += ch;
+      bytes += n;
+    }
+    return out;
+  }
+  function ics(events, now, seq = 0, app = 'BakeMind') {
+    const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', `PRODID:-//${app}//DE`, 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH'];
+    for (const e of events) {
+      lines.push('BEGIN:VEVENT', `UID:${e.uid}@${app.toLowerCase().replace(/\W+/g, '')}`, `SEQUENCE:${seq}`, `DTSTAMP:${icsDate(now)}`,
+        `DTSTART:${icsDate(e.at)}`, `DTEND:${icsDate(e.at + 5 * MIN)}`, `SUMMARY:${icsText(e.title)}`,
+        `DESCRIPTION:${icsText(e.text || '')}`,
+        'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(e.title)}`, 'TRIGGER:PT0M', 'END:VALARM', 'END:VEVENT');
+    }
+    lines.push('END:VCALENDAR');
+    return lines.map(fold).join('\r\n') + '\r\n';
+  }
+
+  // Semikolon + BOM für deutsches Excel/Numbers; Formel-Injektion entschärft.
+  function csv(rows) {
+    const cell = (v) => {
+      let s = v == null ? '' : String(v);
+      if (typeof v === 'number') s = s.replace('.', ',');
+      else if (/^[=+\-@\t]/.test(s)) s = "'" + s;
+      return /[;"\n\r]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    return '\uFEFF' + rows.map((r) => r.map(cell).join(';')).join('\r\n') + '\r\n';
+  }
+
+  // Minimales PDF (A4, Helvetica, WinAnsi). lines: {text, size, bold, gap}
+  function pdf(lines) {
+    const map = { '€': 128, '‚': 130, '„': 132, '…': 133, '‘': 145, '’': 146, '“': 147, '”': 148, '•': 149, '–': 150, '—': 151 };
+    const enc = (s) => [...String(s)].map((c) => {
+      let n = map[c] ?? c.charCodeAt(0);
+      if (n > 255) n = 63;
+      if (c === '(' || c === ')' || c === '\\') return '\\' + c;
+      return n < 32 ? ' ' : String.fromCharCode(n);
+    }).join('');
+    const pages = [[]];
+    let y = 800;
+    for (const l of lines) {
+      const size = l.size || 11;
+      const max = Math.floor(495 / (size * 0.52));
+      const words = String(l.text).split(/\s+/).flatMap((w) => w.match(new RegExp(`.{1,${max}}`, 'g')) || ['']);
+      const wrapped = [''];
+      for (const w of words) {
+        const cur = wrapped[wrapped.length - 1];
+        if (cur && (cur + ' ' + w).length > max) wrapped.push(w);
+        else wrapped[wrapped.length - 1] = cur ? cur + ' ' + w : w;
+      }
+      y -= l.gap || 0;
+      for (const w of wrapped) {
+        if (y < 50) { pages.push([]); y = 800; }
+        pages[pages.length - 1].push(`BT /F${l.bold ? 2 : 1} ${size} Tf 50 ${y} Td (${enc(w)}) Tj ET`);
+        y -= size * 1.45;
+      }
+    }
+    const objs = ['<</Type/Catalog/Pages 2 0 R>>', '',
+      '<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>',
+      '<</Type/Font/Subtype/Type1/BaseFont/Helvetica-Bold/Encoding/WinAnsiEncoding>>'];
+    const kids = [];
+    for (const p of pages) {
+      const content = p.join('\n');
+      objs.push(`<</Length ${content.length}>>stream\n${content}\nendstream`);
+      const c = objs.length;
+      objs.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Resources<</Font<</F1 3 0 R/F2 4 0 R>>>>/Contents ${c} 0 R>>`);
+      kids.push(`${objs.length} 0 R`);
+    }
+    objs[1] = `<</Type/Pages/Count ${kids.length}/Kids[${kids.join(' ')}]>>`;
+    let out = '%PDF-1.4\n';
+    const off = objs.map((o, i) => {
+      const at = out.length;
+      out += `${i + 1} 0 obj\n${o}\nendobj\n`;
+      return at;
+    });
+    const x = out.length;
+    out += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n` + off.map((o) => String(o).padStart(10, '0') + ' 00000 n \n').join('') +
+      `trailer\n<</Size ${objs.length + 1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`;
+    return Uint8Array.from(out, (c) => c.charCodeAt(0));
+  }
+
+  return { MIN, num, clone, uid, flourSum, totalWeight, hydration, piecesTotal, pieceCount, scale, feedPlan,
+    median, experience, dur, schedule, planBackward, current, completeStep, extendStep, extendUntil,
+    startHold, endHold, insertAfter, ics, csv, pdf };
+})();
+if (typeof module !== 'undefined') module.exports = Core;
+
+// Gemeinsame Bausteine für Plattform und Module: Sprache, Escaping, Formularfelder, Modulregister.
+// Übersetzung: deutscher Text ist der Schlüssel. Neue Sprache = Eintrag in LANGS + Wörterbuch.
+const LANGS = {
+  de: { name: 'Deutsch', locale: 'de-DE', ready: true, dict: {} },
+  en: { name: 'English', locale: 'en-GB', ready: false, dict: {} },
+};
+let LANG = 'de';
+const t = (s, vars) => {
+  let out = LANGS[LANG].dict[s] ?? s;
+  for (const k in vars || {}) out = out.replaceAll('{' + k + '}', vars[k]);
+  return out;
+};
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const nf = (v, d = 1) => new Intl.NumberFormat(LANGS[LANG].locale, { maximumFractionDigits: d }).format(v);
+const durText = (m) => { m = Math.round(Math.abs(m)); return m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? ' ' + (m % 60) + ' min' : ''}` : `${m} min`; };
+
+const btn = (label, act, arg = '', cls = '') => `<button type="button" class="btn ${cls}" data-act="${act}" data-arg="${esc(arg)}">${label}</button>`;
+const field = (label, path, value, type = 'text', extra = '') =>
+  `<label class="field"><span>${esc(t(label))}</span><input data-f="${path}" type="${type === 'num' ? 'text' : type}" ${type === 'num' ? 'inputmode="decimal"' : ''} value="${esc(value)}" ${extra}></label>`;
+const select = (label, path, value, opts, extra = '') =>
+  `<label class="field"><span>${esc(t(label))}</span><select data-f="${path}" ${extra}>${opts.map(([v, n]) => `<option value="${esc(v)}" ${String(v) === String(value ?? '') ? 'selected' : ''}>${esc(n)}</option>`).join('')}</select></label>`;
+const listEditor = (title, key, cols, items) => `<fieldset><legend>${esc(t(title))}</legend>${items.map((it, i) => `<div class="line">${cols.map(([f, label, type, opts]) =>
+  type === 'select' ? select(label, `data.${key}.${i}.${f}`, it[f], opts) : field(label, `data.${key}.${i}.${f}`, it[f], type)).join('')}${btn('✕', 'rowDel', `${key}|${i}`, 'icon')}</div>`).join('')}
+  ${btn('+ ' + t('Zeile'), 'rowAdd', key, 'small')}</fieldset>`;
+
+// Modulschnittstelle: siehe docs/ARCHITEKTUR.md
+const Modules = (() => {
+  const map = {};
+  const REQUIRED = ['id', 'categories', 'process', 'defaultData', 'extendProcess', 'ingredientRows', 'facts', 'form', 'blankRow'];
+  return {
+    register(m) {
+      const missing = REQUIRED.filter((k) => m[k] === undefined);
+      if (missing.length) throw new Error(`Modul ${m.id}: es fehlt ${missing.join(', ')}`);
+      map[m.id] = m;
+    },
+    // Datensätze ohne "module" stammen aus Version 1 und sind Sauerteig.
+    get: (id) => map[id] || map.sourdough,
+    all: () => Object.values(map),
+  };
+})();
+if (typeof module !== 'undefined') module.exports = { t, esc, nf, durText, btn, field, select, listEditor, Modules };
+
+// Prozess-Engine: baut aus konfigurierten Schritten die Schrittliste eines Vorgangs. Kennt kein Produkt.
+const Process = (() => {
+  // Gespeicherte Schritte (auch aus Version 1) erben fehlende Eigenschaften aus der Vorlage.
+  function resolve(steps, template) {
+    const byKey = Object.fromEntries((template.steps || []).map((s) => [s.key, s]));
+    return (steps || []).map((s) => ({ ...byKey[s.key], ...s }));
+  }
+
+  // flags: Bedingungen ("when"), counts: Wiederholungen von Gruppen, exp: Erfahrungswerte
+  function build(steps, template, { exp = {}, flags = {}, counts = {} } = {}) {
+    const out = [];
+    const lastByKey = {};
+    let last = null;
+    const add = (o, { chain = true } = {}) => {
+      const s = Object.assign({ id: Core.uid() + out.length, ext: 0, status: 'open', after: chain ? last : null }, o);
+      out.push(s);
+      lastByKey[s.key] = s.id;
+      if (chain) last = s.id;
+      return s;
+    };
+    const emit = (st, title) => {
+      const e = exp[st.key];
+      const timing = !st.pinned && st.learn && e ? { dur: e.min, src: 'exp', n: e.n } : { dur: Core.num(st.min), src: st.pinned ? 'own' : 'std' };
+      const times = Math.max(1, Math.round(Core.num(st.repeat)) || 1);
+      for (let i = 0; i < times; i++) {
+        const s = add({ key: st.key, title: times > 1 ? `${title} (${i + 1}/${times})` : title, learn: !!st.learn, ...timing,
+          temp: st.temp || '', hint: st.hint || '', remind: st.remind !== false, decision: st.decision?.question ? st.decision : null });
+        // Abhängigkeit: ersetzt den Standard-Vorgänger (ermöglicht parallele Zweige).
+        const needs = (i === 0 ? [].concat(st.needs || []) : []).map((k) => lastByKey[k]).filter((id) => id && id !== s.id);
+        if (needs.length) s.after = needs.length > 1 ? needs : needs[0];
+      }
+    };
+    const list = resolve(steps, template).filter((s) => !s.off && (!s.when || flags[s.when]));
+    for (let i = 0; i < list.length; i++) {
+      const group = list[i].group;
+      const rule = template.repeatGroups?.[group];
+      if (!rule) { emit(list[i], list[i].title); continue; }
+      const members = [list[i]];
+      while (list[i + 1]?.group === group) members.push(list[++i]);
+      const rounds = Math.max(1, counts[rule.countFrom] || 1);
+      for (let r = 0; r < rounds; r++) members.forEach((m) => emit(m, (r && rule.titles?.[m.key]) || m.title));
+    }
+    return { steps: out, add, tail: () => last, setTail: (id) => (last = id) };
+  }
+  return { build, resolve };
+})();
+if (typeof module !== 'undefined') module.exports = Process;
+
+// Modul "Sauerteig und Brot" (auch Pizza und Semmeln). PROCESS_SOURDOUGH kommt aus process.json.
+(() => {
+  const { num } = Core;
+  const HEATS = ['Ober-/Unterhitze', 'Umluft', 'Heißluft mit Unterhitze', 'Pizzastufe', 'Grill', 'Andere'];
+  const phase = (o) => Object.assign({ product: 'Brot', name: 'Backen', temp: '', min: '', heat: 'Ober-/Unterhitze', rack: '', preheat: '', vessel: '', lid: false, steam: '', core: '' }, o);
+  const defaultSteps = () => PROCESS_SOURDOUGH.steps.map((s) => Core.clone(s));
+  const defaultData = () => ({
+    sourdough: 150, starterHydration: 100, starterId: '', flours: [{ name: 'Weizenmehl', type: '550', g: 500 }],
+    water: 350, salt: 10, extras: [], spices: [], mixes: [], pieces: [{ label: 'Brot', count: 1, g: 1000 }],
+    devices: '', steps: defaultSteps(), cool: 120, parallel: true,
+    phases: [phase({ name: 'Anbacken', temp: 250, min: 25, preheat: 45, lid: true, vessel: 'Gusseisentopf' }),
+      phase({ name: 'Ausbacken', temp: 220, min: 20, vessel: 'Gusseisentopf' })],
+  });
+
+  // Spezialfunktion dieses Moduls: Backphasen je Produkt, Vorheizen, Auskühlen.
+  function extendProcess(p, d) {
+    const { add } = p;
+    const products = [...new Set((d.phases || []).map((x) => x.product || 'Brot'))];
+    const fork = p.tail();
+    let preheatFor = null, preheatMin = 0, prevTemp = null;
+    products.forEach((prod, pi) => {
+      if (d.parallel) { p.setTail(fork); prevTemp = null; }
+      const list = d.phases.filter((x) => (x.product || 'Brot') === prod);
+      list.forEach((ph, i) => {
+        let title = i === 0 ? `Backbeginn ${prod}` : `${ph.name || 'Backphase'} ${prod}`;
+        const hints = [];
+        if (i > 0 && list[i - 1].lid && !ph.lid) hints.push('Deckel abnehmen');
+        if (i > 0 && prevTemp !== null && num(ph.temp) !== prevTemp) hints.push(`auf ${ph.temp} °C stellen`);
+        if (hints.length) title += ': ' + hints.join(', ');
+        prevTemp = num(ph.temp);
+        const s = add({ key: `bake_${prod}_${i}`, title, role: 'bake', track: prod, learn: false, dur: num(ph.min), src: 'std', phase: Core.clone(ph) });
+        if (i === 0 && !preheatFor) preheatFor = s.id;
+        preheatMin = Math.max(preheatMin, num(ph.preheat));
+      });
+      add({ key: `out_${prod}`, title: `${prod} herausnehmen`, track: prod, dur: 0, learn: false, src: 'std' });
+      if (num(d.cool) > 0 || pi === products.length - 1)
+        add({ key: `cool_${prod}`, title: `${prod} auskühlen`, track: prod, dur: num(d.cool), learn: false, src: 'std' });
+      if (!d.parallel) prevTemp = null;
+    });
+    if (preheatFor && preheatMin > 0) {
+      const vessel = d.phases.find((x) => x.vessel)?.vessel;
+      add({ key: 'preheat', title: `Backofen${vessel ? ' und ' + vessel : ''} vorheizen`, lead: preheatFor, dur: preheatMin, learn: false, src: 'std' }, { chain: false });
+    }
+  }
+
+  const mixName = (m) => Store.get(m.mixId)?.name || m.name || t('Mischung');
+  function ingredientRows(d) {
+    const rows = [[t('Sauerteig'), d.sourdough]];
+    (d.flours || []).forEach((f) => rows.push([`${f.name} ${f.type || ''}`.trim(), f.g]));
+    rows.push([t('Wasser'), d.water], [t('Salz'), d.salt]);
+    (d.extras || []).concat(d.spices || []).forEach((x) => rows.push([x.name, x.g]));
+    (d.mixes || []).forEach((m) => rows.push([mixName(m), m.g]));
+    return rows;
+  }
+  function facts(d) {
+    const y = Core.hydration(d);
+    return `<div class="stats"><div><b>${nf(Core.totalWeight(d), 0)} g</b><small>${t('Teiggewicht')}</small></div>
+      <div><b>${nf(y.total)} %</b><small>${t('Wasseranteil inkl. Sauerteig')}</small></div>
+      <div><b>${nf(y.pourOnly)} %</b><small>${t('nur Schüttwasser')}</small></div></div>`;
+  }
+
+  function stepRow(d, s, i) {
+    const earlier = d.steps.slice(0, i).filter((x) => !x.off);
+    return `<div class="line">${field('Schritt', `data.steps.${i}.title`, s.title)}${field('min', `data.steps.${i}.min`, s.min, 'num', `data-pin="${i}"`)}${btn(s.off ? '＋' : '✕', 'stepOff', i, 'icon' + (s.off ? ' off' : ''))}</div>
+      <details class="sub"><summary>${t('Details')}</summary><div class="grid2">
+        ${field('Temperatur °C', `data.steps.${i}.temp`, s.temp)}${field('Wiederholungen', `data.steps.${i}.repeat`, s.repeat || 1, 'num')}
+      </div>${field('Hinweis', `data.steps.${i}.hint`, s.hint)}
+      ${select('Startet nach', `data.steps.${i}.needs`, [].concat(s.needs || '')[0], [['', t('vorherigem Schritt')], ...earlier.map((x) => [x.key, x.title])])}
+      ${field('Entscheidungsfrage beim Abschließen', `data.steps.${i}.decision.question`, s.decision?.question)}
+      <label class="check"><input type="checkbox" data-f="data.steps.${i}.remind" ${s.remind === false ? '' : 'checked'}> ${t('Erinnerung')}</label></details>`;
+  }
+
+  function form(d, { open, cultures, mixes }) {
+    return `<div id="live">${facts(d)}</div>
+    <fieldset><legend>${t('Teig')}</legend><div class="grid2">
+      ${field('Sauerteig (g)', 'data.sourdough', d.sourdough, 'num')}
+      ${field('Hydration Sauerteig (%)', 'data.starterHydration', d.starterHydration, 'num')}
+      ${field('Wasser (g)', 'data.water', d.water, 'num')}
+      ${field('Salz (g)', 'data.salt', d.salt, 'num')}
+    </div>${select('Starterkultur', 'data.starterId', d.starterId, [['', '–'], ...cultures.map((s) => [s.id, s.name])])}</fieldset>
+    ${listEditor('Mehl', 'flours', [['name', 'Sorte'], ['type', 'Type'], ['g', 'g', 'num']], d.flours)}
+    <details ${open ? 'open' : ''}><summary>${t('Zutaten, Gewürze, Stücke, Gerät')}</summary>
+      ${listEditor('Weitere Zutaten', 'extras', [['name', 'Zutat'], ['g', 'g', 'num']], d.extras)}
+      ${listEditor('Gewürze', 'spices', [['name', 'Gewürz'], ['g', 'g', 'num']], d.spices)}
+      ${mixes.length ? listEditor('Gewürzmischungen', 'mixes', [['mixId', 'Mischung', 'select', mixes.map((m) => [m.id, m.name])], ['g', 'g', 'num']], d.mixes) : ''}
+      ${listEditor('Brote und Semmeln', 'pieces', [['label', 'Art'], ['count', 'Anzahl', 'num'], ['g', 'g je Stück', 'num']], d.pieces)}
+      ${field('Geräte', 'data.devices', d.devices)}
+    </details>
+    <details><summary>${t('Arbeitsschritte und Zeiten (Minuten)')}</summary>
+      ${d.steps.map((s, i) => stepRow(d, s, i)).join('')}
+      ${btn('+ ' + t('Schritt'), 'stepAdd', '', 'small')}
+      ${field('Auskühlzeit (min)', 'data.cool', d.cool, 'num')}
+    </details>
+    <details><summary>${t('Backphasen')}</summary>
+      <label class="check"><input type="checkbox" data-f="data.parallel" ${d.parallel ? 'checked' : ''}> ${t('Verschiedene Produkte gleichzeitig backen')}</label>
+      ${d.phases.map((p, i) => `<fieldset><legend>${t('Phase')} ${i + 1}</legend><div class="grid2">
+        ${field('Produkt', `data.phases.${i}.product`, p.product)}${field('Bezeichnung', `data.phases.${i}.name`, p.name)}
+        ${field('Temperatur °C', `data.phases.${i}.temp`, p.temp, 'num')}${field('Dauer min', `data.phases.${i}.min`, p.min, 'num')}
+        ${select('Heizart', `data.phases.${i}.heat`, p.heat, HEATS.map((x) => [x, x]))}${field('Einschubhöhe', `data.phases.${i}.rack`, p.rack)}
+        ${field('Vorheizen min', `data.phases.${i}.preheat`, p.preheat, 'num')}${field('Backgefäß', `data.phases.${i}.vessel`, p.vessel)}
+        ${field('Dampfzugabe', `data.phases.${i}.steam`, p.steam)}${field('Kerntemperatur °C', `data.phases.${i}.core`, p.core, 'num')}
+      </div><label class="check"><input type="checkbox" data-f="data.phases.${i}.lid" ${p.lid ? 'checked' : ''}> ${t('Mit Deckel')}</label>
+      ${btn(t('Phase entfernen'), 'rowDel', 'phases|' + i, 'small')}</fieldset>`).join('')}
+      ${btn('+ ' + t('Backphase'), 'rowAdd', 'phases', 'small')}
+    </details>`;
+  }
+
+  const blankRow = (key, { mixes }) => ({ flours: { name: '', type: '', g: '' }, extras: { name: '', g: '' }, spices: { name: '', g: '' },
+    mixes: { mixId: mixes[0]?.id, g: 10 }, pieces: { label: 'Semmeln', count: 4, g: 100 }, phases: phase({}) })[key];
+
+  Modules.register({
+    id: 'sourdough',
+    categories: ['Sauerteigstarter', 'Brot', 'Semmeln', 'Pizza', 'Pizzabrötchen', 'Sonstige Backwaren'],
+    process: PROCESS_SOURDOUGH, defaultData, defaultSteps, phase, extendProcess, ingredientRows, facts, form, blankRow,
+    buildSteps(d, exp = {}, feedStages = 1, flags = { cultureCold: true }) {
+      const p = Process.build(d.steps, PROCESS_SOURDOUGH, { exp, flags, counts: { feedStages } });
+      extendProcess(p, d);
+      return p.steps;
+    },
+  });
+})();
+
+// Speicher mit zwei Treibern: Claude-Datenbank (Artifact) oder IndexedDB (selbst gehostet).
+// Jeder Datensatz: {id, kind, ...}
+const Store = (() => {
+  const data = new Map();
+  let driver, assets = null, downloads = null;
+  let chain = Promise.resolve(); // Schreibvorgänge nacheinander
+  let onError = () => {};
+
+  const withTimeout = (p, ms) => Promise.race([p, new Promise((_, r) => setTimeout(() => r(new Error('timeout')), ms))]);
+
+  async function idbDriver() {
+    const db = await new Promise((res, rej) => {
+      const r = indexedDB.open(BRAND.storageId, 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('rec', { keyPath: 'id' });
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => rej(r.error);
+    });
+    const run = (mode, fn) => new Promise((res, rej) => {
+      const tx = db.transaction('rec', mode);
+      const req = fn(tx.objectStore('rec'));
+      tx.oncomplete = () => res(req.result);
+      tx.onerror = tx.onabort = () => rej(tx.error);
+    });
+    navigator.storage?.persist?.().catch(() => {});
+    return {
+      name: 'local',
+      load: async () => ({ items: await run('readonly', (s) => s.getAll()), confirmed: true }),
+      put: (r) => run('readwrite', (s) => s.put(r)),
+      del: (id) => run('readwrite', (s) => s.delete(id)),
+    };
+  }
+
+  async function cloudDriver() {
+    const [db, user] = await withTimeout(Promise.all([window.claude.use('db'), window.claude.use('user')]), 15000);
+    const me = await user?.id();
+    if (!db || !me) throw new Error('nodb');
+    assets = await window.claude.use('assets');
+    const col = db.collection('data/users/' + me);
+    return {
+      name: 'cloud',
+      load: async () => {
+        const snap = await withTimeout(col.limit(1000).get(), 15000);
+        return { items: snap.docs.map((d) => JSON.parse(JSON.stringify(d.data()))), confirmed: !snap.metadata.fromCache };
+      },
+      put: (r) => col.doc(r.id).set(r),
+      del: (id) => col.doc(id).delete(),
+    };
+  }
+
+  async function init(errorHandler) {
+    onError = errorHandler;
+    if (window.claude?.use) {
+      downloads = await window.claude.use('downloads');
+      driver = await cloudDriver(); // bewusst kein stiller Rückfall: sonst gingen Daten verloren
+    } else driver = await idbDriver();
+    const { items, confirmed } = await driver.load();
+    for (const r of items) data.set(r.id, r);
+    return { confirmed };
+  }
+
+  function write(job) {
+    chain = chain.then(job)
+      .catch(() => new Promise((r) => setTimeout(r, 1500)).then(job)) // ein zweiter Versuch
+      .catch((e) => onError(e));
+    return chain;
+  }
+  const put = (r) => {
+    r.updatedAt = Date.now();
+    data.set(r.id, r);
+    const copy = JSON.parse(JSON.stringify(r));
+    return write(() => driver.put(copy));
+  };
+  const del = (id) => {
+    data.delete(id);
+    return write(() => driver.del(id));
+  };
+  const get = (id) => data.get(id);
+  const all = (kind) => [...data.values()].filter((r) => !kind || r.kind === kind);
+  const flush = () => chain;
+
+  // ---- Fotos ----
+  const blobToDataUrl = (b) => new Promise((res) => {
+    const f = new FileReader();
+    f.onload = () => res(f.result);
+    f.readAsDataURL(b);
+  });
+  async function shrink(file, max = 1400) {
+    const url = URL.createObjectURL(file);
+    try {
+      const img = new Image();
+      img.src = url;
+      await img.decode();
+      const k = Math.min(1, max / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k);
+      c.height = Math.round(img.height * k);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      return await new Promise((res) => c.toBlob(res, 'image/jpeg', 0.8));
+    } finally {
+      URL.revokeObjectURL(url);
+    }
+  }
+  async function savePhotoBlob(blob) {
+    if (driver.name === 'cloud') {
+      if (!assets) throw new Error('Fotos sind in dieser Ansicht nicht verfügbar.');
+      const a = await assets.upload(blob);
+      return { asset: a.id, src: a.url };
+    }
+    return { src: await blobToDataUrl(blob) };
+  }
+  const addPhoto = async (file) => savePhotoBlob(await shrink(file));
+  async function photoData(p) {
+    if (p.src.startsWith('data:')) return p.src;
+    const r = await fetch(p.src);
+    if (!r.ok) throw new Error('Foto nicht lesbar');
+    return blobToDataUrl(await r.blob());
+  }
+  async function restorePhoto(dataUrl) {
+    const [head, b64] = dataUrl.split(',');
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    return savePhotoBlob(new Blob([bytes], { type: head.slice(5).split(';')[0] }));
+  }
+
+  // ---- Datei ausgeben ----
+  async function saveFile(filename, content, type) {
+    if (window.claude?.use) {
+      if (!downloads) throw new Error('Downloads sind in dieser Ansicht nicht verfügbar.');
+      await downloads.save({ filename, data: new Blob([content], { type }) });
+      return;
+    }
+    const file = new File([content], filename, { type });
+    const touch = matchMedia('(pointer: coarse)').matches;
+    // Kalenderdateien: direkter Link, damit iOS die Kalender-Vorschau anbietet.
+    if (touch && type !== 'text/calendar' && navigator.canShare?.({ files: [file] })) {
+      try {
+        await navigator.share({ files: [file] });
+        return;
+      } catch (e) {
+        if (e.name === 'AbortError') return;
+      }
+    }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(file);
+    a.download = filename;
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  }
+
+  return { init, put, del, get, all, flush, addPhoto, photoData, restorePhoto, saveFile, mode: () => driver?.name };
+})();
+
+// Ausgangsdaten für die persönliche Ausgabe (nur bei leerem Speicher).
+const Model = (() => {
+  function seed() {
+    const M = Modules.get('sourdough');
+    const now = Date.now();
+    const starterId = 'starter-dinkel';
+    const data = M.defaultData();
+    Object.assign(data, {
+      starterId, flours: [{ name: 'Dinkelmehl', type: '', g: 500 }], water: 350, salt: 12, devices: 'Petromax FT3-T',
+      pieces: [{ label: 'Brot', count: 1, g: 600 }, { label: 'Semmeln', count: 4, g: 103 }],
+    });
+    data.phases = data.phases.map((p) => ({ ...p, vessel: 'Petromax FT3-T' }));
+    data.phases.push(M.phase({ product: 'Semmeln', temp: 250, min: 20, preheat: 45 }));
+    const v2 = Core.clone(data);
+    v2.water = 325;
+    const times = 'Backtemperaturen und Zeiten sind Richtwerte zur Planung, noch nicht erprobt.';
+    const tried = Core.clone(data);
+    tried.phases = [];
+    tried.steps = [];
+    return [
+      { id: 'settings', kind: 'settings', lang: 'de', theme: 'auto', categories: [], seeded: true },
+      { id: starterId, kind: 'starter', name: 'Dinkel', flour: 'Dinkelmehl', amount: 250, keep: 50, ratio: [1, 2, 2], location: 'raum',
+        temp: '22–23', lastFed: null, note: 'Volumenverdopplung über Nacht',
+        log: [{ id: Core.uid(), at: null, type: 'feed', seed: 50, flour: 100, water: 100, temp: '22–23', risePct: 100, note: 'Verdopplung über Nacht' }] },
+      { id: 'recipe-dinkel', kind: 'recipe', module: 'sourdough', name: 'Dinkel-Sauerteigbrot', category: 'Brot', masterVersionId: null, createdAt: now },
+      { id: 'version-1', kind: 'version', recipeId: 'recipe-dinkel', n: 1, createdAt: now, note: 'Ausgangsrezept. ' + times, data },
+      { id: 'version-2', kind: 'version', recipeId: 'recipe-dinkel', n: 2, createdAt: now + 1,
+        note: 'Vorschlag für den nächsten Versuch: 325 g statt 350 g Wasser.', data: v2 },
+      { id: 'bake-1', kind: 'bake', recipeId: 'recipe-dinkel', versionId: 'version-1', name: 'Erster Versuch', status: 'done',
+        createdAt: now, finishedAt: null, data: tried, steps: [], photos: [], events: [], rating: {},
+        notes: 'Der Teig war zu weich und floss nach dem Falten wieder auseinander. Mehrfaches Dehnen und Falten, kalte Führung über Nacht, dann Stückgare bei Raumtemperatur.' },
+    ];
+  }
+  return { seed };
+})();
+if (typeof module !== 'undefined') module.exports = Model;
+
+// Herstellerinhalte (BRAND, CATALOG kommen aus brands/<marke>/). Nur lesbar, nie im Nutzerspeicher.
+// Persönliche Rezepte sind Kopien; Katalog-Updates überschreiben nichts.
+const Catalog = (() => {
+  const recipes = () => CATALOG.recipes || [];
+  const products = () => CATALOG.products || [];
+  const guides = () => CATALOG.guides || [];
+  const recipe = (id) => recipes().find((r) => r.id === id);
+  const product = (id) => products().find((p) => p.id === id);
+  const guide = (id) => guides().find((g) => g.id === id);
+  const httpsUrl = (u) => (/^https:\/\//i.test(u || '') ? u : '');
+
+  function data(entry) {
+    const M = Modules.get(entry.module);
+    return { ...M.defaultData(), ...Core.clone(entry.data || {}) };
+  }
+  // Persönliche Kopie anlegen bzw. neue Herstellerfassung als zusätzliche Version anhängen.
+  function adopt(entry, mine, versions) {
+    const now = Date.now();
+    const found = mine.find((r) => r.source?.brand === BRAND.id && r.source.recipeId === entry.id);
+    if (found && found.source.revision >= entry.revision) return { recipe: found, records: [] };
+    const rec = found
+      ? { ...found, source: { ...found.source, revision: entry.revision } }
+      : { id: Core.uid(), kind: 'recipe', module: entry.module || 'sourdough', name: entry.name, category: entry.category, masterVersionId: null, createdAt: now,
+        source: { brand: BRAND.id, recipeId: entry.id, revision: entry.revision } };
+    const n = Math.max(0, ...versions.filter((v) => v.recipeId === rec.id).map((v) => v.n)) + 1;
+    const version = { id: Core.uid() + 'v', kind: 'version', recipeId: rec.id, n, createdAt: now, note: `Herstellerrezept, Fassung ${entry.revision}. ${entry.note || ''}`.trim(), data: data(entry) };
+    return { recipe: rec, records: [rec, version] };
+  }
+  return { recipes, products, guides, recipe, product, guide, httpsUrl, adopt };
+})();
+if (typeof module !== 'undefined') module.exports = Catalog;
+
+// Oberfläche. Alle Nutzereingaben werden vor dem Einfügen in HTML escaped.
+const App = (() => {
+  const { num, MIN } = Core;
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+  const fmt = (ms, o) => (ms == null ? '–' : new Intl.DateTimeFormat(LANGS[LANG].locale, o).format(ms));
+  const clock = (ms) => fmt(ms, { hour: '2-digit', minute: '2-digit' });
+  const when = (ms) => fmt(ms, { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const day = (ms) => fmt(ms, { day: '2-digit', month: '2-digit', year: 'numeric' });
+  const localInput = (ms) => { const d = new Date(ms - new Date(ms).getTimezoneOffset() * MIN); return d.toISOString().slice(0, 16); };
+  const slug = (s) => String(s).replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^\w-]+/g, '-').slice(0, 50) || 'Export';
+
+  const settings = () => Store.get('settings') || { id: 'settings', kind: 'settings', lang: 'de', theme: 'auto', categories: [] };
+  const recipes = () => Store.all('recipe').sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  const versions = (rid) => Store.all('version').filter((v) => v.recipeId === rid).sort((a, b) => a.n - b.n);
+  const bakes = () => Store.all('bake').sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  const starters = () => Store.all('starter').sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  const mixes = () => Store.all('mix').sort((a, b) => a.name.localeCompare(b.name, 'de'));
+  const categories = () => [...new Set([...Modules.all().flatMap((m) => m.categories), ...(settings().categories || [])])];
+  // Modul eines Rezepts/Vorgangs; Datensätze aus Version 1 haben keines.
+  const modOf = (recipeId) => Modules.get(Store.get(recipeId)?.module);
+  const active = () => bakes().filter((b) => b.status === 'running' || b.status === 'planned');
+
+  let view = { page: 'start' };
+  let draft = null; // Formularentwurf
+  let compare = new Set();
+
+  // ---- Bausteine ----
+  const area = (label, path, value) => `<label class="field"><span>${esc(t(label))}</span><textarea data-f="${path}" rows="3">${esc(value)}</textarea></label>`;
+  const card = (body, cls = '') => `<section class="card ${cls}">${body}</section>`;
+  const h = (title, right = '') => `<div class="head"><h2>${esc(title)}</h2>${right}</div>`;
+  const empty = (s) => `<p class="muted">${esc(s)}</p>`;
+  function toast(msg) {
+    const el = $('#toast');
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(toast.t);
+    toast.t = setTimeout(() => (el.hidden = true), 4000);
+  }
+  // Eigener Dialog (confirm/prompt sind im Artifact gesperrt).
+  function ask(title, buttons, input) {
+    return new Promise((res) => {
+      const m = $('#modal');
+      m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><h3>${esc(title)}</h3>${input ? `<input id="ask" type="${input.type}" ${input.type === 'number' ? 'inputmode="numeric"' : ''} value="${esc(input.value ?? '')}">` : ''}
+        <div class="stack">${buttons.map(([label, val, cls], i) => `<button class="btn ${cls || ''}" data-i="${i}">${esc(label)}</button>`).join('')}</div></div>`;
+      m.hidden = false;
+      m.onclick = (e) => {
+        const b = e.target.closest('button');
+        if (!b && e.target !== m) return;
+        const val = b ? buttons[b.dataset.i][1] : null;
+        const out = val === 'input' ? $('#ask').value : val;
+        m.hidden = true;
+        res(out);
+      };
+    });
+  }
+  const sure = (title, label) => ask(title, [[label, true, 'danger'], [t('Abbrechen'), null]]);
+
+  function go(page, args = {}) {
+    view = { page, ...args };
+    draft = null;
+    render();
+    scrollTo(0, 0);
+    try { history.replaceState(null, '', page === 'product' ? '#p-' + args.id : '#' + page); } catch {}
+  }
+
+  // ---- Zeitplan-Hilfen ----
+  const timesOf = (b, now = Date.now()) => Core.schedule(b.steps, b.base, b.status === 'running' && !b.hold ? now : null);
+  function nextUp(now = Date.now()) {
+    const list = [];
+    for (const b of active()) {
+      const tm = timesOf(b, now);
+      let cur = Core.current(b.steps, tm, now);
+      if (!cur.length) cur = b.steps.filter((s) => s.status === 'open').slice(0, 1);
+      for (const s of cur) {
+        // Fällig ist der Schrittbeginn (noch nicht gestartet) bzw. das Schrittende.
+        const due = tm[s.id].start > now ? tm[s.id].start : Core.schedule(b.steps, b.base, null)[s.id].end;
+        list.push({ b, s, tm: tm[s.id], due });
+      }
+    }
+    return list.sort((a, b) => a.due - b.due);
+  }
+  const countdown = (due) => `<span class="count" data-due="${due}"></span>`;
+
+  function stepButtons(b, s) {
+    const a = `${b.id}|${s.id}`;
+    return `<div class="grid2">
+      ${btn(t('✓ Schritt abgeschlossen'), 'done', a, 'primary wide')}
+      ${btn(t('Noch nicht bereit'), 'notready', a, 'wide')}
+      ${[15, 30, 60].map((m) => btn(`+${m} min`, 'ext', `${a}|${m}`)).join('')}
+      ${btn(t('Individuell'), 'extx', a)}
+    </div>
+    <details><summary>${t('Weitere Aktionen')}</summary><div class="grid2">
+      ${btn(t('Temperatur erfassen'), 'temp', a)}
+      ${btn(t('Schritt überspringen'), 'skip', a)}
+      ${s.lead || s.role === 'bake' ? '' : btn(t('Starter erneut füttern'), 'refeed', a)}
+      ${b.hold ? '' : btn(t('Teig in den Kühlschrank'), 'fridgeIn', b.id)}
+      ${b.hold?.type === 'fridge' ? btn(t('Teig aus dem Kühlschrank'), 'holdEnd', b.id) : ''}
+      ${btn(t('Über Nacht weiterführen'), 'night', a)}
+      ${b.hold ? '' : btn(t('Vorgang unterbrechen'), 'pause', b.id)}
+    </div></details>`;
+  }
+
+  function holdBanner(b) {
+    if (!b.hold) return '';
+    const fridge = b.hold.type === 'fridge';
+    return `<div class="banner"><b>${fridge ? t('Teig ist im Kühlschrank') : t('Unterbrochen')}</b> ${t('seit')} ${when(b.hold.since)}
+      ${btn(fridge ? t('Teig aus dem Kühlschrank holen') : t('Fortsetzen'), 'holdEnd', b.id, 'primary')}</div>`;
+  }
+
+  function currentCard(b, s, tm) {
+    const now = Date.now();
+    const waiting = tm.start > now && !s.actStart;
+    const planned = Core.schedule(b.steps, b.base, null)[s.id];
+    const p = s.phase;
+    return card(`
+      <div class="eyebrow">${esc(b.name)}</div>
+      <h3>${esc(s.title)}</h3>
+      <div class="timeline">${waiting ? t('Start') : t('Bis ca.')} <b>${when(waiting ? tm.start : planned.end)}</b> ${b.hold ? `<span class="chip">${t('angehalten')}</span>` : countdown(waiting ? tm.start : planned.end)}</div>
+      ${s.hint ? `<p>${esc(s.hint)}</p>` : ''}
+      ${!p ? `<div class="chips">${s.temp ? `<span class="chip">${t('Soll')} ${esc(s.temp)} °C</span>` : ''}${s.actTemp ? `<span class="chip">${t('Ist')} ${esc(s.actTemp)} °C</span>` : ''}</div>` : ''}
+      ${p ? `<div class="chips">${[p.temp && p.temp + ' °C', p.heat, p.rack && t('Höhe') + ' ' + p.rack, p.vessel, p.lid ? t('mit Deckel') : t('ohne Deckel'), p.steam && t('Dampf') + ': ' + p.steam, p.core && t('Kern') + ' ' + p.core + ' °C'].filter(Boolean).map((x) => `<span class="chip">${esc(x)}</span>`).join('')}</div>` : ''}
+      ${s.learn || s.role === 'bake' ? `<p class="muted small">${t('Zeit ist nur ein Anhalt – prüfe Teig bzw. Gebäck selbst.')}</p>` : ''}
+      ${holdBanner(b)}
+      ${stepButtons(b, s)}`, 'focus');
+  }
+
+  const act = {}; // Klick-Aktionen (data-act)
+
+  // ---- Seiten ----
+  const pages = {};
+
+  pages.start = () => {
+    const now = Date.now();
+    const next = nextUp(now);
+    const running = active();
+    const timers = Store.all('timer').sort((a, b) => a.end - b.end);
+    const planned = running.filter((b) => b.status === 'planned');
+    const done = bakes().filter((b) => b.status === 'done').slice(0, 3);
+    const best = bakes().filter((b) => num(b.rating?.total) > 0).sort((a, b) => num(b.rating.total) - num(a.rating.total)).slice(0, 3);
+    return `
+    ${next[0] ? `<div class="eyebrow">${t('Nächster Arbeitsschritt')}</div>` + currentCard(next[0].b, next[0].s, next[0].tm)
+      : card(`<h3>${t('Nichts geplant')}</h3>${btn(t('Backen planen'), 'newBake', '', 'primary wide')}`, 'focus')}
+    ${h(t('Aktive Timer'), btn('+ ' + t('Timer'), 'timerAdd', '', 'small'))}
+    ${timers.length || next.length > 1 ? card(
+      next.slice(1).map((x) => `<button class="row" data-act="open" data-arg="${x.b.id}"><span>${esc(x.s.title)}<small>${esc(x.b.name)}</small></span>${x.b.hold ? '<span class="chip">⏸</span>' : countdown(x.due)}</button>`).join('') +
+      timers.map((x) => `<div class="row"><span>${esc(x.title)}<small>${clock(x.end)}</small></span>${countdown(x.end)}<span class="actions">${btn('📅', 'timerIcs', x.id, 'icon')}${btn('✕', 'timerDel', x.id, 'icon')}</span></div>`).join('')) : empty(t('Keine weiteren Timer.'))}
+    ${running.length ? h(t('Laufende und geplante Vorgänge')) + card(running.map((b) => `<button class="row" data-act="open" data-arg="${b.id}"><span>${esc(b.name)}<small>${b.status === 'running' ? t('läuft') : t('geplant')} · ${t('Ofen')} ${when(ovenStart(b))}</small></span><span>›</span></button>`).join('')) : ''}
+    ${h(t('Sauerteigkulturen'))}
+    ${starters().length ? `<div class="tiles">${starters().map((s) => `<button class="tile" data-act="starter" data-arg="${s.id}">${jar(s)}<b>${esc(s.name)}</b><small>${nf(num(s.amount))} g · ${s.location === 'kühl' ? t('Kühlschrank') : t('Raum')}</small><small>${s.lastFed ? t('gefüttert vor') + ' ' + durText((now - s.lastFed) / MIN) : t('Fütterung offen')}</small></button>`).join('')}</div>` : empty(t('Noch kein Starter.'))}
+    ${h(t('Geplante Backtermine'))}
+    ${planned.length ? card(planned.sort((a, b) => ovenStart(a) - ovenStart(b)).map((b) => `<button class="row" data-act="open" data-arg="${b.id}"><span>${esc(b.name)}<small>${when(ovenStart(b))}</small></span><span>›</span></button>`).join('')) : empty(t('Keine Termine.'))}
+    ${h(t('Letzte Backversuche'))}
+    ${done.length ? card(done.map(bakeRow).join('')) : empty(t('Noch keine.'))}
+    ${h(t('Bestbewertet'))}
+    ${best.length ? card(best.map(bakeRow).join('')) : empty(t('Noch keine Bewertungen.'))}`;
+  };
+  const jar = () => `<svg class="jar" viewBox="0 0 40 44" aria-hidden="true"><path d="M10 4h20v5l3 4v27a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3V13l3-4z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 25q5-4 11 0t11 0v14H9z" fill="currentColor" opacity=".28"/></svg>`;
+  const ovenStart = (b) => {
+    const tm = timesOf(b);
+    const x = b.steps.filter((s) => s.role === 'bake').map((s) => tm[s.id].start);
+    return x.length ? Math.min(...x) : b.base;
+  };
+  const statusText = (b) => ({ planned: t('geplant'), running: t('läuft'), done: t('fertig'), cancelled: t('abgebrochen') })[b.status];
+  const bakeRow = (b) => `<button class="row" data-act="open" data-arg="${b.id}"><span>${esc(b.name)}<small>${day(b.finishedAt || b.createdAt)} · ${statusText(b)}</small></span><span class="score">${num(b.rating?.total) ? nf(num(b.rating.total)) + '/10' : '–'}</span></button>`;
+
+  // ---- Rezepte ----
+  pages.recipes = () => {
+    const cat = view.cat || '';
+    const list = recipes().filter((r) => !cat || r.category === cat);
+    return `${h(t('Rezepte'), btn('+ ' + t('Neu'), 'recipeNew', '', 'primary small'))}
+    <div class="scroller">${['', ...categories()].map((c) => btn(esc(c || t('Alle')), 'cat', c, 'pill' + (c === cat ? ' on' : ''))).join('')}</div>
+    ${list.length ? card(list.map((r) => {
+      const v = versions(r.id);
+      const master = v.find((x) => x.id === r.masterVersionId);
+      return `<button class="row" data-act="recipe" data-arg="${r.id}"><span>${esc(r.name)}<small>${esc(r.category)} · ${v.length} ${t('Version(en)')}${master ? ' · ★ V' + master.n : ''}</small></span><span>›</span></button>`;
+    }).join('')) : empty(t('Keine Rezepte in dieser Kategorie.'))}
+    ${Catalog.recipes().length ? h(t('Vom Hersteller')) + card(Catalog.recipes().map((e) => {
+      const own = recipes().find((r) => r.source?.brand === BRAND.id && r.source.recipeId === e.id);
+      return `<button class="row" data-act="adopt" data-arg="${esc(e.id)}"><span>${esc(e.name)}<small>${!own ? t('In meine Rezepte übernehmen') : own.source.revision < e.revision ? t('Neue Fassung – als zusätzliche Version übernehmen') : t('Übernommen')}</small></span><span>›</span></button>`;
+    }).join('')) : ''}
+    ${h(t('Gewürzmischungen'), btn('+ ' + t('Neu'), 'mixNew', '', 'small'))}
+    ${mixes().length ? card(mixes().map((m) => `<button class="row" data-act="mix" data-arg="${m.id}"><span>${esc(m.name)}<small>${m.items.map((i) => esc(i.name) + ' ' + nf(num(i.g)) + ' g').join(', ')}</small></span><span>›</span></button>`).join('')) : empty(t('Noch keine Mischungen.'))}`;
+  };
+
+  const ingredientRows = (d, m = Modules.get()) => m.ingredientRows(d);
+  const facts = (d, m = Modules.get()) => m.facts(d);
+  const table = (rows) => `<table class="ing">${rows.map(([n, g]) => `<tr><td>${esc(n)}</td><td>${nf(num(g))} g</td></tr>`).join('')}</table>`;
+
+  pages.recipe = () => {
+    const r = Store.get(view.id);
+    if (!r) return pages.recipes();
+    const vs = versions(r.id);
+    const v = vs.find((x) => x.id === view.v) || vs.find((x) => x.id === r.masterVersionId) || vs[vs.length - 1];
+    const d = view.scale ? Core.scale(v.data, view.scale) : v.data;
+    const history = bakes().filter((b) => b.recipeId === r.id);
+    return `${h(r.name, btn('‹', 'nav', 'recipes', 'icon'))}
+    <p class="muted">${esc(r.category)}${d.devices ? ' · ' + esc(d.devices) : ''}</p>
+    <div class="scroller">${vs.map((x) => btn(`${x.id === r.masterVersionId ? '★ ' : ''}V${x.n}`, 'ver', x.id, 'pill' + (x.id === v.id ? ' on' : ''))).join('')}</div>
+    ${card(`<p class="small">${esc(v.note || '')}</p>${facts(d)}${table(ingredientRows(d))}
+      <p class="small">${d.pieces.map((p) => `${nf(num(p.count))} × ${esc(p.label)} à ${nf(num(p.g))} g`).join(' · ')}${Math.abs(Core.piecesTotal(d) - Core.totalWeight(d)) > 5 ? ` <span class="warn">(${t('Stücke ergeben')} ${nf(Core.piecesTotal(d), 0)} g)</span>` : ''}</p>
+      ${view.scale ? `<p class="chip">${t('Umgerechnet – Rezept bleibt unverändert')}</p>` : ''}
+      <div class="grid2">${btn(t('Umrechnen'), 'scale', v.id)}${view.scale ? btn(t('Zurücksetzen'), 'unscale') : btn('PDF', 'pdf', v.id)}</div>`)}
+    ${btn(t('Mit dieser Version backen'), 'newBake', v.id, 'primary wide')}
+    <div class="grid2">${btn(t('Als neue Version ändern'), 'edit', v.id)}
+      ${v.id === r.masterVersionId ? btn('★ ' + t('Master (entfernen)'), 'master', r.id + '|') : btn('☆ ' + t('Als Master'), 'master', r.id + '|' + v.id)}
+      ${view.scale ? btn('PDF', 'pdf', v.id) : ''}${btn(t('Rezept löschen'), 'recipeDel', r.id, 'danger')}</div>
+    ${h(t('Backversuche'), history.length > 1 ? btn(t('Vergleichen'), 'compareRecipe', r.id, 'small') : '')}
+    ${history.length ? card(history.map(bakeRow).join('')) : empty(t('Noch keine.'))}`;
+  };
+
+  // ---- Rezept-/Parameterformular (Inhalt liefert das Modul) ----
+  const dataForm = (d, open = true) => Modules.get(draft.module || Store.get(draft.recipeId)?.module).form(d, { open, cultures: starters(), mixes: mixes() });
+
+  pages.edit = () => {
+    if (!draft) {
+      const v = view.v && Store.get(view.v);
+      const r = v && Store.get(v.recipeId);
+      draft = { recipeId: r?.id || null, name: r?.name || '', category: r?.category || 'Brot', note: '', data: v ? Core.clone(v.data) : Modules.get().defaultData() };
+      draft.data.steps = Process.resolve(draft.data.steps, modOf(draft.recipeId).process);
+    }
+    return `${h(draft.recipeId ? t('Neue Version') : t('Neues Rezept'), btn('‹', 'nav', 'recipes', 'icon'))}
+    <form id="form">${field('Rezeptname', 'name', draft.name)}
+    ${select('Kategorie', 'category', draft.category, categories().map((c) => [c, c]))}
+    ${area('Was ist neu in dieser Version?', 'note', draft.note)}
+    ${dataForm(draft.data)}</form>
+    ${btn(t('Speichern'), 'recipeSave', '', 'primary wide sticky')}`;
+  };
+
+  pages.mix = () => {
+    if (!draft) draft = view.id ? Core.clone(Store.get(view.id)) : { id: Core.uid(), kind: 'mix', name: '', items: [{ name: '', g: '' }] };
+    return `${h(t('Gewürzmischung'), btn('‹', 'nav', 'recipes', 'icon'))}
+    <form id="form">${field('Name', 'name', draft.name)}
+    ${listEditor('Gewürze', 'items', [['name', 'Gewürz'], ['g', 'g', 'num']], draft.items).replaceAll('data.items', 'items')}</form>
+    <div class="grid2">${btn(t('Speichern'), 'mixSave', '', 'primary')}${view.id ? btn(t('Löschen'), 'mixDel', view.id, 'danger') : ''}</div>`;
+  };
+
+  // ---- Backplanung ----
+  pages.plan = () => {
+    if (!draft) {
+      const v = (view.v && Store.get(view.v)) || null;
+      const first = v || latestVersion(recipes()[0]?.id);
+      if (!first) return h(t('Backen planen')) + empty(t('Lege zuerst ein Rezept an.'));
+      const sunday = new Date();
+      sunday.setDate(sunday.getDate() + ((7 - sunday.getDay()) % 7 || 7));
+      sunday.setHours(8, 0, 0, 0);
+      draft = { recipeId: first.recipeId, versionId: first.id, anchor: 'oven', target: localInput(sunday.getTime()), data: versionData(first) };
+      applyExperience(draft);
+    }
+    return `${h(t('Backen planen'))}
+    <form id="form">
+    ${select('Rezept', 'recipeId', draft.recipeId, recipes().map((r) => [r.id, r.name]), 'data-reload="recipe"')}
+    ${select('Version', 'versionId', draft.versionId, versions(draft.recipeId).map((v) => [v.id, 'V' + v.n + (Store.get(draft.recipeId).masterVersionId === v.id ? ' ★' : '') + (v.note ? ' – ' + v.note.slice(0, 40) : '')]), 'data-reload="version"')}
+    ${card(`<div class="seg">${[['oven', t('In den Ofen')], ['done', t('Fertig gebacken')], ['cooled', t('Ausgekühlt')]].map(([k, n]) => btn(n, 'anchor', k, draft.anchor === k ? 'on' : '')).join('')}</div>
+      ${field('Zeitpunkt', 'target', draft.target, 'datetime-local')}`)}
+    <p class="muted small">${t('Parameter für diesen Versuch ändern – das Rezept bleibt unverändert.')}</p>
+    ${dataForm(draft.data, false)}
+    </form>
+    <div id="preview">${preview()}</div>
+    ${btn(t('Plan speichern'), 'planSave', '', 'primary wide')}
+    ${btn(t('Jetzt sofort starten'), 'planNow', '', 'wide')}
+    ${btn(t('Als neue Rezeptversion speichern'), 'draftVersion', '', 'wide')}`;
+  };
+  const versionData = (v) => {
+    const d = Core.clone(v.data);
+    d.steps = Process.resolve(d.steps, modOf(v.recipeId).process);
+    return d;
+  };
+  const latestVersion = (rid) => {
+    if (!rid) return null;
+    const vs = versions(rid);
+    return vs.find((v) => v.id === Store.get(rid).masterVersionId) || vs[vs.length - 1];
+  };
+  function applyExperience(dr) {
+    const exp = Core.experience(bakes(), dr.recipeId);
+    // Reifezeit des Starters zusätzlich aus dem Starterprotokoll.
+    const peaks = (Store.get(dr.data.starterId)?.log || []).map((l) => num(l.peakHours)).filter((x) => x > 0).slice(-5);
+    if (peaks.length) exp.feed = { min: Math.round(Core.median(peaks.map((x) => Math.round(x * 60)))), n: peaks.length };
+    dr.exp = exp;
+  }
+  function feedInfo(d) {
+    const s = Store.get(d.starterId);
+    if (!s) return null;
+    return { s, plan: Core.feedPlan({ need: num(d.sourdough), keep: num(s.keep), have: num(s.amount), ratio: s.ratio }) };
+  }
+  const planSteps = (dr) => {
+    const f = feedInfo(dr.data);
+    const cold = !f || f.s.location === 'kühl';
+    const steps = modOf(dr.recipeId).buildSteps(dr.data, dr.exp, f?.plan?.stages.length || 1, { cultureCold: cold });
+    const target = new Date(dr.target).getTime();
+    if (!steps.length || !Number.isFinite(target)) return null;
+    const { base, first } = Core.planBackward(steps, dr.anchor, target);
+    return { steps, base, first };
+  };
+  const ovenConflict = (steps) => {
+    const bake = steps.filter((s) => s.role === 'bake');
+    return bake.some((a) => bake.some((b) => a.track !== b.track && a.planStart < b.planEnd && b.planStart < a.planEnd && num(a.phase.temp) !== num(b.phase.temp)));
+  };
+  const srcText = (s) => (s.src === 'exp' ? t('Erfahrung ({n}×)', { n: s.n }) : s.src === 'own' ? t('eigene Vorgabe') : t('Standard'));
+  function preview() {
+    const p = planSteps(draft);
+    if (!p) return empty(t('Zeitpunkt fehlt.'));
+    const f = feedInfo(draft.data);
+    const sorted = [...p.steps].sort((a, b) => a.planStart - b.planStart);
+    return `${h(t('Ablaufplan'))}
+    ${p.first < Date.now() ? `<div class="banner warnbox">${t('Start läge in der Vergangenheit ({t}). Späteren Zeitpunkt wählen oder Schritte kürzen.', { t: when(p.first) })}</div>` : ''}
+    ${ovenConflict(p.steps) ? `<div class="banner">${t('Gleichzeitiges Backen mit verschiedenen Temperaturen: nur mit zwei Öfen möglich. Sonst Temperaturen angleichen oder „gleichzeitig“ abschalten.')}</div>` : ''}
+    ${f?.plan ? card(`<b>${t('Starter')} ${esc(f.s.name)}</b><p class="small">${feedText(f.plan)}</p>`) : ''}
+    ${card(sorted.map((s) => `<div class="row"><span class="time">${when(s.planStart)}</span><span>${esc(s.title)}<small>${durText(s.dur)} · ${srcText(s)}</small></span></div>`).join('') +
+      `<div class="row"><span class="time">${when(Math.max(...p.steps.map((s) => s.planEnd)))}</span><span><b>${t('Ausgekühlt')}</b></span></div>`)}`;
+  }
+  const feedText = (p) => p.stages.map((x, i) => `${p.stages.length > 1 ? i + 1 + '. ' : ''}${nf(x.seed)} g ${t('Anstellgut')} + ${nf(x.flour)} g ${t('Mehl')} + ${nf(x.water)} g ${t('Wasser')} = ${nf(x.total)} g${x.rest > 0 ? ` (${nf(x.rest)} g ${t('altes Anstellgut bleibt übrig')})` : ''}`).join('<br>') +
+    `<br>${t('Bedarf inkl. Rest zum Aufbewahren')}: ${nf(p.target)} g${p.reachable ? '' : ' – <b>' + t('nicht erreichbar') + '</b>'}`;
+
+  function createBake(dr, now, startNow) {
+    const p = planSteps(dr);
+    const r = Store.get(dr.recipeId);
+    const v = Store.get(dr.versionId);
+    if (startNow) {
+      const shift = now - p.first;
+      p.base += shift;
+      p.steps.forEach((s) => { s.planStart += shift; s.planEnd += shift; });
+    }
+    const n = bakes().filter((b) => b.recipeId === r.id).length + 1;
+    const bake = { id: Core.uid(), kind: 'bake', recipeId: r.id, versionId: v.id, name: `${r.name} #${n}`, status: startNow ? 'running' : 'planned',
+      createdAt: now, base: p.base, anchor: dr.anchor, target: new Date(dr.target).getTime(), data: Core.clone(dr.data), steps: p.steps,
+      photos: [], events: [], rating: {}, notes: '', icsSeq: 0 };
+    Store.put(bake);
+    return bake;
+  }
+
+  pages.bakes = () => {
+    const all = bakes();
+    return `${h(t('Backen'), btn('+ ' + t('Planen'), 'newBake', '', 'primary small'))}
+    ${active().length ? card(active().map(bakeRow).join('')) : empty(t('Kein laufender Vorgang.'))}
+    ${h(t('Historie'), `<span>${btn('CSV', 'csv', '', 'small')}</span>`)}
+    <p class="muted small">${t('2–4 Versuche antippen und vergleichen.')}</p>
+    ${card(all.map((b) => `<div class="pick"><label><input type="checkbox" data-cmp="${b.id}" ${compare.has(b.id) ? 'checked' : ''} aria-label="${t('Zum Vergleich wählen')}"></label>${bakeRow(b)}</div>`).join('') || empty(t('Noch keine.')))}
+    ${btn(t('Vergleichen'), 'compare', '', 'primary wide sticky')}`;
+  };
+
+  // ---- Ein Vorgang ----
+  const RATINGS = [['consistency', 'Teigkonsistenz'], ['power', 'Triebkraft'], ['volume', 'Volumenzunahme'], ['crust', 'Kruste'], ['crumb', 'Krume und Porung'], ['moist', 'Saftigkeit'], ['taste', 'Geschmack'], ['sour', 'Säure']];
+  pages.bake = () => {
+    const b = Store.get(view.id);
+    if (!b) return pages.bakes();
+    const live = b.status === 'running' || b.status === 'planned';
+    const now = Date.now();
+    const tm = b.steps.length ? timesOf(b, now) : {};
+    let cur = live ? Core.current(b.steps, tm, now) : [];
+    if (live && !cur.length) cur = b.steps.filter((s) => s.status === 'open').slice(0, 1);
+    const list = [...b.steps].sort((a, c) => tm[a.id].start - tm[c.id].start);
+    return `${h(b.name, btn('‹', 'nav', 'bakes', 'icon'))}
+    <p class="muted">${statusText(b)}${live ? ` · ${t('Ofen')} ${when(ovenStart(b))} · ${t('ausgekühlt')} ${when(Math.max(...list.map((s) => tm[s.id].end)))}` : ''}</p>
+    ${b.status === 'planned' ? btn(t('▶ Vorgang starten'), 'start', b.id, 'primary wide') : ''}
+    ${cur.map((s) => currentCard(b, s, tm[s.id])).join('')}
+    ${live ? card(`<b>${t('Erinnerung bei gesperrtem iPhone')}</b><p class="small">${t('Die App selbst kann nicht klingeln, wenn sie geschlossen ist. Übernimm die Termine in den iPhone-Kalender – nach Zeitänderungen erneut.')}</p>${btn(t('📅 Alarme in den Kalender'), 'ics', b.id, 'wide primary')}`) : ''}
+    ${b.steps.length ? h(t('Ablauf'), '') + card(list.map((s) => `<div class="row st-${s.status}"><span class="time">${clock(tm[s.id].start)}<small>${fmt(tm[s.id].start, { day: '2-digit', month: '2-digit' })}</small></span>
+      <span>${s.status === 'done' ? '✓ ' : s.status === 'skipped' ? '↷ ' : ''}${esc(s.title)}<small>${t('geplant')}: ${when(s.planStart)} · ${durText(s.dur)}${s.status === 'done' ? ` | ${t('tatsächlich')}: ${clock(s.actStart)}–${clock(s.actEnd)} · ${durText((s.actEnd - s.actStart) / MIN)}` : s.ext ? ` | ${s.ext > 0 ? '+' : '−'}${durText(s.ext)}` : ''}${s.actTemp ? ` | ${esc(s.actTemp)} °C` : ''}</small></span>
+      ${s.status === 'open' && live ? btn('✎', 'stepDur', `${b.id}|${s.id}`, 'icon') : ''}</div>`).join('')) : ''}
+    ${h(t('Bewertung'))}
+    ${card(`<form id="rating">
+      ${select('Gesamtbewertung (1–10)', 'rating.total', b.rating.total, [['', '–'], ...Array.from({ length: 10 }, (_, i) => [i + 1, i + 1])])}
+      <div class="grid2">${RATINGS.map(([k, n]) => field(n, 'rating.' + k, b.rating[k])).join('')}</div>
+      ${area('Notizen', 'notes', b.notes)}</form>`)}
+    ${h(t('Fotos'))}
+    <div class="grid3">${['Teig', 'Brot', 'Anschnitt'].map((k) => `<label class="btn file">＋ ${t(k)}<input type="file" accept="image/*" data-photo="${b.id}|${k}" aria-label="${t('Foto')} ${t(k)}"></label>`).join('')}</div>
+    <div class="photos">${(b.photos || []).map((p, i) => `<figure><img src="${esc(p.src)}" alt="${esc(p.label)}"><figcaption>${esc(p.label)} ${btn('✕', 'photoDel', `${b.id}|${i}`, 'icon')}</figcaption></figure>`).join('')}</div>
+    ${h(t('Verwendete Parameter'), btn(t('Ändern'), 'params', b.id, 'small'))}
+    ${card(facts(b.data) + table(ingredientRows(b.data)) + (b.data.phases.length ? `<p class="small">${b.data.phases.map((p) => `${esc(p.product)}: ${esc(p.temp) || '–'} °C, ${esc(p.min) || '–'} min, ${esc(p.heat)}${p.lid ? ', ' + t('mit Deckel') : ''}`).join('<br>')}</p>` : `<p class="muted small">${t('Backzeiten noch nicht eingetragen.')}</p>`))}
+    <div class="grid2">${btn('★ ' + t('Als Masterrezept'), 'bakeMaster', b.id)}${btn(t('Erneut backen'), 'again', b.id)}
+    ${live ? btn(t('Abschließen'), 'finish', b.id) + btn(t('Abbrechen/verwerfen'), 'cancel', b.id, 'danger') : btn(t('Versuch löschen'), 'bakeDel', b.id, 'danger')}</div>`;
+  };
+
+  pages.params = () => {
+    const b = Store.get(view.id);
+    if (!draft) draft = { data: Core.clone(b.data) };
+    return `${h(t('Tatsächliche Parameter'), btn('‹', 'open', b.id, 'icon'))}
+    <p class="muted small">${t('Gilt nur für diesen Versuch. Zeiten im laufenden Plan änderst du mit ✎ im Ablauf.')}</p>
+    <form id="form">${dataForm(draft.data)}</form>${btn(t('Speichern'), 'paramsSave', b.id, 'primary wide sticky')}`;
+  };
+
+  // ---- Vergleich ----
+  function compareRows(b) {
+    const d = b.data;
+    const y = Core.hydration(d);
+    const rows = [['Rezeptversion', 'V' + (Store.get(b.versionId)?.n ?? '?')], ['Datum', day(b.finishedAt || b.createdAt)]];
+    ingredientRows(d).forEach(([n, g]) => rows.push([n, nf(num(g)) + ' g']));
+    rows.push(['Teiggewicht', nf(Core.totalWeight(d), 0) + ' g'], ['Wasseranteil', nf(y.total) + ' %'], ['Geräte', d.devices || '']);
+    b.steps.forEach((s) => {
+      if (s.role === 'bake' || s.key.startsWith('out_')) return;
+      rows.push([s.title, s.status === 'done' ? durText((s.actEnd - s.actStart) / MIN) : s.status === 'skipped' ? 'übersprungen' : durText(s.dur) + ' (Plan)']);
+    });
+    d.phases.forEach((p, i) => {
+      const k = `${p.product} Phase ${d.phases.slice(0, i + 1).filter((x) => x.product === p.product).length}`;
+      rows.push([k + ' Temperatur', p.temp ? p.temp + ' °C' : ''], [k + ' Backzeit', p.min ? p.min + ' min' : ''], [k + ' Heizart', p.heat]);
+    });
+    RATINGS.forEach(([k, n]) => rows.push([n, b.rating[k] || '']));
+    rows.push(['Gesamtbewertung', b.rating.total ? b.rating.total + '/10' : ''], ['Notizen', b.notes || '']);
+    return rows;
+  }
+  pages.compare = () => {
+    const list = [...compare].map((id) => Store.get(id)).filter(Boolean).sort((a, b) => a.createdAt - b.createdAt);
+    const maps = list.map((b) => new Map(compareRows(b)));
+    const keys = [...new Set(maps.flatMap((m) => [...m.keys()]))];
+    const meta = ['Datum', 'Rezeptversion', 'Notizen', ...RATINGS.map((r) => r[1]), 'Gesamtbewertung'];
+    return `${h(t('Vergleich'), btn('‹', 'nav', 'bakes', 'icon'))}
+    <p class="small"><span class="diff chip">${t('geändert')}</span> ${t('gegenüber der ersten Spalte')}</p>
+    <div class="cmpwrap"><table class="cmp"><thead><tr><th></th>${list.map((b) => `<th><button class="link" data-act="open" data-arg="${b.id}">${esc(b.name)}</button></th>`).join('')}</tr></thead><tbody>
+    ${keys.map((k) => `<tr><th>${esc(t(k))}</th>${maps.map((m, i) => `<td class="${i && !meta.includes(k) && (m.get(k) || '') !== (maps[0].get(k) || '') ? 'diff' : ''}">${esc(m.get(k) || '–')}</td>`).join('')}</tr>`).join('')}
+    </tbody></table></div>`;
+  };
+
+  // ---- Starter ----
+  pages.starters = () => `${h(t('Sauerteigstarter'), btn('+ ' + t('Neu'), 'starterNew', '', 'primary small'))}
+    ${starters().map((s) => card(`<button class="row" data-act="starter" data-arg="${s.id}">${jar()}<span>${esc(s.name)}<small>${nf(num(s.amount))} g · ${s.ratio.join(':')} · ${esc(s.flour)} · ${s.location === 'kühl' ? t('Kühlschrank') : t('Raumtemperatur')}</small></span><span>›</span></button>`)).join('') || empty(t('Noch kein Starter.'))}`;
+
+  pages.starter = () => {
+    const s = Store.get(view.id);
+    if (!s) return pages.starters();
+    if (!draft) {
+      const last = [...s.log].reverse().find((l) => l.type === 'feed');
+      draft = {
+        need: latestVersion(recipes().find((r) => latestVersion(r.id)?.data.starterId === s.id)?.id)?.data.sourdough || 150,
+        feed: { seed: Math.min(num(last?.seed) || 50, num(s.amount)), flour: num(last?.flour) || 100, water: num(last?.water) || 100, temp: s.temp || '' },
+        obs: { peakHours: '', risePct: '', smell: '', texture: '' },
+        s: Core.clone(s), at: localInput(Date.now()),
+      };
+    }
+    const p = Core.feedPlan({ need: num(draft.need), keep: num(s.keep), have: num(s.amount), ratio: s.ratio });
+    const log = [...s.log].reverse().slice(0, 30);
+    return `${h(s.name, btn('‹', 'nav', 'starters', 'icon'))}
+    ${card(`<div class="stats"><div><b>${nf(num(s.amount))} g</b><small>${t('Vorhanden')}</small></div><div><b>${s.ratio.join(':')}</b><small>${t('Verhältnis')}</small></div><div><b>${s.lastFed ? durText((Date.now() - s.lastFed) / MIN) : '–'}</b><small>${t('seit Fütterung')}</small></div></div>`)}
+    <form id="form">
+    ${card(`<h3>${t('Rechner')}</h3>${field('Benötigt fürs Rezept (g)', 'need', draft.need, 'num', 'data-reload="calc"')}
+      <p class="small" id="calc">${p ? feedText(p) : t('Bestand, Bedarf und Verhältnis prüfen.')}</p>
+      ${p ? btn(t('Werte unten übernehmen'), 'usePlan', s.id, 'wide') : ''}`)}
+    ${card(`<h3>${t('Füttern')}</h3>${field('Zeitpunkt', 'at', draft.at, 'datetime-local')}<div class="grid3">${field('Anstellgut g', 'feed.seed', draft.feed.seed, 'num')}${field('Mehl g', 'feed.flour', draft.feed.flour, 'num')}${field('Wasser g', 'feed.water', draft.feed.water, 'num')}</div>
+      ${field('Temperatur °C', 'feed.temp', draft.feed.temp)}
+      <p class="muted small">${t('Neuer Bestand = Anstellgut + Mehl + Wasser. Übriges altes Anstellgut wird nicht mitgezählt.')}</p>
+      ${btn(t('Fütterung speichern'), 'feed', s.id, 'primary wide')}${btn(t('Kontroll-Timer setzen'), 'starterTimer', s.id, 'wide')}`)}
+    ${card(`<h3>${t('Kontrollieren')}</h3><div class="grid2">${field('Stunden bis Höchststand', 'obs.peakHours', draft.obs.peakHours, 'num')}${field('Volumenzunahme %', 'obs.risePct', draft.obs.risePct, 'num')}${field('Geruch', 'obs.smell', draft.obs.smell)}${field('Konsistenz', 'obs.texture', draft.obs.texture)}</div>
+      ${btn(t('Beobachtung speichern'), 'observe', s.id, 'wide')}${btn(t('Starter entnehmen'), 'take', s.id, 'wide')}`)}
+    <details><summary>${t('Einstellungen')}</summary>
+      ${field('Name', 's.name', draft.s.name)}${field('Mehlsorte', 's.flour', draft.s.flour)}
+      <div class="grid3">${field('Verhältnis Anstellgut', 's.ratio.0', draft.s.ratio[0], 'num')}${field('Mehl', 's.ratio.1', draft.s.ratio[1], 'num')}${field('Wasser', 's.ratio.2', draft.s.ratio[2], 'num')}</div>
+      <div class="grid2">${field('Bestand g', 's.amount', draft.s.amount, 'num')}${field('Mindestrest g', 's.keep', draft.s.keep, 'num')}</div>
+      ${select('Lagerung', 's.location', draft.s.location, [['raum', t('Raumtemperatur')], ['kühl', t('Kühlschrank')]])}
+      ${field('Umgebungstemperatur °C', 's.temp', draft.s.temp)}${area('Notiz', 's.note', draft.s.note)}
+      <div class="grid2">${btn(t('Speichern'), 'starterSave', s.id, 'primary')}${btn(t('Löschen'), 'starterDel', s.id, 'danger')}</div>
+    </details></form>
+    ${h(t('Protokoll'))}
+    ${card(log.map((l) => `<div class="row"><span>${l.type === 'feed' ? t('Gefüttert') + `: ${nf(num(l.seed))} + ${nf(num(l.flour))} + ${nf(num(l.water))} g` : l.type === 'remove' ? t('Entnommen') + `: ${nf(num(l.g))} g` : t('Beobachtung')}
+      <small>${[l.at ? when(l.at) : t('Ausgangswert'), l.temp && l.temp + ' °C', l.peakHours && l.peakHours + ' h', l.risePct && '+' + l.risePct + ' %', l.smell, l.texture, l.note].filter(Boolean).map(esc).join(' · ')}</small></span></div>`).join('') || empty(t('Leer.')))}`;
+  };
+
+  // ---- Mehr ----
+  pages.more = () => {
+    const s = settings();
+    return `${h(t('Mehr'))}
+    ${card(`<h3>${t('Darstellung')}</h3><div class="seg">${[['auto', t('Automatisch')], ['light', t('Hell')], ['dark', t('Dunkel')]].map(([k, n]) => btn(n, 'theme', k, s.theme === k ? 'on' : '')).join('')}</div>
+      <label class="field"><span>${t('Sprache')}</span><select data-lang>${Object.entries(LANGS).map(([k, l]) => `<option value="${k}" ${k === LANG ? 'selected' : ''} ${l.ready ? '' : 'disabled'}>${l.name}${l.ready ? '' : ' (' + t('folgt') + ')'}</option>`).join('')}</select></label>`)}
+    ${card(`<h3>${t('Eigene Kategorien')}</h3>${(s.categories || []).map((c) => `<div class="row"><span>${esc(c)}</span>${btn('✕', 'catDel', c, 'icon')}</div>`).join('')}${btn('+ ' + t('Kategorie'), 'catAdd', '', 'wide')}`)}
+    ${card(`<h3>${t('Datensicherung')}</h3><p class="small">${Store.mode() === 'cloud' ? t('Speicherort: privat in deinem Claude-Konto (Internet nötig). Sichere regelmäßig als Datei.') : t('Speicherort: nur auf diesem Gerät. Ohne Sicherung gehen Daten beim Löschen der Website-Daten verloren.')}</p>
+      <p class="muted small">${s.lastBackup ? t('Letzte Sicherung') + ': ' + when(s.lastBackup) : t('Noch nie gesichert.')}</p>
+      ${btn(t('Sicherung exportieren'), 'backup', '', 'primary wide')}<label class="btn file wide">${t('Sicherung importieren')}<input type="file" accept=".json,application/json" data-import></label>
+      ${btn(t('Backhistorie als CSV'), 'csv', '', 'wide')}`)}
+    ${card(`<h3>${t('Module')}</h3>${MODULE_LIST.map((m) => `<div class="row"><span>${esc(m.name)}</span><span class="chip">${m.status === 'active' && BRAND.modules.includes(m.id) ? t('aktiv') : t('vorbereitet')}</span></div>`).join('')}`)}
+    ${manufacturerCard()}
+    ${card(`<h3>${t('Grenzen')}</h3><ul class="small"><li>${t('Keine Push-Mitteilungen: Alarme laufen über den Kalender-Export. Ton in der App nur, solange sie sichtbar ist.')}</li><li>${t('Kalendertermine ändern sich nicht von selbst. Nach Planänderungen alte Termine löschen und neu übernehmen (eigener Kalender „{app}“ empfohlen).', { app: esc(BRAND.appName) })}</li><li>${t('Reifezustand bestätigst immer du – kein Timer schließt einen Schritt ab.')}</li></ul>`)}`;
+  };
+
+  // Einstieg über QR-Code: <App-Adresse>#p-<Produkt-ID>
+  pages.product = () => {
+    const p = Catalog.product(view.id);
+    if (!p) return h(t('Produkt unbekannt')) + btn(t('Zur Startseite'), 'nav', 'start', 'primary wide');
+    const g = Catalog.guide(p.guideId);
+    const shop = Catalog.httpsUrl(p.shopUrl);
+    return `${h(p.name, btn('‹', 'nav', 'start', 'icon'))}
+    ${p.image ? `<img class="product" src="${esc(p.image)}" alt="${esc(p.name)}">` : ''}
+    ${g ? card(`<h3>${esc(g.title)}</h3><p>${esc(g.text)}</p>`) : ''}
+    ${p.culture ? btn(t('Kultur anlegen'), 'productCulture', p.id, 'wide') : ''}
+    ${Catalog.recipe(p.recipeId) ? btn(t('Rezept übernehmen und planen'), 'productPlan', p.id, 'primary wide') : ''}
+    ${shop ? `<a class="btn wide" href="${esc(shop)}" target="_blank" rel="noopener noreferrer">${t('Zum Shop')}</a>` : ''}`;
+  };
+  function adopt(recipeId) {
+    const e = Catalog.recipe(recipeId);
+    const { recipe, records } = Catalog.adopt(e, recipes(), Store.all('version'));
+    records.forEach((r) => Store.put(r));
+    return recipe;
+  }
+  act.adopt = (id) => go('recipe', { id: adopt(id).id });
+  act.productPlan = (pid) => go('plan', { v: latestVersion(adopt(Catalog.product(pid).recipeId).id).id });
+  act.productCulture = (pid) => {
+    const p = Catalog.product(pid);
+    const id = 'culture-' + p.id;
+    if (!Store.get(id)) Store.put({ id, kind: 'starter', location: 'raum', temp: '', note: '', lastFed: null, log: [], ...Core.clone(p.culture) });
+    go('starter', { id });
+  };
+  const productRoute = () => /^#p-([\w-]+)$/.exec(location.hash)?.[1];
+
+  function manufacturerCard() {
+    const m = BRAND.manufacturer;
+    if (!m.name && !m.legal) return '';
+    const shop = Catalog.httpsUrl(m.shopUrl);
+    return card(`<h3>${esc(m.name || t('Rechtliches'))}</h3>${[m.about, m.contact, m.legal].filter(Boolean).map((x) => `<p class="small">${esc(x)}</p>`).join('')}
+      ${Catalog.guides().map((g) => `<details><summary>${esc(g.title)}</summary><p>${esc(g.text)}</p></details>`).join('')}
+      ${shop ? `<a class="btn wide" href="${esc(shop)}" target="_blank" rel="noopener noreferrer">${t('Zum Shop')}</a>` : ''}`);
+  }
+
+  // ---- Rendern ----
+  function render() {
+    const s = settings();
+    LANG = LANGS[s.lang]?.ready ? s.lang : 'de';
+    if (s.theme === 'auto') delete document.documentElement.dataset.appTheme;
+    else document.documentElement.dataset.appTheme = s.theme;
+    $('#main').innerHTML = pages[view.page]();
+    const tabs = { start: 'Start', recipes: 'Rezepte', bakes: 'Backen', starters: 'Starter', more: 'Mehr' };
+    const activeTab = { recipe: 'recipes', edit: 'recipes', mix: 'recipes', plan: 'bakes', bake: 'bakes', params: 'bakes', compare: 'bakes', starter: 'starters', product: 'start' }[view.page] || view.page;
+    const icons = { start: 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', recipes: 'M5 3h14v18H5zM9 8h6M9 12h6', bakes: 'M3 14a9 7 0 0 1 18 0v5H3zM9 9l2 4M14 9l2 4', starters: 'M7 3h10v4l2 3v11H5V10l2-3zM5 14h14', more: 'M5 12h.01M12 12h.01M19 12h.01' };
+    $('#tabs').innerHTML = Object.entries(tabs).map(([k, n]) => `<button data-act="nav" data-arg="${k}" class="${k === activeTab ? 'on' : ''}"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="${icons[k]}"/></svg>${t(n)}</button>`).join('');
+    tick();
+  }
+
+  // ---- Timer & Ton (nur solange die App sichtbar ist) ----
+  let audio;
+  const rung = new Set();
+  function beep() {
+    try {
+      audio ||= new AudioContext();
+      for (let i = 0; i < 3; i++) {
+        const o = audio.createOscillator(), g = audio.createGain();
+        o.frequency.value = 880;
+        g.gain.value = 0.2;
+        o.connect(g).connect(audio.destination);
+        o.start(audio.currentTime + i * 0.35);
+        o.stop(audio.currentTime + i * 0.35 + 0.2);
+      }
+    } catch {}
+  }
+  function tick() {
+    const now = Date.now();
+    $$('.count').forEach((el) => {
+      const s = Math.round((el.dataset.due - now) / 1000);
+      const a = Math.abs(s);
+      const text = a >= 36000 ? durText(a / 60) : `${Math.floor(a / 3600)}:${String(Math.floor(a / 60) % 60).padStart(2, '0')}:${String(a % 60).padStart(2, '0')}`;
+      el.textContent = s >= 0 ? text : `${t('fällig')} +${text}`;
+      el.classList.toggle('over', s < 0);
+    });
+    const due = [
+      ...Store.all('timer').map((x) => ({ key: x.id + x.end, at: x.end, title: x.title })),
+      ...nextUp(now).filter((x) => x.b.status === 'running' && !x.b.hold).map((x) => ({ key: x.b.id + x.s.id + x.due, at: x.due, title: x.s.title })),
+    ];
+    for (const d of due)
+      if (d.at <= now && now - d.at < 120000 && !rung.has(d.key)) {
+        rung.add(d.key);
+        beep();
+        toast('⏰ ' + d.title);
+      }
+  }
+
+  // ---- Eingaben ----
+  const setPath = (obj, path, val) => {
+    const keys = path.split('.');
+    const last = keys.pop();
+    keys.reduce((o, k) => (o[k] ||= {}), obj)[last] = val;
+  };
+  let saveTimer, pendingBake;
+  function flushRating() {
+    clearTimeout(saveTimer);
+    if (pendingBake) Store.put(pendingBake);
+    pendingBake = null;
+  }
+  function onInput(e) {
+    const el = e.target;
+    const path = el.dataset.f;
+    if (!path) return;
+    const val = el.type === 'checkbox' ? el.checked : el.value;
+    if (el.closest('#rating')) {
+      const b = Store.get(view.id);
+      setPath(b, path, val);
+      pendingBake = b;
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(flushRating, 800);
+      return;
+    }
+    if (!draft) return;
+    if (el.dataset.reload === 'recipe' && e.type === 'change') {
+      const v = latestVersion(val);
+      Object.assign(draft, { recipeId: val, versionId: v.id, data: versionData(v) });
+      applyExperience(draft);
+      return render();
+    }
+    if (el.dataset.reload === 'version' && e.type === 'change') {
+      Object.assign(draft, { versionId: val, data: versionData(Store.get(val)) });
+      applyExperience(draft);
+      return render();
+    }
+    if (el.dataset.reload === 'recipe' || el.dataset.reload === 'version') return;
+    setPath(draft, path, val);
+    if (el.dataset.pin != null) draft.data.steps[el.dataset.pin].pinned = true;
+    if (path === 'data.starterId' && view.page === 'plan') applyExperience(draft);
+    if (el.dataset.reload === 'calc') {
+      const s = Store.get(view.id);
+      const p = Core.feedPlan({ need: num(draft.need), keep: num(s.keep), have: num(s.amount), ratio: s.ratio });
+      $('#calc').innerHTML = p ? feedText(p) : esc(t('Bestand, Bedarf und Verhältnis prüfen.'));
+    }
+    if ($('#live')) $('#live').innerHTML = facts(draft.data);
+    if ($('#preview') && e.type === 'change') $('#preview').innerHTML = preview();
+  }
+
+  // ---- Aktionen ----
+  act.nav = (a) => go(a);
+  act.cat = (a) => { view.cat = a; render(); };
+  act.recipe = (id) => go('recipe', { id });
+  act.ver = (v) => { view.v = v; view.scale = null; render(); };
+  act.recipeNew = () => go('edit');
+  act.edit = (v) => go('edit', { v });
+  act.scale = async (vid) => {
+    const d = Store.get(vid).data;
+    const pieces = d.pieces[0];
+    const mode = await ask(t('Umrechnen auf …'), [[t('Teiggewicht gesamt'), 'total'], [t('Gewicht je {n} (Teig)', { n: pieces?.label || 'Brot' }), 'piece'], [t('Gebackenes Brotgewicht (Schätzung)'), 'baked'], [t('Abbrechen'), null]]);
+    if (!mode) return;
+    const g = num(await ask(t('Gewünschte Gramm'), [['OK', 'input', 'primary'], [t('Abbrechen'), null]], { type: 'number' }));
+    if (!g) return;
+    const total = Core.totalWeight(d);
+    if (mode === 'total') view.scale = g;
+    if (mode === 'piece') view.scale = (total * g) / num(pieces.g);
+    if (mode === 'baked') {
+      view.scale = (total * (g / 0.87)) / num(pieces.g);
+      toast(t('Annahme: 13 % Backverlust.'));
+    }
+    view.v = vid;
+    render();
+  };
+  act.unscale = () => { view.scale = null; render(); };
+  act.master = (a) => {
+    const [rid, vid] = a.split('|');
+    Store.put({ ...Store.get(rid), masterVersionId: vid || null });
+    render();
+  };
+  act.recipeDel = async (id) => {
+    if (!(await sure(t('Rezept mit allen Versionen löschen? Backversuche bleiben erhalten.'), t('Löschen')))) return;
+    versions(id).forEach((v) => Store.del(v.id));
+    Store.del(id);
+    go('recipes');
+  };
+  function addVersion(rid, data, note) {
+    const v = { id: Core.uid(), kind: 'version', recipeId: rid, n: Math.max(0, ...versions(rid).map((x) => x.n)) + 1, createdAt: Date.now(), note, data: Core.clone(data) };
+    Store.put(v);
+    return v;
+  }
+  act.recipeSave = () => {
+    if (!draft.name.trim()) return toast(t('Bitte einen Rezeptnamen eingeben.'));
+    let r = draft.recipeId && Store.get(draft.recipeId);
+    r = r ? { ...r, name: draft.name.trim(), category: draft.category } : { id: Core.uid(), kind: 'recipe', module: draft.module || 'sourdough', name: draft.name.trim(), category: draft.category, masterVersionId: null, createdAt: Date.now() };
+    Store.put(r);
+    const v = addVersion(r.id, draft.data, draft.note);
+    go('recipe', { id: r.id, v: v.id });
+    toast(t('Version {n} gespeichert.', { n: v.n }));
+  };
+  act.rowAdd = (key) => {
+    if (key === 'items') draft.items.push({ name: '', g: '' });
+    else draft.data[key].push(Modules.get(draft.module).blankRow(key, { mixes: mixes() }));
+    keepOpen();
+  };
+  act.rowDel = (a) => {
+    const [key, i] = a.split('|');
+    (key === 'items' ? draft.items : draft.data[key]).splice(+i, 1);
+    keepOpen();
+  };
+  act.stepOff = (i) => { draft.data.steps[i].off = !draft.data.steps[i].off; keepOpen(); };
+  act.stepAdd = () => { draft.data.steps.push({ key: 'own_' + Core.uid(), title: t('Neuer Schritt'), min: 30, learn: true }); keepOpen(); };
+  function keepOpen() {
+    const open = $$('#main details').map((d) => d.open), y = scrollY;
+    render();
+    $$('#main details').forEach((d, i) => (d.open = open[i]));
+    scrollTo(0, y);
+  }
+  act.mixNew = () => go('mix');
+  act.mix = (id) => go('mix', { id });
+  act.mixSave = () => {
+    if (!draft.name.trim()) return toast(t('Bitte einen Namen eingeben.'));
+    Store.put(draft);
+    go('recipes');
+  };
+  act.mixDel = async (id) => {
+    if (!(await sure(t('Mischung löschen?'), t('Löschen')))) return;
+    // Namen in Rezepten und Versuchen bewahren.
+    const name = Store.get(id).name;
+    for (const r of [...Store.all('version'), ...Store.all('bake')]) {
+      const hit = (r.data.mixes || []).filter((m) => m.mixId === id);
+      if (hit.length) { hit.forEach((m) => (m.name = name)); Store.put(r); }
+    }
+    Store.del(id);
+    go('recipes');
+  };
+
+  act.newBake = (v) => go('plan', { v });
+  act.anchor = (k) => { draft.anchor = k; keepOpen(); };
+  act.planSave = () => {
+    if (!planSteps(draft)) return toast(t('Zeitpunkt fehlt.'));
+    const b = createBake(draft, Date.now(), false);
+    go('bake', { id: b.id });
+  };
+  act.planNow = () => {
+    if (!planSteps(draft)) return toast(t('Zeitpunkt fehlt.'));
+    const b = createBake(draft, Date.now(), true);
+    go('bake', { id: b.id });
+  };
+  act.draftVersion = () => {
+    const v = addVersion(draft.recipeId, draft.data, t('Aus der Planung übernommen'));
+    draft.versionId = v.id;
+    keepOpen();
+    toast(t('Version {n} gespeichert.', { n: v.n }));
+  };
+  act.open = (id) => go('bake', { id });
+
+  // Änderung an einem Vorgang speichern und neu zeichnen.
+  function change(bid, fn) {
+    flushRating();
+    const b = Store.get(bid);
+    fn(b);
+    Store.put(b);
+    render();
+  }
+  const begin = (b) => {
+    if (b.status !== 'planned') return;
+    b.status = 'running';
+    // Früher als geplant begonnen: Plan auf jetzt vorziehen.
+    const first = Math.min(...b.steps.map((s) => Core.schedule(b.steps, b.base, null)[s.id].start));
+    if (first > Date.now()) b.base -= first - Date.now();
+  };
+  const onStep = (a, fn) => {
+    const [bid, sid, extra] = a.split('|');
+    change(bid, (b) => {
+      begin(b);
+      if (b.hold) Core.endHold(b, Date.now());
+      fn(b, b.steps.find((s) => s.id === sid), extra);
+    });
+  };
+  act.start = (id) => change(id, begin);
+  act.done = async (a) => {
+    const [bid, sid] = a.split('|');
+    const step = Store.get(bid).steps.find((x) => x.id === sid);
+    const d = step.decision;
+    if (d) {
+      const answer = await ask(d.question, [[t('Ja, weiter'), 'yes', 'primary'], [`${d.noLabel || t('Noch nicht')} (+${d.extend || 30} min)`, 'no'], [t('Abbrechen'), null]]);
+      if (!answer) return;
+      if (answer === 'no') return act.ext(`${a}|${d.extend || 30}`);
+    }
+    onStep(a, (b, s) => Core.completeStep(b, s.id, Date.now()));
+  };
+  act.temp = async (a) => {
+    const [bid, sid] = a.split('|');
+    const v = await ask(t('Gemessene Temperatur in °C'), [['OK', 'input', 'primary'], [t('Abbrechen'), null]], { type: 'text' });
+    if (v) change(bid, (b) => (b.steps.find((x) => x.id === sid).actTemp = v.trim()));
+  };
+  act.skip = (a) => onStep(a, (b, s) => Core.completeStep(b, s.id, Date.now(), 'skipped'));
+  act.ext = (a) => onStep(a, (b, s, m) => { Core.extendStep(b, s.id, +m, Date.now()); toast(t('+{n} min – Folgezeiten angepasst.', { n: m })); });
+  act.notready = (a) => onStep(a, (b, s) => {
+    Core.extendStep(b, s.id, 20, Date.now());
+    b.events.push({ at: Date.now(), type: 'notReady', step: s.title });
+    toast(t('Erneut prüfen in 20 min.'));
+  });
+  const askMin = async (title, value) => {
+    const v = await ask(title, [['OK', 'input', 'primary'], [t('Abbrechen'), null]], { type: 'number', value });
+    return v === null || v === '' ? null : num(v);
+  };
+  act.extx = async (a) => {
+    const m = await askMin(t('Um wie viele Minuten verlängern?'), 45);
+    if (m > 0) act.ext(a + '|' + m);
+  };
+  act.stepDur = async (a) => {
+    const [bid, sid] = a.split('|');
+    const s = Store.get(bid).steps.find((x) => x.id === sid);
+    const m = await askMin(t('Dauer in Minuten: {n}', { n: s.title }), Core.dur(s));
+    if (m != null && m >= 0) change(bid, (b) => { const x = b.steps.find((y) => y.id === sid); x.ext = m - num(x.dur); });
+  };
+  act.refeed = (a) => onStep(a, (b, s) => {
+    const feed = b.steps.find((x) => x.key === 'feed');
+    const id = Core.uid();
+    const news = [{ id: id + 'f', key: 'feed', title: 'Starter erneut füttern (Reifezeit)', learn: true, dur: feed?.dur || 360, src: 'std', ext: 0, status: 'open' },
+      { id: id + 'c', key: 'check', title: 'Starter kontrollieren', dur: 15, src: 'std', ext: 0, status: 'open', learn: false }];
+    // Nach Starter-Schritten anhängen, sonst den laufenden Schritt zurückstellen.
+    if (s.key === 'check' || s.key === 'feed') {
+      Core.completeStep(b, s.id, Date.now());
+      Core.insertAfter(b.steps, s.id, news);
+    } else {
+      const i = b.steps.indexOf(s);
+      news[0].after = s.after;
+      news[0].actStart = Date.now();
+      news[1].after = news[0].id;
+      s.after = news[1].id;
+      b.steps.splice(i, 0, ...news);
+    }
+    news.forEach((n) => { n.planStart = Date.now(); n.planEnd = Date.now() + n.dur * MIN; });
+    b.status = 'running';
+    toast(t('Fütterung eingeplant. Mengen im Starter-Rechner.'));
+  });
+  act.fridgeIn = (id) => change(id, (b) => { begin(b); Core.startHold(b, 'fridge', Date.now()); });
+  act.pause = (id) => change(id, (b) => { begin(b); Core.startHold(b, 'pause', Date.now()); });
+  act.holdEnd = (id) => change(id, (b) => toast(t('Weiter – {n} angehalten, Zeiten verschoben.', { n: durText(Core.endHold(b, Date.now())) })));
+  act.night = async (a) => {
+    const d = new Date();
+    d.setDate(d.getDate() + (d.getHours() < 5 ? 0 : 1));
+    d.setHours(7, 0, 0, 0);
+    const v = await ask(t('Bis wann soll dieser Schritt laufen? (Teig kühl stellen)'), [['OK', 'input', 'primary'], [t('Abbrechen'), null]], { type: 'datetime-local', value: localInput(d.getTime()) });
+    const until = new Date(v || '').getTime();
+    if (!until) return;
+    if (until <= Date.now()) return toast(t('Zeitpunkt liegt in der Vergangenheit.'));
+    onStep(a, (b, s) => {
+      Core.extendUntil(b, s.id, until);
+      b.events.push({ at: Date.now(), type: 'overnight', step: s.title, until });
+    });
+  };
+  act.finish = async (id) => {
+    if (!(await sure(t('Vorgang jetzt abschließen? Offene Schritte zählen nicht als Erfahrungswert.'), t('Abschließen')))) return;
+    change(id, (b) => {
+      b.steps.forEach((s) => { if (s.status === 'open') { s.status = 'skipped'; s.actEnd = Date.now(); s.actStart ??= Date.now(); } });
+      b.status = 'done'; b.finishedAt = Date.now(); b.hold = null;
+    });
+  };
+  act.cancel = async (id) => {
+    const c = await ask(t('Vorgang verwerfen?'), [[t('Als abgebrochen behalten'), 'keep'], [t('Löschen'), 'del', 'danger'], [t('Zurück'), null]]);
+    if (c === 'del') { Store.del(id); go('bakes'); }
+    if (c === 'keep') change(id, (b) => { b.status = 'cancelled'; b.finishedAt = Date.now(); });
+  };
+  act.bakeDel = async (id) => {
+    if (!(await sure(t('Diesen Versuch endgültig löschen?'), t('Löschen')))) return;
+    Store.del(id);
+    compare.delete(id);
+    go('bakes');
+  };
+  act.params = (id) => go('params', { id });
+  act.paramsSave = (id) => {
+    const b = Store.get(id);
+    b.data = Core.clone(draft.data);
+    Store.put(b);
+    go('bake', { id });
+  };
+  act.bakeMaster = (id) => {
+    flushRating();
+    const b = Store.get(id);
+    const r = Store.get(b.recipeId);
+    if (!r) return toast(t('Das Rezept wurde gelöscht.'));
+    let v = Store.get(b.versionId);
+    // Abweichende Parameter -> neue Version, die alte bleibt.
+    const base = Core.clone(b.data);
+    if (!base.phases.length) base.phases = v?.data.phases || [];
+    if (!base.steps.length) base.steps = v?.data.steps || modOf(b.recipeId).defaultSteps();
+    if (!v || JSON.stringify(base) !== JSON.stringify(v.data)) v = addVersion(r.id, base, t('Aus Versuch „{n}“', { n: b.name }));
+    Store.put({ ...r, masterVersionId: v.id });
+    go('recipe', { id: r.id, v: v.id });
+    toast(t('Version {n} ist jetzt Masterrezept.', { n: v.n }));
+  };
+  act.again = (id) => {
+    const b = Store.get(id);
+    if (!Store.get(b.recipeId)) return toast(t('Das Rezept wurde gelöscht.'));
+    const v = Store.get(b.versionId) || latestVersion(b.recipeId);
+    go('plan', { v: v.id });
+    const data = Core.clone(b.data);
+    if (!data.phases.length) data.phases = Core.clone(v.data.phases);
+    if (!data.steps.length) data.steps = Core.clone(v.data.steps);
+    draft.data = data;
+    render();
+  };
+  act.compare = () => (compare.size >= 2 && compare.size <= 4 ? go('compare') : toast(t('Bitte 2 bis 4 Versuche auswählen.')));
+  act.compareRecipe = (rid) => {
+    compare = new Set(bakes().filter((b) => b.recipeId === rid).slice(0, 4).map((b) => b.id));
+    go('compare');
+  };
+
+  // ---- Timer ----
+  act.timerAdd = async () => {
+    const title = await ask(t('Timer für …'), [...['Teig falten', 'Starter kontrollieren', 'Backofen vorheizen', 'Deckel abnehmen', 'Semmeln herausnehmen', 'Brot herausnehmen'].map((x) => [t(x), x]), [t('Sonstiges'), 'Timer'], [t('Abbrechen'), null]]);
+    if (!title) return;
+    const m = await askMin(t('Minuten'), 30);
+    if (!(m > 0)) return;
+    beep();
+    Store.put({ id: Core.uid(), kind: 'timer', title, end: Date.now() + m * MIN });
+    render();
+  };
+  act.timerDel = (id) => { Store.del(id); render(); };
+  const file = async (name, content, type) => {
+    try {
+      await Store.saveFile(name, content, type);
+      return true;
+    } catch (e) {
+      if (e.code !== 'declined') toast(t('Export nicht möglich: ') + (e.message || e.code));
+      return false;
+    }
+  };
+  act.timerIcs = (id) => {
+    const x = Store.get(id);
+    file(slug(x.title) + '.ics', Core.ics([{ uid: x.id, at: x.end, title: x.title }], Date.now(), 0, BRAND.appName), 'text/calendar');
+  };
+  act.ics = (id) => {
+    const b = Store.get(id);
+    const now = Date.now();
+    const tm = Core.schedule(b.steps, b.base, null);
+    const events = b.steps.filter((s) => s.status === 'open' && s.remind !== false && tm[s.id].start >= now - MIN && !s.key.startsWith('cool_'))
+      .map((s) => ({ uid: b.id + s.id, at: tm[s.id].start, title: s.title, text: b.name }));
+    // Ende des letzten Schritts (Auskühlen) und laufender Schritte.
+    for (const s of Core.current(b.steps, tm, now))
+      if (tm[s.id].end > now && s.dur > 0 && s.remind !== false) events.push({ uid: b.id + s.id + 'end', at: tm[s.id].end, title: t('Prüfen: ') + s.title, text: b.name });
+    if (!events.length) return toast(t('Keine zukünftigen Termine.'));
+    b.icsSeq = (b.icsSeq || 0) + 1;
+    Store.put(b);
+    file(slug(b.name) + '.ics', Core.ics(events, now, b.icsSeq, BRAND.appName), 'text/calendar');
+  };
+
+  // ---- Starter ----
+  act.starter = (id) => go('starter', { id });
+  act.starterNew = () => {
+    const s = { id: Core.uid(), kind: 'starter', name: t('Neuer Starter'), flour: 'Roggenmehl', amount: 100, keep: 50, ratio: [1, 2, 2], location: 'raum', temp: '', note: '', lastFed: null, log: [] };
+    Store.put(s);
+    go('starter', { id: s.id });
+  };
+  const saveStarter = (s, entry) => {
+    if (entry) s.log = [...s.log, { id: Core.uid(), ...entry }].slice(-300);
+    Store.put(s);
+    draft = null;
+    render();
+  };
+  act.usePlan = (id) => {
+    const s = Store.get(id);
+    const p = Core.feedPlan({ need: num(draft.need), keep: num(s.keep), have: num(s.amount), ratio: s.ratio });
+    Object.assign(draft.feed, { seed: p.stages[0].seed, flour: p.stages[0].flour, water: p.stages[0].water });
+    keepOpen();
+  };
+  act.feed = (id) => {
+    const s = Store.get(id);
+    const f = draft.feed;
+    if (!(num(f.seed) > 0) || num(f.seed) > num(s.amount)) return toast(t('Anstellgut: zwischen 1 und {n} g.', { n: nf(num(s.amount)) }));
+    const at = new Date(draft.at).getTime() || Date.now();
+    s.amount = num(f.seed) + num(f.flour) + num(f.water);
+    s.lastFed = at;
+    s.temp = f.temp;
+    saveStarter(s, { at, type: 'feed', seed: num(f.seed), flour: num(f.flour), water: num(f.water), ratio: s.ratio.join(':'), temp: f.temp, location: s.location, mehl: s.flour });
+    toast(t('Gespeichert.'));
+  };
+  act.observe = (id) => {
+    const o = draft.obs;
+    if (!Object.values(o).some(Boolean)) return toast(t('Bitte etwas eintragen.'));
+    const s = Store.get(id);
+    saveStarter(s, { at: Date.now(), type: 'observe', ...o, temp: s.temp });
+  };
+  act.take = async (id) => {
+    const g = await askMin(t('Wie viel Gramm entnehmen?'), 150);
+    const s = Store.get(id);
+    if (!(g > 0)) return;
+    if (g > num(s.amount)) return toast(t('So viel ist nicht vorhanden.'));
+    s.amount = Math.round((num(s.amount) - g) * 10) / 10;
+    saveStarter(s, { at: Date.now(), type: 'remove', g });
+  };
+  act.starterSave = () => {
+    const d = draft.s;
+    if (!d.name.trim() || !(num(d.ratio[0]) > 0) || !(num(d.ratio[1]) > 0)) return toast(t('Name und Verhältnis prüfen.'));
+    saveStarter({ ...Store.get(d.id), ...d, ratio: d.ratio.map(num), amount: num(d.amount), keep: num(d.keep) });
+    toast(t('Gespeichert.'));
+  };
+  act.starterTimer = async (id) => {
+    const s = Store.get(id);
+    const h = await ask(t('Kontrolle in wie vielen Stunden?'), [['OK', 'input', 'primary'], [t('Abbrechen'), null]], { type: 'number', value: 8 });
+    if (!(num(h) > 0)) return;
+    Store.put({ id: Core.uid(), kind: 'timer', title: t('Starter kontrollieren') + ' – ' + s.name, end: Date.now() + num(h) * 60 * MIN });
+    toast(t('Timer läuft (siehe Start).'));
+  };
+  act.starterDel = async (id) => {
+    if (!(await sure(t('Starter samt Protokoll löschen?'), t('Löschen')))) return;
+    Store.del(id);
+    go('starters');
+  };
+
+  // ---- Einstellungen & Export ----
+  act.theme = (k) => { Store.put({ ...settings(), theme: k }); render(); };
+  act.catAdd = async () => {
+    const n = (await ask(t('Name der Kategorie'), [['OK', 'input', 'primary'], [t('Abbrechen'), null]], { type: 'text' }))?.trim();
+    if (!n || categories().includes(n)) return;
+    Store.put({ ...settings(), categories: [...(settings().categories || []), n] });
+    render();
+  };
+  act.catDel = (c) => { Store.put({ ...settings(), categories: settings().categories.filter((x) => x !== c) }); render(); };
+  act.photoDel = async (a) => {
+    const [bid, i] = a.split('|');
+    if (!(await sure(t('Foto entfernen?'), t('Entfernen')))) return;
+    change(bid, (b) => b.photos.splice(+i, 1));
+  };
+
+  act.backup = async () => {
+    flushRating();
+    toast(t('Sicherung wird erstellt …'));
+    const records = Core.clone(Store.all());
+    let missing = 0;
+    for (const r of records)
+      for (const p of r.photos || []) {
+        try { p.data = await Store.photoData(p); } catch { missing++; }
+        delete p.src;
+        delete p.asset;
+      }
+    const ok = await file(`${slug(BRAND.appName)}-Sicherung-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ app: BRAND.appName, type: 'ferment-backup', format: 1, exportedAt: Date.now(), records }), 'application/json');
+    if (!ok) return;
+    Store.put({ ...settings(), lastBackup: Date.now() });
+    render();
+    if (missing) toast(t('{n} Foto(s) konnten nicht gesichert werden.', { n: missing }));
+  };
+
+  const KINDS = ['settings', 'recipe', 'version', 'bake', 'starter', 'mix', 'timer'];
+  const validRecord = (r) => r && typeof r.id === 'string' && /^[\w.~:@+-]{1,100}$/.test(r.id) && KINDS.includes(r.kind) &&
+    (!['version', 'bake'].includes(r.kind) || (r.data && Array.isArray(r.data.flours) && Array.isArray(r.data.phases) && Array.isArray(r.data.steps) && Array.isArray(r.data.pieces))) &&
+    (r.kind !== 'bake' || (Array.isArray(r.steps) && r.rating && typeof r.rating === 'object')) &&
+    (r.kind !== 'starter' || (Array.isArray(r.ratio) && Array.isArray(r.log))) &&
+    (r.kind !== 'mix' || Array.isArray(r.items)) && (r.kind !== 'recipe' || typeof r.name === 'string');
+  async function importBackup(f) {
+    let json;
+    try { json = JSON.parse(await f.text()); } catch { return toast(t('Datei ist keine gültige Sicherung.')); }
+    if ((json?.type !== 'ferment-backup' && json?.app !== 'BakeMind') || !Array.isArray(json.records) || !json.records.every(validRecord)) return toast(t('Datei ist keine gültige Sicherung.'));
+    const mode = await ask(t('{n} Datensätze importieren', { n: json.records.length }), [[t('Zusammenführen (neuere Stände gewinnen)'), 'merge', 'primary'], [t('Alles ersetzen'), 'replace', 'danger'], [t('Abbrechen'), null]]);
+    if (!mode) return;
+    toast(t('Import läuft …'));
+    let failed = 0;
+    const incoming = [];
+    for (const r of json.records) {
+      const have = Store.get(r.id);
+      if (mode === 'merge' && have && (have.updatedAt || 0) >= (r.updatedAt || 0)) continue;
+      const photos = [];
+      for (const p of r.photos || []) {
+        if (!/^data:image\/(jpeg|png|webp);base64,/.test(p.data || '')) { failed++; continue; }
+        try { photos.push({ label: String(p.label || ''), at: p.at, ...(await Store.restorePhoto(p.data)) }); } catch { failed++; }
+      }
+      if (r.kind === 'bake') r.photos = photos;
+      incoming.push(r);
+    }
+    // Erst nach vollständigem Einlesen ersetzen.
+    if (mode === 'replace') {
+      const ids = new Set(json.records.map((r) => r.id));
+      Store.all().filter((r) => !ids.has(r.id)).forEach((r) => Store.del(r.id));
+    }
+    incoming.forEach((r) => Store.put(r));
+    await Store.flush();
+    compare.clear();
+    go('start');
+    toast(failed ? t('Importiert, {n} Foto(s) fehlen.', { n: failed }) : t('Import abgeschlossen.'));
+  }
+
+  act.csv = () => {
+    flushRating();
+    const head = ['Datum', 'Versuch', 'Rezept', 'Version', 'Status', 'Sauerteig g', 'Mehl', 'Mehl g', 'Wasser g', 'Salz g', 'Teig g', 'Wasseranteil %', 'Backphasen', 'Schritte geplant/tatsächlich (min)', ...RATINGS.map((r) => r[1]), 'Gesamt', 'Notizen'];
+    const rows = bakes().map((b) => [day(b.finishedAt || b.createdAt), b.name, Store.get(b.recipeId)?.name || '', Store.get(b.versionId)?.n ?? '', statusText(b),
+      num(b.data.sourdough), b.data.flours.map((f) => `${f.name} ${f.type}`.trim()).join(' + '), Core.flourSum(b.data), num(b.data.water), num(b.data.salt), Math.round(Core.totalWeight(b.data)), Math.round(Core.hydration(b.data).total * 10) / 10,
+      b.data.phases.map((p) => `${p.product} ${p.temp}°C ${p.min}min`).join(' | '),
+      b.steps.map((s) => `${s.title}: ${s.dur}/${s.status === 'done' ? Math.round((s.actEnd - s.actStart) / MIN) : '-'}`).join(' | '),
+      ...RATINGS.map((r) => b.rating[r[0]] || ''), b.rating.total ? num(b.rating.total) : '', b.notes]);
+    file(slug(BRAND.appName) + '-Backhistorie.csv', Core.csv([head, ...rows]), 'text/csv');
+  };
+
+  act.pdf = (vid) => {
+    const v = Store.get(vid);
+    const r = Store.get(v.recipeId);
+    const d = view.scale ? Core.scale(v.data, view.scale) : v.data;
+    const y = Core.hydration(d);
+    const L = (text, o) => ({ text, ...o });
+    const lines = [L(r.name, { size: 20, bold: true }), L(`${r.category} · Version ${v.n}${d.devices ? ' · ' + d.devices : ''}`), L(v.note || ''),
+      L('Zutaten', { size: 14, bold: true, gap: 8 }), ...ingredientRows(d).map(([n, g]) => L(`${nf(num(g))} g  ${n}`)),
+      L(`Teig ${nf(Core.totalWeight(d), 0)} g · Wasseranteil inkl. Sauerteig ${nf(y.total)} %`, { bold: true, gap: 4 }),
+      L(d.pieces.map((p) => `${p.count} × ${p.label} à ${nf(num(p.g))} g`).join(', ')),
+      ...mixes().filter((m) => d.mixes.some((x) => x.mixId === m.id)).map((m) => L(`${m.name}: ${m.items.map((i) => `${i.name} ${i.g} g`).join(', ')} (Grundrezept der Mischung)`)),
+      L('Ablauf', { size: 14, bold: true, gap: 8 }), ...d.steps.filter((s) => !s.off).map((s) => L(`• ${s.title} – ${durText(num(s.min))}`)),
+      L('Backen', { size: 14, bold: true, gap: 8 }), ...d.phases.map((p) => L(`• ${p.product}, ${p.name}: ${p.temp} °C, ${p.min} min, ${p.heat}${p.lid ? ', mit Deckel' : ''}${p.vessel ? ', ' + p.vessel : ''}${p.rack ? ', Höhe ' + p.rack : ''}${p.steam ? ', Dampf: ' + p.steam : ''}${p.core ? ', Kern ' + p.core + ' °C' : ''}`)),
+      L(`Auskühlen: ${durText(num(d.cool))}`)];
+    file(`${slug(r.name)}-V${v.n}.pdf`, Core.pdf(lines), 'application/pdf');
+  };
+
+  async function onChange(e) {
+    const el = e.target;
+    if (el.dataset.cmp) return el.checked ? compare.add(el.dataset.cmp) : compare.delete(el.dataset.cmp);
+    if (el.hasAttribute('data-lang')) { Store.put({ ...settings(), lang: el.value }); return render(); }
+    if (el.hasAttribute('data-import') && el.files[0]) return importBackup(el.files[0]);
+    if (el.dataset.photo && el.files[0]) {
+      const [bid, label] = el.dataset.photo.split('|');
+      try {
+        toast(t('Foto wird gespeichert …'));
+        const photo = await Store.addPhoto(el.files[0]);
+        change(bid, (b) => b.photos.push({ label, at: Date.now(), ...photo }));
+        toast(t('Gespeichert.'));
+      } catch (err) {
+        toast(t('Foto nicht gespeichert: ') + (err.message || err.code));
+      }
+      return;
+    }
+    onInput(e);
+  }
+
+  async function init() {
+    document.addEventListener('click', (e) => {
+      const el = e.target.closest('[data-act]');
+      if (!el) return;
+      e.preventDefault();
+      flushRating();
+      act[el.dataset.act]?.(el.dataset.arg);
+    });
+    document.addEventListener('input', onInput);
+    document.addEventListener('change', onChange);
+    document.addEventListener('submit', (e) => e.preventDefault());
+    addEventListener('pagehide', flushRating);
+    try {
+      const { confirmed } = await Store.init((e) => toast(t('Speichern fehlgeschlagen: ') + (e.message || e.code)));
+      // Ausgangsdaten nur anlegen, wenn der Speicher sicher leer ist.
+      if (confirmed && !Store.all().length) (BRAND.personalSeed ? Model.seed() : [{ id: 'settings', kind: 'settings', lang: 'de', theme: 'auto', categories: [] }]).forEach((r) => Store.put(r));
+      else if (!confirmed && !Store.all().length) throw new Error('unconfirmed');
+    } catch (e) {
+      $('#main').innerHTML = card(`<h3>${t('Speicher nicht erreichbar')}</h3><p>${t('Es wurde nichts verändert. Prüfe die Internetverbindung bzw. die Anmeldung und lade neu.')}</p>`);
+      return;
+    }
+    const hash = location.hash.slice(1);
+    if (['recipes', 'bakes', 'starters', 'more'].includes(hash)) view = { page: hash };
+    if (productRoute()) view = { page: 'product', id: productRoute() };
+    render();
+    addEventListener('hashchange', () => productRoute() && go('product', { id: productRoute() }));
+    setInterval(tick, 1000);
+    // Zeiten regelmäßig neu berechnen, ohne Eingaben zu stören.
+    setInterval(() => {
+      if (['start', 'bake'].includes(view.page) && $('#modal').hidden && !/INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) && !$('#main details[open]')) {
+        const y = scrollY;
+        render();
+        scrollTo(0, y);
+      }
+    }, 30000);
+    document.addEventListener('visibilitychange', () => { if (document.hidden) flushRating(); else tick(); });
+    if (!window.claude?.use && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  }
+  init();
+  return { go };
+})();
+</script>
+</body>
+</html>

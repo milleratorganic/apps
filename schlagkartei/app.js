@@ -1,6 +1,6 @@
 /* Schlagkartei – einfache Offline-PWA. Daten nur lokal in IndexedDB. */
 'use strict';
-const VERSION = '1.6.0';
+const VERSION = '1.7.0';
 const BACKUP_DAYS = 14;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -15,7 +15,7 @@ const round = (n, d) => Math.round(n * 10 ** d) / 10 ** d;
 let dbh;
 function openDB() {
   return new Promise((res, rej) => {
-    const r = indexedDB.open('schlagkartei', 3);
+    const r = indexedDB.open('schlagkartei', 4);
     r.onupgradeneeded = ev => {
       const d = r.result;
       if (ev.oldVersion < 1) {
@@ -28,6 +28,7 @@ function openDB() {
         d.createObjectStore('mittel', {keyPath: 'id'});
       }
       if (ev.oldVersion < 3) d.createObjectStore('invoices', {keyPath: 'id'});
+      if (ev.oldVersion < 4) d.createObjectStore('tomb', {keyPath: 'k'});
     };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
@@ -43,10 +44,24 @@ function tx(store, mode, fn) {
   });
 }
 const dbAll = s => tx(s, 'readonly', o => o.getAll());
-const dbPut = (s, v) => tx(s, 'readwrite', o => o.put(v));
-const dbDel = (s, id) => tx(s, 'readwrite', o => o.delete(id));
+/* Abgleich: jede Änderung bekommt einen Zeitstempel (_u), jede Löschung einen Grabstein */
+const SYNC_STORES = ['fields', 'entries', 'stock', 'mittel', 'invoices'];
+const SYNC_META = ['farm', 'measures', 'leaseMonths'];
+let lastStamp = 0;
+const stamp = () => (lastStamp = Math.max(Date.now(), lastStamp + 1));
+const isSynced = (s, v) => SYNC_STORES.includes(s) || (s === 'meta' && SYNC_META.includes(v.key));
+const dbPut = (s, v) => { if (isSynced(s, v)) { v._u = stamp(); syncSoon(); } return tx(s, 'readwrite', o => o.put(v)); };
+const dbDel = (s, id) => {
+  if (!SYNC_STORES.includes(s)) return tx(s, 'readwrite', o => o.delete(id));
+  syncSoon();
+  return new Promise((res, rej) => {
+    const t = dbh.transaction([s, 'tomb'], 'readwrite');
+    t.objectStore(s).delete(id); t.objectStore('tomb').put({k: s + '|' + id, s, id, t: stamp()});
+    t.oncomplete = () => res(); t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+  });
+};
 function dbReplaceAll(data) {
-  const names = ['fields', 'entries', 'meta', 'stock', 'mittel', 'invoices'];
+  const names = ['fields', 'entries', 'meta', 'stock', 'mittel', 'invoices', 'tomb'];
   return new Promise((res, rej) => {
     const t = dbh.transaction(names, 'readwrite');
     names.forEach(n => { const o = t.objectStore(n); o.clear(); (data[n] || []).forEach(x => o.put(x)); });
@@ -1013,13 +1028,21 @@ $('restoreFile').onchange = async ev => {
   try { d = JSON.parse(await file.text()); if (d.app !== 'schlagkartei' || !Array.isArray(d.fields) || !Array.isArray(d.entries)) throw 0; }
   catch { return infoDlg('Wiederherstellung', 'Die Datei ist keine gültige Schlagkartei-Sicherung.'); }
   if (!await confirmDlg('Sicherung wiederherstellen?', 'Alle aktuellen Daten auf diesem Gerät werden ersetzt durch: ' + d.fields.length + ' Schläge, ' + d.entries.length + ' Einträge, ' + (d.stock || []).length + ' Lagerbuchungen, ' + (d.invoices || []).length + ' Rechnungen (Stand ' + (d.created || '').slice(0, 10) + ').', 'Wiederherstellen', 'danger')) return;
-  const meta = [{key: 'lastBackup', value: Date.now()}, {key: 'changedAt', value: 0}, {key: 'farm', value: d.farm || S.meta.farm || ''}];
+  const meta = [{key: 'lastBackup', value: Date.now()}, {key: 'changedAt', value: 0}, {key: 'farm', value: d.farm || S.meta.farm || '', _u: stamp()}];
+  ['measures', 'leaseMonths'].forEach(k => { if (S.meta[k] !== undefined) meta.push({key: k, value: S.meta[k], _u: stamp()}); });
   const mittel = (d.mittel || []).map(m => m.doc && typeof m.doc.data === 'string' ? {...m, doc: {...m.doc, data: b642ab(m.doc.data)}} : m);
   d.fields.forEach(migrateField);
   const invoices = (d.invoices || []).map(i => i.file && typeof i.file.data === 'string' ? {...i, file: {...i.file, data: b642ab(i.file.data)}} : i);
-  await dbReplaceAll({fields: d.fields, entries: d.entries, meta, stock: d.stock || [], mittel, invoices});
-  S.fields = d.fields; S.entries = d.entries; S.stock = d.stock || []; S.mittel = mittel; S.invoices = invoices; S.meta = {lastBackup: Date.now(), changedAt: 0, farm: meta[2].value};
-  afterDataChange(); renderDaten();
+  const rs = {fields: d.fields, entries: d.entries, stock: d.stock || [], mittel, invoices}, tomb = [];
+  for (const n of SYNC_STORES) {
+    const keep = new Set(rs[n].map(x => x.id));
+    rs[n].forEach(x => { x._u = stamp(); });
+    S[n].forEach(x => { if (!keep.has(x.id)) tomb.push({k: n + '|' + x.id, s: n, id: x.id, t: stamp()}); });
+  }
+  await dbReplaceAll({...rs, meta, tomb});
+  S.fields = d.fields; S.entries = d.entries; S.stock = d.stock || []; S.mittel = mittel; S.invoices = invoices; S.meta = {};
+  meta.forEach(m => { S.meta[m.key] = m.value; });
+  afterDataChange(); renderDaten(); syncSoon();
   infoDlg('Wiederherstellung', 'Daten wurden wiederhergestellt.');
 };
 function checkBackup() {
@@ -1029,6 +1052,7 @@ function checkBackup() {
   const due = has && changed > last && (!last || days >= BACKUP_DAYS);
   $('backupBanner').hidden = !due; document.body.classList.toggle('banner', !!due);
   if (due) $('backupText').textContent = last ? 'Letzte Sicherung vor ' + days + ' Tagen.' : 'Noch keine Datensicherung.';
+  document.querySelector('main').style.paddingTop = due ? 'calc(var(--top) + ' + (60 + $('backupBanner').offsetHeight) + 'px)' : '';
 }
 $('k-lease').onchange = async e => { const n = Math.max(0, Math.min(24, Math.round(Number(e.target.value)))); e.target.value = Number.isFinite(n) ? n : 3; await setMeta('leaseMonths', Number.isFinite(n) ? n : 3); checkLease(); };
 function renderDaten() {
@@ -1380,6 +1404,256 @@ $('shpFile').onchange = async ev => {
   infoDlg('Import abgeschlossen', added + ' Schläge neu angelegt, ' + updated + ' aktualisiert.');
 };
 
+/* ---------- Abgleich über OneDrive (Microsoft Graph, App-Ordner) ---------- */
+// Anmeldung direkt aus der App (OAuth 2.0 mit PKCE, ohne Server). Daten liegen nur im OneDrive-Ordner „Apps/Schlagkartei“.
+const OD_DEFAULT = {client: '', tenant: ''};
+const OD_SCOPE = 'openid profile offline_access https://graph.microsoft.com/Files.ReadWrite.AppFolder';
+const GR = 'https://graph.microsoft.com/v1.0/me/drive/special/approot';
+const DOC_PROPS = {mittel: 'doc', invoices: 'file'};
+const odCfg = () => { try { return {...OD_DEFAULT, ...JSON.parse(localStorage.getItem('sk_od_cfg') || '{}')}; } catch { return OD_DEFAULT; } };
+const odState = () => { try { return JSON.parse(localStorage.getItem('sk_od') || '{}'); } catch { return {}; } };
+const odSave = st => localStorage.setItem('sk_od', JSON.stringify(st));
+const odConfigured = () => !!(odCfg().client && odCfg().tenant);
+const odAuthBase = () => 'https://login.microsoftonline.com/' + encodeURIComponent(odCfg().tenant) + '/oauth2/v2.0/';
+const odRedirect = () => new URL('./', location.href).href;
+class NeedLogin extends Error {}
+class SyncConflict extends Error {}
+const b64url = u => btoa(String.fromCharCode(...new Uint8Array(u))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const randStr = n => b64url(crypto.getRandomValues(new Uint8Array(n)));
+async function sha256hex(buf) { const h = new Uint8Array(await crypto.subtle.digest('SHA-256', buf)); return Array.from(h, b => b.toString(16).padStart(2, '0')).join(''); }
+
+// Selbstständige Erneuerung: beim Öffnen mit Netz still zu Microsoft weiterleiten (prompt=none, keine Eingabe).
+// Besteht dort keine Sitzung mehr, kommt sofort ein Fehler zurück – dann Hinweis mit Button, keine Schleife.
+const odBusy = () => !!editingId || !!$('e-measure').value || !$('dlg').hidden;
+function odAutoLogin() {
+  const st = odState();
+  if (!odConfigured() || !st.connected || st.rt || !navigator.onLine || odBusy()) return false;
+  if (Date.now() - (st.autoTry || 0) < 30 * 60000) return false;
+  st.autoTry = Date.now(); odSave(st); odLogin(true); return true;
+}
+async function odLogin(silent) {
+  silent = silent === true;
+  if (!silent && (editingId || $('e-measure').value) && current === 'erfassen' && !await confirmDlg('Anmeldung bei Microsoft', 'Die noch nicht gespeicherte Eingabe geht dabei verloren.', 'Trotzdem anmelden')) return;
+  const v = randStr(48), state = randStr(16);
+  const ch = b64url(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(v)));
+  localStorage.setItem('sk_od_pkce', JSON.stringify({v, state, silent}));
+  const q = new URLSearchParams({client_id: odCfg().client, response_type: 'code', redirect_uri: odRedirect(), response_mode: 'query', scope: OD_SCOPE, state, code_challenge: ch, code_challenge_method: 'S256'});
+  if (silent) q.set('prompt', 'none');
+  const hint = odState().user; if (hint) q.set('login_hint', hint);
+  location.href = odAuthBase() + 'authorize?' + q;
+}
+async function odTokenRequest(params) {
+  const r = await fetch(odAuthBase() + 'token', {method: 'POST', headers: {'Content-Type': 'application/x-www-form-urlencoded'}, body: new URLSearchParams({client_id: odCfg().client, scope: OD_SCOPE, ...params})});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok || !j.access_token) { const e = new Error(j.error_description || j.error || ('HTTP ' + r.status)); e.oauth = j.error || ''; throw e; }
+  const st = odState();
+  if (j.id_token) try { const c = JSON.parse(decodeURIComponent(escape(atob(j.id_token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))))); st.user = c.preferred_username || st.user; } catch {}
+  delete st.autoTry;
+  Object.assign(st, {connected: true, at: j.access_token, atExp: Date.now() + (j.expires_in || 3600) * 1000, rt: j.refresh_token || st.rt});
+  odSave(st); return j.access_token;
+}
+async function odHandleRedirect() {
+  const q = new URLSearchParams(location.search);
+  if (!q.has('code') && !q.has('error')) return;
+  history.replaceState(null, '', location.pathname);
+  const p = JSON.parse(localStorage.getItem('sk_od_pkce') || '{}'); localStorage.removeItem('sk_od_pkce');
+  if (q.has('error')) return p.silent ? undefined : infoDlg('OneDrive', 'Anmeldung nicht erfolgt: ' + (q.get('error_description') || q.get('error')));
+  if (!p.v || q.get('state') !== p.state) return infoDlg('OneDrive', 'Anmeldung ungültig. Bitte erneut verbinden.');
+  try { await odTokenRequest({grant_type: 'authorization_code', code: q.get('code'), redirect_uri: odRedirect(), code_verifier: p.v}); }
+  catch (e) { infoDlg('OneDrive', 'Anmeldung fehlgeschlagen: ' + e.message); }
+}
+async function odToken(force) {
+  const st = odState();
+  if (!force && st.at && st.atExp > Date.now() + 60000) return st.at;
+  if (!st.rt) throw new NeedLogin();
+  try { return await odTokenRequest({grant_type: 'refresh_token', refresh_token: st.rt}); }
+  catch (e) { if (e.oauth) { const s2 = odState(); delete s2.rt; delete s2.at; odSave(s2); throw new NeedLogin(); } throw e; }
+}
+async function gfetch(url, opt = {}, retry = true) {
+  const at = await odToken(!retry);
+  const r = await fetch(url, {...opt, headers: {...(opt.headers || {}), Authorization: 'Bearer ' + at}});
+  if (r.status === 401 && retry) return gfetch(url, opt, false);
+  return r;
+}
+async function gDownload(path) {
+  const r = await gfetch(GR + ':/' + path);
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error('OneDrive ' + r.status);
+  const m = await r.json(), d = await fetch(m['@microsoft.graph.downloadUrl']);
+  if (!d.ok) throw new Error('OneDrive-Download ' + d.status);
+  return {eTag: m.eTag, buf: await d.arrayBuffer()};
+}
+async function gList(folder) {
+  const names = new Set(); let url = GR + ':/' + folder + ':/children?$select=name&$top=999';
+  while (url) {
+    const r = await gfetch(url);
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error('OneDrive ' + r.status);
+    const j = await r.json(); (j.value || []).forEach(x => names.add(x.name)); url = j['@odata.nextLink'];
+  }
+  return names;
+}
+
+/* Zusammenführen: pro Datensatz gilt die neueste Änderung; Grabsteine (Löschungen) gelten, wenn sie jünger sind. Reine Funktion. */
+function mergeSync(L, R) {
+  R = R || {stores: {}, meta: [], tomb: []};
+  const out = {stores: {}, meta: [], tomb: [], put: {}, del: {}, metaPut: [], seen: {}, upload: false};
+  const tl = {}, tr = {}, tm = {};
+  (L.tomb || []).forEach(t => { tl[t.k] = t; });
+  (R.tomb || []).forEach(t => { tr[t.k] = t; });
+  for (const k of new Set([...Object.keys(tl), ...Object.keys(tr)])) {
+    const a = tl[k], b = tr[k], w = !b || (a && a.t > b.t) ? a : b;
+    tm[k] = w; out.tomb.push(w);
+    if (!b || a && a.t > b.t) out.upload = true;
+  }
+  const one = (name, lr, rr, key, tombs) => {
+    const lm = new Map(lr.map(x => [x[key], x])), rm = new Map(rr.map(x => [x[key], x])), res = [], put = [], del = [], seen = {};
+    for (const id of new Set([...lm.keys(), ...rm.keys()])) {
+      const l = lm.get(id), r = rm.get(id), lt = l ? l._u || 0 : -1, rt = r ? r._u || 0 : -1;
+      const t = tombs && tombs[name + '|' + id];
+      seen[id] = lt;
+      if (t && t.t >= Math.max(lt, rt)) { if (l) del.push(id); if (r) out.upload = true; continue; }
+      if (rt > lt) { res.push(r); put.push(r); }
+      else { res.push(l); if (lt > rt) out.upload = true; }
+    }
+    return {res, put, del, seen};
+  };
+  for (const n of SYNC_STORES) {
+    const o = one(n, (L.stores || {})[n] || [], (R.stores || {})[n] || [], 'id', tm);
+    out.stores[n] = o.res; out.put[n] = o.put; out.del[n] = o.del; out.seen[n] = o.seen;
+  }
+  const om = one('meta', L.meta || [], R.meta || [], 'key', null);
+  out.meta = om.res; out.metaPut = om.put; out.seen.meta = om.seen;
+  return out;
+}
+// Für die Übertragung: Belege ohne Inhalt, nur mit Prüfsumme
+const stripDoc = (n, x) => { const p = DOC_PROPS[n]; if (!p || !x[p]) return x; const {data, ...d} = x[p]; return {...x, [p]: d}; };
+const stripLocal = (n, x) => { const {_m, _mg, ...r} = x; return stripDoc(n, r); };
+
+let syncing = false, syncAgain = false, syncTimer = null;
+function syncSoon() {
+  if (typeof localStorage === 'undefined' || !odConfigured() || !odState().rt) return;
+  clearTimeout(syncTimer); syncTimer = setTimeout(() => { syncTimer = null; syncNow(); }, 2500);
+}
+async function syncNow(opened) {
+  if (!odConfigured() || !odState().connected) return syncUI();
+  if (opened === true && !odState().rt && odAutoLogin()) return;
+  if (syncing) { syncAgain = true; return; }
+  if (!navigator.onLine) return syncUI('Kein Netz – Abgleich folgt später.');
+  syncing = true; syncUI('Abgleich läuft …');
+  let msg = '';
+  try {
+    for (let i = 0; ; i++) {
+      try { await runSync(); break; }
+      catch (e) { if (!(e instanceof SyncConflict) || i >= 3) throw e; }
+    }
+    const st = odState(); st.last = Date.now(); delete st.err; odSave(st);
+  } catch (e) {
+    if (e instanceof NeedLogin && opened === true && odAutoLogin()) return;
+    if (!(e instanceof NeedLogin)) { console.error(e); const st = odState(); st.err = e.message || String(e); odSave(st); }
+  } finally {
+    syncing = false; syncUI(msg);
+    if (syncAgain) { syncAgain = false; syncSoon(); }
+  }
+}
+async function runSync() {
+  // 1. Lokaler Stand (Belege bekommen bei Bedarf eine Prüfsumme)
+  const L = {stores: {}, meta: [], tomb: await dbAll('tomb')};
+  const local = {};
+  for (const n of SYNC_STORES) {
+    L.stores[n] = await dbAll(n);
+    const p = DOC_PROPS[n];
+    if (p) for (const x of L.stores[n]) if (x[p] && x[p].data) {
+      if (!x[p].sha) { x[p].sha = await sha256hex(x[p].data); await tx(n, 'readwrite', o => o.put(x)); }
+      local[x[p].sha] = x[p].data;
+    }
+  }
+  L.meta = (await dbAll('meta')).filter(m => SYNC_META.includes(m.key));
+  // 2. Stand in OneDrive
+  const f = await gDownload('schlagkartei.json');
+  let R = null;
+  if (f) { R = JSON.parse(new TextDecoder().decode(f.buf)); if (R.app !== 'schlagkartei-sync') throw new Error('Unbekannte Datei im OneDrive-Ordner'); }
+  const M = mergeSync(L, R);
+  // 3. Fehlende Belege herunterladen
+  for (const n in DOC_PROPS) {
+    const p = DOC_PROPS[n];
+    M.put[n] = (await Promise.all(M.put[n].map(async x => {
+      if (!x[p]) return x;
+      if (!x[p].sha) return {...x, [p]: null};
+      let data = local[x[p].sha];
+      if (!data) { const d = await gDownload('belege/' + x[p].sha).catch(() => null); if (!d) return null; data = local[x[p].sha] = d.buf; }
+      return {...x, [p]: {...x[p], data}};
+    }))).filter(Boolean);
+  }
+  // 4. Lokal übernehmen – nur, wenn der Datensatz seit dem Lesen nicht erneut geändert wurde
+  const changed = SYNC_STORES.some(n => M.put[n].length || M.del[n].length) || M.metaPut.length;
+  if (changed || M.tomb.length !== L.tomb.length) await new Promise((res, rej) => {
+    const t = dbh.transaction([...SYNC_STORES, 'meta', 'tomb'], 'readwrite');
+    const guard = (o, id, seen, fn) => { o.get(id).onsuccess = ev => { const c = ev.target.result; if ((c ? c._u || 0 : -1) <= seen) fn(); }; };
+    for (const n of SYNC_STORES) {
+      const o = t.objectStore(n);
+      M.put[n].forEach(x => guard(o, x.id, M.seen[n][x.id], () => o.put(x)));
+      M.del[n].forEach(id => guard(o, id, M.seen[n][id], () => o.delete(id)));
+    }
+    const om = t.objectStore('meta');
+    M.metaPut.forEach(x => guard(om, x.key, M.seen.meta[x.key], () => om.put(x)));
+    const ot = t.objectStore('tomb'); M.tomb.forEach(x => ot.put(x));
+    t.oncomplete = res; t.onerror = () => rej(t.error); t.onabort = () => rej(t.error);
+  });
+  // 5. Eigene Belege hochladen, die in OneDrive noch fehlen
+  let have = await gList('belege');
+  const need = new Set();
+  for (const n in DOC_PROPS) M.stores[n].forEach(x => { const d = x[DOC_PROPS[n]]; if (d && d.sha && local[d.sha]) need.add(d.sha); });
+  const missing = [...need].filter(s => !have || !have.has(s));
+  if (missing.length && !have) {
+    const r = await gfetch(GR + '/children', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({name: 'belege', folder: {}, '@microsoft.graph.conflictBehavior': 'fail'})});
+    if (!r.ok && r.status !== 409) throw new Error('OneDrive-Ordner ' + r.status);
+  }
+  for (const sha of missing) {
+    const r = await gfetch(GR + ':/belege/' + sha + ':/content', {method: 'PUT', headers: {'Content-Type': 'application/octet-stream'}, body: local[sha]});
+    if (!r.ok) throw new Error('Beleg-Upload ' + r.status);
+  }
+  // 6. Zusammengeführten Stand hochladen (nur wenn OneDrive etwas fehlt)
+  if (M.upload || !R) {
+    const body = JSON.stringify({app: 'schlagkartei-sync', v: 1, saved: new Date().toISOString(),
+      stores: Object.fromEntries(SYNC_STORES.map(n => [n, M.stores[n].map(x => stripLocal(n, x))])), meta: M.meta, tomb: M.tomb});
+    const r = await gfetch(GR + ':/schlagkartei.json:/content' + (f ? '' : '?@microsoft.graph.conflictBehavior=fail'),
+      {method: 'PUT', headers: {'Content-Type': 'application/json', ...(f ? {'If-Match': f.eTag} : {})}, body});
+    if (r.status === 412 || r.status === 409) throw new SyncConflict();
+    if (!r.ok) throw new Error('OneDrive-Upload ' + r.status);
+  }
+  // 7. Ansicht aktualisieren
+  if (changed) {
+    const [fi, en, st, mi, iv, me] = await Promise.all([dbAll('fields'), dbAll('entries'), dbAll('stock'), dbAll('mittel'), dbAll('invoices'), dbAll('meta')]);
+    fi.forEach(migrateField);
+    S.fields = fi; S.entries = en; S.stock = st; S.mittel = mi; S.invoices = iv;
+    me.forEach(x => { S.meta[x.key] = x.value; });
+    await markChanged();
+    afterDataChange();
+    if (['kartei', 'lager', 'daten'].includes(current)) show(current);
+  }
+}
+function syncUI(msg) {
+  const cfg = odConfigured(), st = odState(), need = cfg && st.connected && !st.rt;
+  $('syncBanner').hidden = !need;
+  $('sync-login').hidden = !cfg || (st.connected && !need);
+  $('sync-login').textContent = need ? 'Neu anmelden' : 'Mit OneDrive verbinden';
+  $('sync-now').hidden = $('sync-off').hidden = !cfg || !st.connected || need;
+  $('syncInfo').textContent = !cfg ? 'Noch nicht eingerichtet.'
+    : !st.connected ? 'Nicht verbunden. Daten liegen nur auf diesem Gerät.'
+    : need ? 'Anmeldung abgelaufen – bitte neu anmelden. Änderungen bleiben gespeichert und werden danach abgeglichen.'
+    : msg || (st.err ? 'Letzter Abgleich fehlgeschlagen: ' + st.err : st.last ? 'Verbunden. Letzter Abgleich: ' + new Date(st.last).toLocaleString('de-DE') : 'Verbunden.');
+}
+$('sync-login').onclick = odLogin;
+$('syncBannerBtn').onclick = odLogin;
+$('sync-now').onclick = () => syncNow();
+$('sync-off').onclick = async () => {
+  if (!await confirmDlg('Verbindung trennen?', 'Die Daten bleiben auf diesem Gerät und in OneDrive erhalten, es wird nur nicht mehr abgeglichen.', 'Trennen')) return;
+  localStorage.removeItem('sk_od'); syncUI();
+};
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && Date.now() - (odState().last || 0) > 30000) syncNow(true); });
+window.addEventListener('online', () => syncNow());
+
 /* ---------- Start ---------- */
 async function start() {
   try { dbh = await openDB(); }
@@ -1389,11 +1663,13 @@ async function start() {
   for (const x of S.fields) if (migrateField(x)) await dbPut('fields', stripField(x)); m.forEach(x => S.meta[x.key] = x.value);
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   resetForm(); fillDatalists(); checkBackup(); checkLease(); show('erfassen');
+  await odHandleRedirect();
+  syncUI(); syncNow(true);
 }
 // Updates: gemeinsame Update-Steuerung (update.js); Einstellung je Gerät unter „Kontrolle“ → Updates
 if (window.AppUpdate) {
   AppUpdate.init({ app: 'schlagkartei', version: VERSION, isBusy: () => !$('dlg').hidden || !!editingId || !!$('e-measure').value });
   AppUpdate.renderSettings($('updSettings'));
 }
-window.SK = {S, addMonths, allMeasures, leaseDue, checkLease, fieldStatus, kulturIn, buildPDF, stockOf, parseInvoice, buildKontrollePDF, setYear, areaHa, fieldDistance, applyPosition, parseShapeZip, csv, crsFromPrj, locate};
+window.SK = {S, mergeSync, syncNow, odState, syncIdle: () => !syncing && !syncTimer, dbPut, dbDel, addMonths, allMeasures, leaseDue, checkLease, fieldStatus, kulturIn, buildPDF, stockOf, parseInvoice, buildKontrollePDF, setYear, areaHa, fieldDistance, applyPosition, parseShapeZip, csv, crsFromPrj, locate};
 start();

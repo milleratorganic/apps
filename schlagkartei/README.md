@@ -11,7 +11,8 @@ Einfache Offline-Web-App (PWA) zur Ackerschlag-Dokumentation für das iPhone.
 - Pacht/Jahrespacht mit Pachtende und Erinnerung, Unterverpachtung je Jahr mit Kultur, inaktive Schläge mit Historie, Fruchtfolge
 - Kartei mit Filtern, CSV- und PDF-Export
 - Datensicherung/Wiederherstellung als JSON
-- Alle Daten bleiben lokal im Browser (IndexedDB), keine Konten, keine Server
+- Optional: Abgleich zwischen PC und iPhone über das eigene OneDrive (Microsoft Graph, nur App-Ordner „Apps/Schlagkartei“, Anmeldung per OAuth/PKCE ohne Server); neueste Änderung gewinnt, Löschungen werden übertragen
+- Alle Daten liegen lokal im Browser (IndexedDB) und, falls verbunden, im eigenen OneDrive; keine eigenen Server
 
 Adresse: https://milleratorganic.github.io/apps/schlagkartei/
 

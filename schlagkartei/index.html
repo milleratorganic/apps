@@ -28,6 +28,7 @@
 </div>
 
 <main>
+  <div id="syncBanner" class="inbanner" hidden><span id="syncText">OneDrive-Anmeldung abgelaufen – Abgleich pausiert.</span><button type="button" id="syncBannerBtn" class="small primary">Anmelden</button></div>
   <div id="leaseBanner" class="inbanner" hidden><span id="leaseText"></span><button type="button" id="leaseBtn" class="small primary">Prüfen</button></div>
   <!-- ERFASSEN -->
   <section id="v-erfassen" class="view">
@@ -136,6 +137,12 @@
     <label>Erinnerung vor Pachtende (Monate, gilt für alle Schläge)<input id="k-lease" type="number" inputmode="numeric" min="0" max="24"></label>
     <h2>Updates</h2>
     <div id="updSettings"></div>
+    <h2>Abgleich PC ↔ iPhone (OneDrive)</h2>
+    <p id="syncInfo" class="note"></p>
+    <button type="button" id="sync-login" class="primary">Mit OneDrive verbinden</button>
+    <button type="button" id="sync-now" class="ghost">Jetzt abgleichen</button>
+    <button type="button" id="sync-off" class="ghost small">Verbindung trennen</button>
+    <p class="note">Die Daten werden nur in deinem OneDrive im Ordner „Apps/Schlagkartei“ abgelegt. Abgleich beim Öffnen und nach jeder Änderung; ohne Netz wird später abgeglichen. Bei gleichzeitigen Änderungen am selben Eintrag gilt die neueste.</p>
     <h2>Datensicherung</h2>
     <p id="backupInfo" class="note"></p>
     <button id="d-backup" class="primary">Datensicherung erstellen</button>
@@ -150,7 +157,7 @@
     <p id="stats" class="note"></p>
     <h2>Quellen</h2>
     <p class="note">Luftbild: Bayerische Vermessungsverwaltung – <a href="https://www.geodaten.bayern.de" target="_blank" rel="noopener">www.geodaten.bayern.de</a>, Lizenz <a href="https://creativecommons.org/licenses/by/4.0/deed.de" target="_blank" rel="noopener">CC BY 4.0</a>.<br>Software: Leaflet, Geoman, shpjs, proj4js, fflate, jsPDF, pdf-lib, pdf.js, Tesseract.js (Open Source).</p>
-    <p class="note">Alle Daten liegen nur auf diesem Gerät. Version <span id="ver"></span></p>
+    <p class="note">Alle Daten liegen auf diesem Gerät und, falls verbunden, in deinem OneDrive. Version <span id="ver"></span></p>
   </section>
 </main>
 

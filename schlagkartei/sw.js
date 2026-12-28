@@ -1,6 +1,6 @@
 /* Service Worker: App-Dateien offline vorhalten (Luftbilder werden nicht zwischengespeichert). Neue Versionen erst nach Freigabe durch die App (update.js). */
 var PREFIX = 'schlagkartei-';
-var CACHE = PREFIX + 'v1.6.0';
+var CACHE = PREFIX + 'v1.7.0';
 var ASSETS = ['./', 'index.html', 'app.css', 'app.js', 'update.js', 'changes.json', 'manifest.webmanifest',
   'vendor/leaflet.js', 'vendor/leaflet.css', 'vendor/leaflet-geoman.min.js', 'vendor/leaflet-geoman.css',
   'vendor/proj4.js', 'vendor/jspdf.umd.min.js', 'vendor/jspdf.plugin.autotable.min.js', 'vendor/shp.min.js', 'vendor/fflate.js',

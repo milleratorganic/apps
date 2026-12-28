@@ -1,5 +1,13 @@
 [
  {
+  "version": "1.7.0",
+  "date": "2026-12-29",
+  "changes": [
+   "Abgleich zwischen PC und iPhone über das eigene OneDrive (Kontrolle → Abgleich). Neueste Änderung gilt, Löschungen werden übertragen, Nachweise und Rechnungen werden mit übertragen.",
+   "Die OneDrive-Anmeldung wird beim Öffnen selbstständig erneuert, solange die Microsoft-Sitzung besteht. Nur sonst erscheint oben ein Hinweis mit „Anmelden“."
+  ]
+ },
+ {
   "version": "1.6.0",
   "date": "2026-12-29",
   "changes": [

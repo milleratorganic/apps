@@ -1,6 +1,6 @@
 /* Schlagkartei – einfache Offline-PWA. Daten nur lokal in IndexedDB. */
 'use strict';
-const VERSION = '1.5.0';
+const VERSION = '1.6.0';
 const BACKUP_DAYS = 14;
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1390,10 +1390,10 @@ async function start() {
   if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
   resetForm(); fillDatalists(); checkBackup(); checkLease(); show('erfassen');
 }
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  const hadSW = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSW && !editingId && !$('e-measure').value) location.reload(); });
-  navigator.serviceWorker.register('sw.js').catch(() => {});
+// Updates: gemeinsame Update-Steuerung (update.js); Einstellung je Gerät unter „Kontrolle“ → Updates
+if (window.AppUpdate) {
+  AppUpdate.init({ app: 'schlagkartei', version: VERSION, isBusy: () => !$('dlg').hidden || !!editingId || !!$('e-measure').value });
+  AppUpdate.renderSettings($('updSettings'));
 }
 window.SK = {S, addMonths, allMeasures, leaseDue, checkLease, fieldStatus, kulturIn, buildPDF, stockOf, parseInvoice, buildKontrollePDF, setYear, areaHa, fieldDistance, applyPosition, parseShapeZip, csv, crsFromPrj, locate};
 start();

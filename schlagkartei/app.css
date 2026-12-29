@@ -91,3 +91,14 @@ a.btnlink{display:block;text-align:center;font-weight:650;font-size:18px;padding
 .acl{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
 .chip{min-height:44px;font-size:17px;padding:6px 14px;border-radius:22px;background:var(--card)}
 .acl .note{flex-basis:100%}
+
+/* Update-Hinweis (update.js, v1.6.0) */
+.upd{position:fixed;left:12px;right:12px;bottom:calc(76px + var(--bot));z-index:900;max-height:70vh;overflow:auto;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:0 8px 30px rgba(0,0,0,.3)}
+.upd-title{font-weight:700;margin:0 0 6px}
+.upd-more summary{min-height:44px;display:flex;align-items:center;color:var(--mut);cursor:pointer}
+.upd-more ul{margin:4px 0 10px;padding-left:20px}.upd-ver{font-weight:600;margin:8px 0 2px}
+.upd-btns{display:flex;gap:10px;margin-top:8px}
+.upd-btn{flex:1;min-height:44px;border-radius:10px;border:1px solid var(--line);background:transparent;color:inherit;font:inherit;padding:8px 12px;margin-top:8px;width:100%}
+.upd-primary{background:var(--g);color:#fff;border-color:var(--g)}
+.upd-muted{color:var(--mut);font-size:.95rem}.upd-label{display:block;font-weight:600;margin-bottom:6px}
+#updSettings select{width:100%}

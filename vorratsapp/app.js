@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.13.0';
+  var APP_VERSION = '0.14.0';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -290,6 +290,7 @@
     if (key !== lastRoute) { lastRoute = key; var h = view.querySelector('h1'); if (h) h.focus({ preventScroll: false }); window.scrollTo(0, 0); }
     else if (keepFocusId) { var el = document.getElementById(keepFocusId); if (el) el.focus(); }
     if (r.name === 'stock') bindStock();
+    if (r.name === 'settings' && window.AppUpdate) AppUpdate.renderSettings(document.getElementById('updSettings'));
     if (r.name === 'shop') { var sf = document.getElementById('shopf'); if (sf) sf.addEventListener('change', function () { ui.shop = sf.value; meta.shopFilter = sf.value; Store.setMeta({ shopFilter: sf.value }); render(); }); }
   }
 
@@ -786,7 +787,7 @@
   function vSettings() {
     var s = state.settings, canShare = !!(navigator.canShare && window.File);
     return '<p><a class="back" href="#/more">‹ ' + esc(t('back')) + '</a></p><h1 tabindex="-1">' + esc(t('settings_title')) + '</h1>' +
-      '<section class="card"><form id="settingsForm" novalidate>' +
+      '<section class="card" id="updSettings"></section>' + '<section class="card"><form id="settingsForm" novalidate>' +
       field({ name: 'expiryWarnDays', label: t('s_expiry'), type: 'int', value: s.expiryWarnDays }) +
       field({ name: 'backupReminderDays', label: t('s_backupDays'), type: 'int', value: s.backupReminderDays }) +
       field({ name: 'adviceDeviation', label: t('s_adviceDev'), type: 'int', value: s.adviceDeviation }) +
@@ -1870,22 +1871,7 @@
     document.getElementById('view').innerHTML = '<p role="alert" class="errbox">' + esc(t('storage_error')) + '</p>';
   });
 
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-    // Updates: sw.js nie aus dem HTTP-Cache prüfen; beim Zurückkehren in die App erneut prüfen;
-    // sobald die neue Version übernimmt, einmal neu laden (nicht während ein Dialog offen ist).
-    var hadCtrl = !!navigator.serviceWorker.controller, reloading = false;
-    function reloadWhenIdle() {
-      if (reloading) return;
-      if (document.getElementById('dlg').open || document.getElementById('scan').open) { setTimeout(reloadWhenIdle, 2000); return; }
-      reloading = true; location.reload();
-    }
-    navigator.serviceWorker.addEventListener('controllerchange', function () { if (hadCtrl) reloadWhenIdle(); hadCtrl = true; });
-    window.addEventListener('load', function () {
-      navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (reg) {
-        function check() { reg.update().catch(function () {}); }
-        document.addEventListener('visibilitychange', function () { if (document.visibilityState === 'visible') check(); });
-        setInterval(check, 30 * 60 * 1000);
-      }).catch(function (e) { console.warn('SW', e); });
-    });
-  }
+  // Updates: gemeinsame Update-Steuerung (update.js) – Einstellung je Gerät unter Einstellungen → Updates
+  if (window.AppUpdate) AppUpdate.init({ app: 'vorratsapp', version: APP_VERSION,
+    isBusy: function () { return document.getElementById('dlg').open || document.getElementById('scan').open; } });
 })();

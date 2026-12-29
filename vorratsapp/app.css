@@ -208,3 +208,15 @@ fieldset.shops legend { padding: 0 6px; font-weight: 600; }
 /* Ausgewogenheit (v0.13.0) */
 .bars .bf.low { background: var(--danger); }
 .reach.warn { border-left: 6px solid var(--warn-fg); }
+
+/* Update-Hinweis (update.js, v0.14.0) */
+.upd { position: fixed; left: 12px; right: 12px; bottom: calc(84px + env(safe-area-inset-bottom, 0px)); z-index: 60; max-height: 70vh; overflow: auto;
+  background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px; box-shadow: 0 8px 30px rgba(0,0,0,.35); }
+.upd-title { font-weight: 700; margin: 0 0 6px; }
+.upd-more summary { min-height: var(--tap); display: flex; align-items: center; color: var(--muted); cursor: pointer; }
+.upd-more ul { margin: 4px 0 10px; padding-left: 20px; } .upd-ver { font-weight: 600; margin: 8px 0 2px; }
+.upd-btns { display: flex; gap: 10px; margin-top: 8px; }
+.upd-btn { flex: 1; min-height: var(--tap); border-radius: 12px; border: 1px solid var(--line); background: transparent; color: inherit; font: inherit; padding: 8px 12px; margin-top: 8px; }
+.upd-primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
+.upd-muted { color: var(--muted); font-size: .95rem; } .upd-label { display: block; font-weight: 600; margin-bottom: 6px; }
+#updSettings select { width: 100%; }

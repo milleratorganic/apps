@@ -85,6 +85,13 @@ a.btn{text-decoration:none}
 /* iOS gibt Datumsfeldern eine eigene Mindestbreite und ragt sonst über den Rahmen. */
 input[type=datetime-local]{-webkit-appearance:none;appearance:none;display:block;width:100%;max-width:100%;min-width:0;text-align:center}
 input[type=datetime-local]::-webkit-date-and-time-value{margin:0;text-align:center}
+/* Update-Hinweis (update.js) */
+.upd{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:900;max-height:70vh;overflow:auto;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:0 8px 30px rgba(0,0,0,.3)}
+.upd-title{font-weight:700;margin:0 0 6px}.upd-more summary{min-height:44px;display:flex;align-items:center;color:var(--muted);cursor:pointer}
+.upd-more ul{margin:4px 0 10px;padding-left:20px}.upd-ver{font-weight:600;margin:8px 0 2px}.upd-btns{display:flex;gap:10px;margin-top:8px}
+.upd-btn{flex:1;min-height:48px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 16px inherit;font-family:inherit;padding:8px 12px;margin-top:8px;width:100%}
+.upd-primary{background:var(--sage);border-color:var(--sage);color:var(--card)}.upd-muted{color:var(--muted);font-size:.95rem}.upd-label{display:block;font-weight:600;margin-bottom:6px}
+#updSettings select{width:100%}
 </style>
 </head>
 <body>
@@ -93,7 +100,9 @@ input[type=datetime-local]::-webkit-date-and-time-value{margin:0;text-align:cent
 <nav id="tabs"></nav>
 <div id="modal" hidden></div>
 <div id="toast" role="status" hidden></div>
+<script src="update.js"></script>
 <script>
+const APP_VERSION = '1.1.0';
 const BRAND = {"id": "bakemind", "storageId": "bakemind", "appName": "BakeMind", "description": "BakeMind ist eine deutschsprachige Sauerteig-App mit Rezeptversionen, Backplanung, Timern, Starterverwaltung und Backprotokoll.", "manufacturer": {"name": "", "about": "", "contact": "", "shopUrl": "", "legal": ""}, "modules": ["sourdough", "pizza"], "personalSeed": true};
 const CATALOG = {"recipes": [], "products": [], "guides": []};
 const MODULE_LIST = [{"id": "sourdough", "name": "Sauerteig und Brot", "status": "active"}, {"id": "pizza", "name": "Pizza und Semmeln", "status": "active", "sharedWith": "sourdough"}, {"id": "kombucha", "name": "Kombucha", "status": "planned"}, {"id": "milkkefir", "name": "Milchkefir", "status": "planned"}, {"id": "waterkefir", "name": "Wasserkefir", "status": "planned"}, {"id": "tempeh", "name": "Tempeh", "status": "planned"}, {"id": "miso", "name": "Miso", "status": "planned"}, {"id": "koji", "name": "Koji", "status": "planned"}, {"id": "yogurt", "name": "Joghurt", "status": "planned"}, {"id": "vegetables", "name": "Fermentiertes Gemüse", "status": "planned"}, {"id": "custom", "name": "Eigene Fermentationsprodukte", "status": "planned"}];
@@ -1329,6 +1338,7 @@ const App = (() => {
     ${card(`<h3>${t('Darstellung')}</h3><div class="seg">${[['auto', t('Automatisch')], ['light', t('Hell')], ['dark', t('Dunkel')]].map(([k, n]) => btn(n, 'theme', k, s.theme === k ? 'on' : '')).join('')}</div>
       <label class="field"><span>${t('Sprache')}</span><select data-lang>${Object.entries(LANGS).map(([k, l]) => `<option value="${k}" ${k === LANG ? 'selected' : ''} ${l.ready ? '' : 'disabled'}>${l.name}${l.ready ? '' : ' (' + t('folgt') + ')'}</option>`).join('')}</select></label>`)}
     ${card(`<h3>${t('Eigene Kategorien')}</h3>${(s.categories || []).map((c) => `<div class="row"><span>${esc(c)}</span>${btn('✕', 'catDel', c, 'icon')}</div>`).join('')}${btn('+ ' + t('Kategorie'), 'catAdd', '', 'wide')}`)}
+    ${window.AppUpdate ? card(`<h3>${t('Updates')}</h3><div id="updSettings"></div>`) : ''}
     ${card(`<h3>${t('Datensicherung')}</h3><p class="small">${Store.mode() === 'cloud' ? t('Speicherort: privat in deinem Claude-Konto (Internet nötig). Sichere regelmäßig als Datei.') : t('Speicherort: nur auf diesem Gerät. Ohne Sicherung gehen Daten beim Löschen der Website-Daten verloren.')}</p>
       <p class="muted small">${s.lastBackup ? t('Letzte Sicherung') + ': ' + when(s.lastBackup) : t('Noch nie gesichert.')}</p>
       ${btn(t('Sicherung exportieren'), 'backup', '', 'primary wide')}<label class="btn file wide">${t('Sicherung importieren')}<input type="file" accept=".json,application/json" data-import></label>
@@ -1383,6 +1393,7 @@ const App = (() => {
     if (s.theme === 'auto') delete document.documentElement.dataset.appTheme;
     else document.documentElement.dataset.appTheme = s.theme;
     $('#main').innerHTML = pages[view.page]();
+    if (window.AppUpdate && $('#updSettings')) AppUpdate.renderSettings($('#updSettings'));
     const tabs = { start: 'Start', recipes: 'Rezepte', bakes: 'Backen', starters: 'Starter', more: 'Mehr' };
     const activeTab = { recipe: 'recipes', edit: 'recipes', mix: 'recipes', plan: 'bakes', bake: 'bakes', params: 'bakes', compare: 'bakes', starter: 'starters', product: 'start' }[view.page] || view.page;
     const icons = { start: 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', recipes: 'M5 3h14v18H5zM9 8h6M9 12h6', bakes: 'M3 14a9 7 0 0 1 18 0v5H3zM9 9l2 4M14 9l2 4', starters: 'M7 3h10v4l2 3v11H5V10l2-3zM5 14h14', more: 'M5 12h.01M12 12h.01M19 12h.01' };
@@ -1996,7 +2007,9 @@ const App = (() => {
       }
     }, 30000);
     document.addEventListener('visibilitychange', () => { if (document.hidden) flushRating(); else tick(); });
-    if (!window.claude?.use && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+    // Updates: gemeinsame Update-Steuerung (update.js); Einstellung je Gerät unter „Mehr“ → Updates. Als Claude-Artefakt ohne Service Worker.
+    if (!window.claude?.use && window.AppUpdate) AppUpdate.init({ app: 'bakemind', version: APP_VERSION,
+      isBusy: () => !$('#modal').hidden || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) });
   }
   init();
   return { go };

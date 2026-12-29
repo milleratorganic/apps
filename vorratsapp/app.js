@@ -787,7 +787,7 @@
   function vSettings() {
     var s = state.settings, canShare = !!(navigator.canShare && window.File);
     return '<p><a class="back" href="#/more">‹ ' + esc(t('back')) + '</a></p><h1 tabindex="-1">' + esc(t('settings_title')) + '</h1>' +
-      '<section class="card" id="updSettings"></section>' + '<section class="card"><form id="settingsForm" novalidate>' +
+      '<section class="card"><h2>Updates</h2><div id="updSettings"></div></section>' + '<section class="card"><form id="settingsForm" novalidate>' +
       field({ name: 'expiryWarnDays', label: t('s_expiry'), type: 'int', value: s.expiryWarnDays }) +
       field({ name: 'backupReminderDays', label: t('s_backupDays'), type: 'int', value: s.backupReminderDays }) +
       field({ name: 'adviceDeviation', label: t('s_adviceDev'), type: 'int', value: s.adviceDeviation }) +

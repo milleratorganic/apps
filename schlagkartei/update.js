@@ -93,7 +93,7 @@
   var settingsEl = null;
   function renderSettings(el) {
     if (el) settingsEl = el;
-    if (!settingsEl || !document.body.contains(settingsEl)) return;
+    if (!cfg || !settingsEl || !document.body.contains(settingsEl)) return; // vor init(): nur merken
     var m = mode();
     settingsEl.innerHTML = '<label class="upd-label" for="updMode">Bei neuer Version</label><select id="updMode">' +
       MODES.map(function (x) { return '<option value="' + x[0] + '"' + (x[0] === m ? ' selected' : '') + '>' + esc(x[1]) + '</option>'; }).join('') + '</select>' +
@@ -112,7 +112,7 @@
 
   function init(o) {
     cfg = o;
-    if (!('serviceWorker' in navigator) || location.protocol === 'file:') return;
+    if (!('serviceWorker' in navigator) || location.protocol === 'file:') { renderSettings(); return; }
     // Ein neuer Service Worker übernimmt sofort, liefert aber weiter die festgelegte Version: kein Neuladen nötig, nur nachfragen
     navigator.serviceWorker.addEventListener('controllerchange', function () { setTimeout(refresh, 300); });
     navigator.serviceWorker.register(o.sw || 'sw.js', { updateViaCache: 'none' }).then(function (r) {
@@ -126,6 +126,7 @@
       setInterval(check, 30 * 60 * 1000);
     }).catch(function (e) { if (window.console) console.warn('SW', e); });
     if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', showUpdated); else showUpdated();
+    renderSettings();
   }
 
   window.AppUpdate = { init: init, renderSettings: renderSettings, hide: hideBanner, refresh: refresh, _cmp: cmp };

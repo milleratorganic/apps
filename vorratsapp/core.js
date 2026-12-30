@@ -936,7 +936,7 @@
     ['Babynahrung', /(säuglings|babynahrung|folgemilch|anfangsmilch|nach dem \d+\.? monat)/i],
     ['Medizin & Erste Hilfe', /(arzneimittel|packungsbeilage|wirkstoff|tabletten|kapseln|pflaster|verband|apotheke|schmerz)/i],
     ['Energie & Licht', /(batterie|baterij|akku|alkaline|mignon|\bmicro\b|\bmonozelle|\bbabyzelle|\bmah\b|\blr\s?6\b|\blr\s?03\b|\bkerze|teelicht|leuchtmittel|taschenlampe)/i],
-    ['Hygiene', /(\baqua\b|\bparfum\b|ingredients|handcreme|hautcreme|duschgel|shampoo|spülung|seife|zahnpasta|zahncreme|deodorant|\bdeo\b|bodylotion|toilettenpapier|taschentücher|rasier|binden|tampons|windeln|kosmetik)/i],
+    ['Hygiene', /(\baqua\b|\bparfum\b|ingredients|handcreme|hautcreme|duschgel|shampoo|spülung|seife|zahnpasta|zahncreme|deodorant|\bdeo\b|bodylotion|toilettenpapier|taschentücher|rasier|binden|tampons|windeln|kosmetik|kondom|feuchttücher|wattepads|wattestäbchen|zahnbürste|zahnseide|slipeinlage|menstruation)/i],
     ['Getränke', /(fruchtsaft|direktsaft|nektar|limonade|erfrischungsgetränk|\bsaft\b|eistee)/i],
     ['Milch & Käse', /(\bh-?milch|haltbare (voll)?milch|\bmilch\b|milchpulver|kondensmilch|(hafer|soja|mandel|reis|dinkel|erbsen)-?(milch|drink))/i],
     ['Konserven & Eingelegtes', /(konserve|\bdose\b|\bdosen|abtropfgewicht|eingelegt|essiggurke|gewürzgurke|gurken|peperoni|pfefferoni|sauerkraut|rote bete|\bin lake\b|aufguss|süß-?sauer|sauer eingelegt)/i],

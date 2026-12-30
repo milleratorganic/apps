@@ -111,7 +111,7 @@ input[type=time]{-webkit-appearance:none;appearance:none;width:100%;min-width:0;
 <div id="modal" hidden></div>
 <div id="toast" role="status" hidden></div>
 <script>
-const APP_VERSION = "1.2.0";
+const APP_VERSION = "1.2.1";
 const BRAND = {"id": "bakemind", "storageId": "bakemind", "appName": "BakeMind", "description": "BakeMind ist eine deutschsprachige Sauerteig-App mit Rezeptversionen, Backplanung, Timern, Starterverwaltung und Backprotokoll.", "manufacturer": {"name": "", "about": "", "contact": "", "shopUrl": "", "legal": ""}, "modules": ["sourdough", "pizza"], "personalSeed": true};
 const CATALOG = {"recipes": [], "products": [], "guides": []};
 const MODULE_LIST = [{"id": "sourdough", "name": "Sauerteig und Brot", "status": "active"}, {"id": "pizza", "name": "Pizza und Semmeln", "status": "active", "sharedWith": "sourdough"}, {"id": "kombucha", "name": "Kombucha", "status": "planned"}, {"id": "milkkefir", "name": "Milchkefir", "status": "planned"}, {"id": "waterkefir", "name": "Wasserkefir", "status": "planned"}, {"id": "tempeh", "name": "Tempeh", "status": "planned"}, {"id": "miso", "name": "Miso", "status": "planned"}, {"id": "koji", "name": "Koji", "status": "planned"}, {"id": "yogurt", "name": "Joghurt", "status": "planned"}, {"id": "vegetables", "name": "Fermentiertes Gemüse", "status": "planned"}, {"id": "custom", "name": "Eigene Fermentationsprodukte", "status": "planned"}];
@@ -586,8 +586,8 @@ const Help = (() => {
     crust: { 'zu weich': 'Die letzten 5–10 Minuten länger ohne Deckel backen.', 'zu hart': 'Etwas kürzer oder 10–20 °C kühler backen.' },
     crumb: { 'zu dicht': 'Teig länger gehen lassen und nur aktiven Starter verwenden.', 'sehr große Löcher': 'Etwas kürzer gehen lassen.' },
     moist: { 'zu trocken': 'Etwas kürzer backen oder 10–20 g mehr Wasser.', klitschig: 'Länger backen (Kern etwa 96–98 °C) und ganz auskühlen lassen.' },
-    taste: { fad: 'Salz prüfen: etwa 2 % der Mehlmenge. Kalte Gare bringt Aroma.' },
-    sour: { 'zu mild': 'Kalte Gare verlängern.', 'zu sauer': 'Kürzer gehen lassen und den Starter öfter füttern.' },
+    taste: { fad: 'Salz prüfen: etwa 2 % der Mehlmenge. Teig länger im Kühlschrank ruhen lassen bringt Aroma.' },
+    sour: { 'zu mild': 'Teig länger im Kühlschrank ruhen lassen.', 'zu sauer': 'Kürzer gehen lassen und den Starter öfter füttern.' },
   };
   function advice(rating = {}) {
     const out = [];

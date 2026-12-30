@@ -85,13 +85,8 @@ a.btn{text-decoration:none}
 /* iOS gibt Datumsfeldern eine eigene Mindestbreite und ragt sonst über den Rahmen. */
 input[type=datetime-local]{-webkit-appearance:none;appearance:none;display:block;width:100%;max-width:100%;min-width:0;text-align:center}
 input[type=datetime-local]::-webkit-date-and-time-value{margin:0;text-align:center}
-/* Update-Hinweis (update.js) */
-.upd{position:fixed;left:12px;right:12px;bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:900;max-height:70vh;overflow:auto;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:14px;padding:14px 16px;box-shadow:0 8px 30px rgba(0,0,0,.3)}
-.upd-title{font-weight:700;margin:0 0 6px}.upd-more summary{min-height:44px;display:flex;align-items:center;color:var(--muted);cursor:pointer}
-.upd-more ul{margin:4px 0 10px;padding-left:20px}.upd-ver{font-weight:600;margin:8px 0 2px}.upd-btns{display:flex;gap:10px;margin-top:8px}
-.upd-btn{flex:1;min-height:48px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:600 16px inherit;font-family:inherit;padding:8px 12px;margin-top:8px;width:100%}
-.upd-primary{background:var(--sage);border-color:var(--sage);color:var(--card)}.upd-muted{color:var(--muted);font-size:.95rem}.upd-label{display:block;font-weight:600;margin-bottom:6px}
-#updSettings select{width:100%}
+.piece{display:flex;flex-direction:column;gap:6px}
+.piece .line>.field:first-child{flex:1}
 </style>
 </head>
 <body>
@@ -100,13 +95,12 @@ input[type=datetime-local]::-webkit-date-and-time-value{margin:0;text-align:cent
 <nav id="tabs"></nav>
 <div id="modal" hidden></div>
 <div id="toast" role="status" hidden></div>
-<script src="update.js"></script>
 <script>
-const APP_VERSION = '1.1.0';
 const BRAND = {"id": "bakemind", "storageId": "bakemind", "appName": "BakeMind", "description": "BakeMind ist eine deutschsprachige Sauerteig-App mit Rezeptversionen, Backplanung, Timern, Starterverwaltung und Backprotokoll.", "manufacturer": {"name": "", "about": "", "contact": "", "shopUrl": "", "legal": ""}, "modules": ["sourdough", "pizza"], "personalSeed": true};
 const CATALOG = {"recipes": [], "products": [], "guides": []};
 const MODULE_LIST = [{"id": "sourdough", "name": "Sauerteig und Brot", "status": "active"}, {"id": "pizza", "name": "Pizza und Semmeln", "status": "active", "sharedWith": "sourdough"}, {"id": "kombucha", "name": "Kombucha", "status": "planned"}, {"id": "milkkefir", "name": "Milchkefir", "status": "planned"}, {"id": "waterkefir", "name": "Wasserkefir", "status": "planned"}, {"id": "tempeh", "name": "Tempeh", "status": "planned"}, {"id": "miso", "name": "Miso", "status": "planned"}, {"id": "koji", "name": "Koji", "status": "planned"}, {"id": "yogurt", "name": "Joghurt", "status": "planned"}, {"id": "vegetables", "name": "Fermentiertes Gemüse", "status": "planned"}, {"id": "custom", "name": "Eigene Fermentationsprodukte", "status": "planned"}];
 const PROCESS_SOURDOUGH = {"id": "sourdough-bread", "steps": [{"key": "fridge_out", "title": "Starter aus dem Kühlschrank holen", "min": 60, "when": "cultureCold"}, {"key": "feed", "title": "Starter füttern (Reifezeit)", "min": 600, "learn": true, "group": "feeding"}, {"key": "check", "title": "Starter kontrollieren", "min": 15, "group": "feeding", "decision": {"question": "Ist der Starter reif?", "noLabel": "Noch nicht", "extend": 30}}, {"key": "mix", "title": "Brotteig ansetzen", "min": 20, "learn": true}, {"key": "rest", "title": "Teigruhe", "min": 40, "learn": true}, {"key": "fold1", "title": "Dehnen und Falten 1", "min": 30, "learn": true}, {"key": "fold2", "title": "Dehnen und Falten 2", "min": 30, "learn": true}, {"key": "fold3", "title": "Dehnen und Falten 3", "min": 30, "learn": true}, {"key": "bulk", "title": "Stockgare", "min": 60, "learn": true}, {"key": "cold", "title": "Kalte Gare im Kühlschrank", "min": 720, "learn": true, "temp": "4–7"}, {"key": "shape", "title": "Portionieren und Formen", "min": 20, "learn": true}, {"key": "proof", "title": "Stückgare im Gärkorb", "min": 90, "learn": true}], "repeatGroups": {"feeding": {"countFrom": "feedStages", "titles": {"feed": "Starter erneut füttern (Reifezeit)"}}}};
+const TEMPLATES_SOURDOUGH = [{"id": "pizza-dinkel", "name": "Dinkel-Sauerteig-Pizza", "category": "Pizza", "words": "dinkel dinkelsauerteig sauerteig pizza pizzateig", "note": "4 Pizzen. Ofen so heiß wie möglich; Dinkelteig sanft kneten.", "data": {"sourdough": 110, "water": 320, "salt": 15, "flours": [{"name": "Dinkelmehl", "type": "630", "g": 560}], "extras": [{"name": "Olivenöl", "g": 15}], "pieces": [{"label": "Pizza rund 32 cm", "count": 4, "g": 255}], "steps": [{"key": "fridge_out", "title": "Starter aus dem Kühlschrank holen", "min": 60, "when": "cultureCold"}, {"key": "feed", "title": "Starter füttern (Reifezeit)", "min": 600, "learn": true, "group": "feeding"}, {"key": "check", "title": "Starter kontrollieren", "min": 15, "group": "feeding", "decision": {"question": "Ist der Starter reif?", "noLabel": "Noch nicht", "extend": 30}}, {"key": "mix", "title": "Pizzateig ansetzen", "min": 20, "learn": true}, {"key": "rest", "title": "Teigruhe", "min": 30, "learn": true}, {"key": "fold1", "title": "Dehnen und Falten 1", "min": 30, "learn": true}, {"key": "fold2", "title": "Dehnen und Falten 2", "min": 30, "learn": true}, {"key": "bulk", "title": "Stockgare", "min": 120, "learn": true}, {"key": "cold", "title": "Kalte Gare im Kühlschrank", "min": 1440, "learn": true, "temp": "4–7"}, {"key": "shape", "title": "Teigkugeln formen", "min": 15, "learn": true}, {"key": "proof", "title": "Teigkugeln gehen lassen", "min": 180, "learn": true}], "phases": [{"product": "Pizza", "name": "Backen", "temp": 250, "min": 10, "heat": "Ober-/Unterhitze", "rack": "", "preheat": 60, "vessel": "Pizzastein", "lid": false, "steam": "", "core": ""}], "cool": 0}}, {"id": "pizza-weizen", "name": "Weizen-Sauerteig-Pizza", "category": "Pizza", "words": "weizen weizensauerteig sauerteig pizza pizzateig tipo 00", "note": "4 Pizzen.", "data": {"sourdough": 100, "water": 380, "salt": 17, "flours": [{"name": "Weizenmehl", "type": "Tipo 00", "g": 600}], "extras": [], "pieces": [{"label": "Pizza rund 32 cm", "count": 4, "g": 274}], "steps": [{"key": "fridge_out", "title": "Starter aus dem Kühlschrank holen", "min": 60, "when": "cultureCold"}, {"key": "feed", "title": "Starter füttern (Reifezeit)", "min": 600, "learn": true, "group": "feeding"}, {"key": "check", "title": "Starter kontrollieren", "min": 15, "group": "feeding", "decision": {"question": "Ist der Starter reif?", "noLabel": "Noch nicht", "extend": 30}}, {"key": "mix", "title": "Pizzateig ansetzen", "min": 20, "learn": true}, {"key": "rest", "title": "Teigruhe", "min": 30, "learn": true}, {"key": "fold1", "title": "Dehnen und Falten 1", "min": 30, "learn": true}, {"key": "fold2", "title": "Dehnen und Falten 2", "min": 30, "learn": true}, {"key": "bulk", "title": "Stockgare", "min": 120, "learn": true}, {"key": "cold", "title": "Kalte Gare im Kühlschrank", "min": 1440, "learn": true, "temp": "4–7"}, {"key": "shape", "title": "Teigkugeln formen", "min": 15, "learn": true}, {"key": "proof", "title": "Teigkugeln gehen lassen", "min": 180, "learn": true}], "phases": [{"product": "Pizza", "name": "Backen", "temp": 250, "min": 9, "heat": "Ober-/Unterhitze", "rack": "", "preheat": 60, "vessel": "Pizzastein", "lid": false, "steam": "", "core": ""}], "cool": 0}}, {"id": "pizzabroetchen-dinkel", "name": "Dinkel-Pizzabrötchen", "category": "Pizzabrötchen", "words": "dinkel sauerteig pizza pizzabrötchen brötchen", "note": "Belag nach Wunsch vor dem Backen.", "data": {"sourdough": 100, "water": 280, "salt": 11, "flours": [{"name": "Dinkelmehl", "type": "630", "g": 500}], "extras": [{"name": "Olivenöl", "g": 20}], "pieces": [{"label": "Pizzabrötchen", "count": 12, "g": 75}], "steps": [{"key": "fridge_out", "title": "Starter aus dem Kühlschrank holen", "min": 60, "when": "cultureCold"}, {"key": "feed", "title": "Starter füttern (Reifezeit)", "min": 600, "learn": true, "group": "feeding"}, {"key": "check", "title": "Starter kontrollieren", "min": 15, "group": "feeding", "decision": {"question": "Ist der Starter reif?", "noLabel": "Noch nicht", "extend": 30}}, {"key": "mix", "title": "Brotteig ansetzen", "min": 20, "learn": true}, {"key": "rest", "title": "Teigruhe", "min": 30, "learn": true}, {"key": "fold1", "title": "Dehnen und Falten 1", "min": 30, "learn": true}, {"key": "bulk", "title": "Stockgare", "min": 90, "learn": true}, {"key": "cold", "title": "Kalte Gare im Kühlschrank", "min": 720, "learn": true, "temp": "4–7"}, {"key": "shape", "title": "Brötchen formen", "min": 20, "learn": true}, {"key": "proof", "title": "Stückgare auf dem Blech", "min": 90, "learn": true}], "phases": [{"product": "Pizzabrötchen", "name": "Backen", "temp": 220, "min": 20, "heat": "Ober-/Unterhitze", "rack": "", "preheat": 30, "vessel": "", "lid": false, "steam": "", "core": ""}], "cool": 10}}, {"id": "semmeln-dinkel", "name": "Dinkel-Sauerteigsemmeln", "category": "Semmeln", "words": "dinkel dinkelsauerteig sauerteig semmeln brötchen", "note": "", "data": {"sourdough": 100, "water": 290, "salt": 11, "flours": [{"name": "Dinkelmehl", "type": "630", "g": 500}], "extras": [], "pieces": [{"label": "Semmeln", "count": 10, "g": 90}], "steps": [{"key": "fridge_out", "title": "Starter aus dem Kühlschrank holen", "min": 60, "when": "cultureCold"}, {"key": "feed", "title": "Starter füttern (Reifezeit)", "min": 600, "learn": true, "group": "feeding"}, {"key": "check", "title": "Starter kontrollieren", "min": 15, "group": "feeding", "decision": {"question": "Ist der Starter reif?", "noLabel": "Noch nicht", "extend": 30}}, {"key": "mix", "title": "Brotteig ansetzen", "min": 20, "learn": true}, {"key": "rest", "title": "Teigruhe", "min": 30, "learn": true}, {"key": "fold1", "title": "Dehnen und Falten 1", "min": 30, "learn": true}, {"key": "fold2", "title": "Dehnen und Falten 2", "min": 30, "learn": true}, {"key": "bulk", "title": "Stockgare", "min": 60, "learn": true}, {"key": "cold", "title": "Kalte Gare im Kühlschrank", "min": 720, "learn": true, "temp": "4–7"}, {"key": "shape", "title": "Semmeln formen", "min": 20, "learn": true}, {"key": "proof", "title": "Stückgare auf dem Blech", "min": 60, "learn": true}], "phases": [{"product": "Semmeln", "name": "Backen", "temp": 230, "min": 22, "heat": "Ober-/Unterhitze", "rack": "", "preheat": 40, "vessel": "", "lid": false, "steam": "Schale mit Wasser", "core": ""}], "cool": 20}}, {"id": "brot-weizen", "name": "Weizen-Sauerteigbrot", "category": "Brot", "words": "weizen weizensauerteig sauerteig brot", "note": "", "data": {"sourdough": 100, "water": 330, "salt": 11, "flours": [{"name": "Weizenmehl", "type": "550", "g": 500}], "extras": [], "pieces": [{"label": "Brot", "count": 1, "g": 941}], "steps": [{"key": "fridge_out", "title": "Starter aus dem Kühlschrank holen", "min": 60, "when": "cultureCold"}, {"key": "feed", "title": "Starter füttern (Reifezeit)", "min": 600, "learn": true, "group": "feeding"}, {"key": "check", "title": "Starter kontrollieren", "min": 15, "group": "feeding", "decision": {"question": "Ist der Starter reif?", "noLabel": "Noch nicht", "extend": 30}}, {"key": "mix", "title": "Brotteig ansetzen", "min": 20, "learn": true}, {"key": "rest", "title": "Teigruhe", "min": 40, "learn": true}, {"key": "fold1", "title": "Dehnen und Falten 1", "min": 30, "learn": true}, {"key": "fold2", "title": "Dehnen und Falten 2", "min": 30, "learn": true}, {"key": "fold3", "title": "Dehnen und Falten 3", "min": 30, "learn": true}, {"key": "bulk", "title": "Stockgare", "min": 60, "learn": true}, {"key": "cold", "title": "Kalte Gare im Kühlschrank", "min": 720, "learn": true, "temp": "4–7"}, {"key": "shape", "title": "Portionieren und Formen", "min": 20, "learn": true}, {"key": "proof", "title": "Stückgare im Gärkorb", "min": 90, "learn": true}], "phases": [{"product": "Brot", "name": "Anbacken", "temp": 250, "min": 25, "heat": "Ober-/Unterhitze", "rack": "", "preheat": 45, "vessel": "Gusseisentopf", "lid": true, "steam": "", "core": ""}, {"product": "Brot", "name": "Ausbacken", "temp": 220, "min": 20, "heat": "Ober-/Unterhitze", "rack": "", "preheat": 0, "vessel": "Gusseisentopf", "lid": false, "steam": "", "core": ""}], "cool": 120}}, {"id": "brot-roggenmisch", "name": "Roggenmischbrot", "category": "Brot", "words": "roggen roggensauerteig sauerteig mischbrot brot weizen", "note": "Roggenteig nicht falten.", "data": {"sourdough": 150, "water": 330, "salt": 11, "flours": [{"name": "Roggenmehl", "type": "1150", "g": 300}, {"name": "Weizenmehl", "type": "1050", "g": 200}], "extras": [], "pieces": [{"label": "Brot", "count": 1, "g": 991}], "steps": [{"key": "fridge_out", "title": "Starter aus dem Kühlschrank holen", "min": 60, "when": "cultureCold"}, {"key": "feed", "title": "Starter füttern (Reifezeit)", "min": 600, "learn": true, "group": "feeding"}, {"key": "check", "title": "Starter kontrollieren", "min": 15, "group": "feeding", "decision": {"question": "Ist der Starter reif?", "noLabel": "Noch nicht", "extend": 30}}, {"key": "mix", "title": "Brotteig ansetzen", "min": 20, "learn": true}, {"key": "bulk", "title": "Stockgare", "min": 120, "learn": true}, {"key": "shape", "title": "Portionieren und Formen", "min": 15, "learn": true}, {"key": "proof", "title": "Stückgare im Gärkorb", "min": 90, "learn": true}], "phases": [{"product": "Brot", "name": "Anbacken", "temp": 250, "min": 25, "heat": "Ober-/Unterhitze", "rack": "", "preheat": 45, "vessel": "Gusseisentopf", "lid": true, "steam": "", "core": ""}, {"product": "Brot", "name": "Ausbacken", "temp": 220, "min": 20, "heat": "Ober-/Unterhitze", "rack": "", "preheat": 0, "vessel": "Gusseisentopf", "lid": false, "steam": "", "core": ""}], "cool": 120}}];
 // Reine Logik ohne DOM – per Node testbar.
 const Core = (() => {
   const MIN = 60000;
@@ -592,6 +586,42 @@ if (typeof module !== 'undefined') module.exports = Process;
       <div><b>${nf(y.pourOnly)} %</b><small>${t('nur Schüttwasser')}</small></div></div>`;
   }
 
+  // Richtwerte Teig je Stück
+  const PIZZA_SIZES = { 'Pizza rund 32 cm': 260, 'Pizza rund 26 cm': 180, 'Pizzablech groß (40 × 30 cm)': 650, 'Pizzablech klein (30 × 20 cm)': 330 };
+  const PIECES = {
+    Pizza: ['Pizzen', { label: 'Pizza rund 32 cm', count: 4, g: 260 }],
+    Brot: ['Brote', { label: 'Brot', count: 1, g: 1000 }],
+    Semmeln: ['Semmeln', { label: 'Semmeln', count: 10, g: 90 }],
+    'Pizzabrötchen': ['Pizzabrötchen', { label: 'Pizzabrötchen', count: 12, g: 75 }],
+  };
+  const pieceDefault = (category) => ({ ...(PIECES[category]?.[1] || { label: 'Stück', count: 1, g: 500 }) });
+  function pieces(d, category) {
+    const title = PIECES[category]?.[0] || 'Stücke';
+    const names = Object.keys(PIZZA_SIZES);
+    const kind = category === 'Pizza'
+      ? (p) => ['label', 'Größe', 'select', [...new Set([...names, p.label])].map((n) => [n, n])]
+      : () => ['label', 'Art'];
+    const rows = d.pieces.map((p, i) => {
+      const [f, label, type, opts] = kind(p);
+      return `<div class="piece">${type ? select(label, `data.pieces.${i}.${f}`, p.label, opts, `data-size="${i}"`) : field(label, `data.pieces.${i}.${f}`, p.label)}
+        <div class="line">${field('Anzahl', `data.pieces.${i}.count`, p.count, 'num')}${field('g je Stück', `data.pieces.${i}.g`, p.g, 'num')}${btn('✕', 'rowDel', 'pieces|' + i, 'icon')}</div></div>`;
+    }).join('');
+    return `<fieldset><legend>${t(title)}</legend>${rows}${btn('+ ' + t('Zeile'), 'rowAdd', 'pieces', 'small')}
+      <p class="small" id="piecesum">${pieceSum(d)}</p>${btn(t('Teigmenge an Stücke anpassen'), 'fit', '', 'wide')}</fieldset>`;
+  }
+  const pieceSum = (d) => `${t('Stücke')}: ${nf(Core.piecesTotal(d), 0)} g · ${t('Teig')}: ${nf(Core.totalWeight(d), 0)} g`;
+
+  // Kategorie gewechselt: unveränderte Standardwerte passend ersetzen.
+  function applyCategory(d, category, templates) {
+    const standard = ['Brot', 'Semmeln', 'Stück', 'Pizzabrötchen', ...Object.keys(PIZZA_SIZES)];
+    if (d.pieces.every((p) => standard.includes(p.label))) d.pieces = [pieceDefault(category)];
+    const known = [defaultData(), ...templates.map((x) => ({ ...defaultData(), ...x.data }))];
+    const same = (key) => known.some((k) => JSON.stringify(k[key]) === JSON.stringify(d[key]));
+    const match = templates.find((x) => x.category === category);
+    const next = { ...defaultData(), ...(match ? Core.clone(match.data) : {}) };
+    for (const key of ['phases', 'steps', 'cool']) if (same(key)) d[key] = next[key];
+  }
+
   function stepRow(d, s, i) {
     const earlier = d.steps.slice(0, i).filter((x) => !x.off);
     return `<div class="line">${field('Schritt', `data.steps.${i}.title`, s.title)}${field('min', `data.steps.${i}.min`, s.min, 'num', `data-pin="${i}"`)}${btn(s.off ? '＋' : '✕', 'stepOff', i, 'icon' + (s.off ? ' off' : ''))}</div>
@@ -603,7 +633,7 @@ if (typeof module !== 'undefined') module.exports = Process;
       <label class="check"><input type="checkbox" data-f="data.steps.${i}.remind" ${s.remind === false ? '' : 'checked'}> ${t('Erinnerung')}</label></details>`;
   }
 
-  function form(d, { open, cultures, mixes }) {
+  function form(d, { open, cultures, mixes, category }) {
     return `<div id="live">${facts(d)}</div>
     <fieldset><legend>${t('Teig')}</legend><div class="grid2">
       ${field('Sauerteig (g)', 'data.sourdough', d.sourdough, 'num')}
@@ -616,7 +646,7 @@ if (typeof module !== 'undefined') module.exports = Process;
       ${listEditor('Weitere Zutaten', 'extras', [['name', 'Zutat'], ['g', 'g', 'num']], d.extras)}
       ${listEditor('Gewürze', 'spices', [['name', 'Gewürz'], ['g', 'g', 'num']], d.spices)}
       ${mixes.length ? listEditor('Gewürzmischungen', 'mixes', [['mixId', 'Mischung', 'select', mixes.map((m) => [m.id, m.name])], ['g', 'g', 'num']], d.mixes) : ''}
-      ${listEditor('Brote und Semmeln', 'pieces', [['label', 'Art'], ['count', 'Anzahl', 'num'], ['g', 'g je Stück', 'num']], d.pieces)}
+      ${pieces(d, category)}
       ${field('Geräte', 'data.devices', d.devices)}
     </details>
     <details><summary>${t('Arbeitsschritte und Zeiten (Minuten)')}</summary>
@@ -638,13 +668,13 @@ if (typeof module !== 'undefined') module.exports = Process;
     </details>`;
   }
 
-  const blankRow = (key, { mixes }) => ({ flours: { name: '', type: '', g: '' }, extras: { name: '', g: '' }, spices: { name: '', g: '' },
-    mixes: { mixId: mixes[0]?.id, g: 10 }, pieces: { label: 'Semmeln', count: 4, g: 100 }, phases: phase({}) })[key];
+  const blankRow = (key, { mixes, category }) => ({ flours: { name: '', type: '', g: '' }, extras: { name: '', g: '' }, spices: { name: '', g: '' },
+    mixes: { mixId: mixes[0]?.id, g: 10 }, pieces: pieceDefault(category), phases: phase({}) })[key];
 
   Modules.register({
-    id: 'sourdough',
+    id: 'sourdough', templates: typeof TEMPLATES_SOURDOUGH === 'undefined' ? [] : TEMPLATES_SOURDOUGH,
     categories: ['Sauerteigstarter', 'Brot', 'Semmeln', 'Pizza', 'Pizzabrötchen', 'Sonstige Backwaren'],
-    process: PROCESS_SOURDOUGH, defaultData, defaultSteps, phase, extendProcess, ingredientRows, facts, form, blankRow,
+    process: PROCESS_SOURDOUGH, defaultData, defaultSteps, phase, extendProcess, ingredientRows, facts, form, blankRow, applyCategory, pieceSum, PIZZA_SIZES,
     buildSteps(d, exp = {}, feedStages = 1, flags = { cultureCold: true }) {
       const p = Process.build(d.steps, PROCESS_SOURDOUGH, { exp, flags, counts: { feedStages } });
       extendProcess(p, d);
@@ -1087,7 +1117,7 @@ const App = (() => {
   };
 
   // ---- Rezept-/Parameterformular (Inhalt liefert das Modul) ----
-  const dataForm = (d, open = true) => Modules.get(draft.module || Store.get(draft.recipeId)?.module).form(d, { open, cultures: starters(), mixes: mixes() });
+  const dataForm = (d, open = true) => Modules.get(draft.module || Store.get(draft.recipeId)?.module).form(d, { open, cultures: starters(), mixes: mixes(), category: draft.category || Store.get(draft.recipeId || Store.get(view.id)?.recipeId)?.category });
 
   pages.edit = () => {
     if (!draft) {
@@ -1097,11 +1127,38 @@ const App = (() => {
       draft.data.steps = Process.resolve(draft.data.steps, modOf(draft.recipeId).process);
     }
     return `${h(draft.recipeId ? t('Neue Version') : t('Neues Rezept'), btn('‹', 'nav', 'recipes', 'icon'))}
+    ${draft.recipeId ? '' : templateSearch()}
     <form id="form">${field('Rezeptname', 'name', draft.name)}
     ${select('Kategorie', 'category', draft.category, categories().map((c) => [c, c]))}
     ${area('Was ist neu in dieser Version?', 'note', draft.note)}
     ${dataForm(draft.data)}</form>
     ${btn(t('Speichern'), 'recipeSave', '', 'primary wide sticky')}`;
+  };
+
+  // Grundrezepte: offline mitgeliefert, plus Websuche.
+  const webSearch = (q) => 'https://www.google.com/search?q=' + encodeURIComponent(('Rezept ' + q).trim());
+  function templateHits(q) {
+    const words = q.toLowerCase().split(/[^a-zäöüß0-9]+/).filter(Boolean);
+    return Modules.get().templates.filter((x) => words.every((w) => `${x.name} ${x.words}`.toLowerCase().includes(w)));
+  }
+  function templateList(q) {
+    const hits = templateHits(q);
+    return (hits.length ? '' : `<p class="small muted">${t('Kein passendes Grundrezept. Alle anzeigen:')}</p>`) +
+      (hits.length ? hits : Modules.get().templates).map((x) => `<button type="button" class="row" data-act="template" data-arg="${x.id}"><span>${esc(x.name)}<small>${esc(x.category)}</small></span><span>${t('Übernehmen')}</span></button>`).join('');
+  }
+  const templateSearch = () => `<details class="card" ${draft.templateUsed ? '' : 'open'}><summary>${t('Rezept vorschlagen lassen')}</summary>
+    <label class="field"><span>${t('Wonach suchst du?')}</span><input data-search type="search" placeholder="${t('z. B. Dinkel Pizza')}" value="${esc(draft.query || '')}"></label>
+    <div id="hits">${templateList(draft.query || '')}</div>
+    <a class="btn wide" id="websearch" href="${esc(webSearch(draft.query || ''))}" target="_blank" rel="noopener noreferrer">${t('Im Internet suchen')}</a></details>`;
+  act.template = (id) => {
+    const x = Modules.get().templates.find((y) => y.id === id);
+    const dinkel = starters().find((s) => /dinkel/i.test(s.name) && /dinkel/i.test(x.name));
+    draft = { recipeId: null, templateUsed: true, name: draft.name.trim() || x.name, category: x.category,
+      note: `${t('Grundrezept (Richtwerte, noch nicht erprobt).')} ${x.note}`.trim(),
+      data: { ...Modules.get().defaultData(), ...Core.clone(x.data), starterId: dinkel?.id || '' } };
+    render();
+    scrollTo(0, 0);
+    toast(t('Übernommen – anpassen und speichern.'));
   };
 
   pages.mix = () => {
@@ -1338,7 +1395,6 @@ const App = (() => {
     ${card(`<h3>${t('Darstellung')}</h3><div class="seg">${[['auto', t('Automatisch')], ['light', t('Hell')], ['dark', t('Dunkel')]].map(([k, n]) => btn(n, 'theme', k, s.theme === k ? 'on' : '')).join('')}</div>
       <label class="field"><span>${t('Sprache')}</span><select data-lang>${Object.entries(LANGS).map(([k, l]) => `<option value="${k}" ${k === LANG ? 'selected' : ''} ${l.ready ? '' : 'disabled'}>${l.name}${l.ready ? '' : ' (' + t('folgt') + ')'}</option>`).join('')}</select></label>`)}
     ${card(`<h3>${t('Eigene Kategorien')}</h3>${(s.categories || []).map((c) => `<div class="row"><span>${esc(c)}</span>${btn('✕', 'catDel', c, 'icon')}</div>`).join('')}${btn('+ ' + t('Kategorie'), 'catAdd', '', 'wide')}`)}
-    ${window.AppUpdate ? card(`<h3>${t('Updates')}</h3><div id="updSettings"></div>`) : ''}
     ${card(`<h3>${t('Datensicherung')}</h3><p class="small">${Store.mode() === 'cloud' ? t('Speicherort: privat in deinem Claude-Konto (Internet nötig). Sichere regelmäßig als Datei.') : t('Speicherort: nur auf diesem Gerät. Ohne Sicherung gehen Daten beim Löschen der Website-Daten verloren.')}</p>
       <p class="muted small">${s.lastBackup ? t('Letzte Sicherung') + ': ' + when(s.lastBackup) : t('Noch nie gesichert.')}</p>
       ${btn(t('Sicherung exportieren'), 'backup', '', 'primary wide')}<label class="btn file wide">${t('Sicherung importieren')}<input type="file" accept=".json,application/json" data-import></label>
@@ -1393,7 +1449,6 @@ const App = (() => {
     if (s.theme === 'auto') delete document.documentElement.dataset.appTheme;
     else document.documentElement.dataset.appTheme = s.theme;
     $('#main').innerHTML = pages[view.page]();
-    if (window.AppUpdate && $('#updSettings')) AppUpdate.renderSettings($('#updSettings'));
     const tabs = { start: 'Start', recipes: 'Rezepte', bakes: 'Backen', starters: 'Starter', more: 'Mehr' };
     const activeTab = { recipe: 'recipes', edit: 'recipes', mix: 'recipes', plan: 'bakes', bake: 'bakes', params: 'bakes', compare: 'bakes', starter: 'starters', product: 'start' }[view.page] || view.page;
     const icons = { start: 'M3 11l9-8 9 8v10h-6v-6H9v6H3z', recipes: 'M5 3h14v18H5zM9 8h6M9 12h6', bakes: 'M3 14a9 7 0 0 1 18 0v5H3zM9 9l2 4M14 9l2 4', starters: 'M7 3h10v4l2 3v11H5V10l2-3zM5 14h14', more: 'M5 12h.01M12 12h.01M19 12h.01' };
@@ -1452,6 +1507,13 @@ const App = (() => {
   }
   function onInput(e) {
     const el = e.target;
+    if (el.hasAttribute('data-search')) {
+      if (draft.query === el.value) return;
+      draft.query = el.value;
+      $('#hits').innerHTML = templateList(el.value);
+      $('#websearch').href = webSearch(el.value);
+      return;
+    }
     const path = el.dataset.f;
     if (!path) return;
     const val = el.type === 'checkbox' ? el.checked : el.value;
@@ -1477,6 +1539,19 @@ const App = (() => {
     }
     if (el.dataset.reload === 'recipe' || el.dataset.reload === 'version') return;
     setPath(draft, path, val);
+    if (path === 'category' && view.page === 'edit') {
+      if (e.type === 'change') {
+        Modules.get(draft.module).applyCategory(draft.data, val, Modules.get(draft.module).templates);
+        keepOpen();
+      }
+      return;
+    }
+    if (el.dataset.size != null && e.type === 'change') {
+      const size = Modules.get().PIZZA_SIZES[val];
+      if (size) draft.data.pieces[el.dataset.size].g = size;
+      return keepOpen();
+    }
+    if ($('#piecesum')) $('#piecesum').textContent = Modules.get().pieceSum(draft.data);
     if (el.dataset.pin != null) draft.data.steps[el.dataset.pin].pinned = true;
     if (path === 'data.starterId' && view.page === 'plan') applyExperience(draft);
     if (el.dataset.reload === 'calc') {
@@ -1540,13 +1615,22 @@ const App = (() => {
   };
   act.rowAdd = (key) => {
     if (key === 'items') draft.items.push({ name: '', g: '' });
-    else draft.data[key].push(Modules.get(draft.module).blankRow(key, { mixes: mixes() }));
+    else draft.data[key].push(Modules.get(draft.module).blankRow(key, { mixes: mixes(), category: draft.category || Store.get(draft.recipeId)?.category }));
     keepOpen();
   };
   act.rowDel = (a) => {
     const [key, i] = a.split('|');
     (key === 'items' ? draft.items : draft.data[key]).splice(+i, 1);
     keepOpen();
+  };
+  act.fit = () => {
+    const target = Core.piecesTotal(draft.data);
+    if (!(target > 0)) return toast(t('Bitte Anzahl und Gewicht eintragen.'));
+    const scaled = Core.scale(draft.data, target);
+    scaled.pieces = draft.data.pieces; // Stückgewichte bleiben wie gewählt
+    draft.data = scaled;
+    keepOpen();
+    toast(t('Zutaten auf {n} g umgerechnet.', { n: nf(target, 0) }));
   };
   act.stepOff = (i) => { draft.data.steps[i].off = !draft.data.steps[i].off; keepOpen(); };
   act.stepAdd = () => { draft.data.steps.push({ key: 'own_' + Core.uid(), title: t('Neuer Schritt'), min: 30, learn: true }); keepOpen(); };
@@ -2007,9 +2091,7 @@ const App = (() => {
       }
     }, 30000);
     document.addEventListener('visibilitychange', () => { if (document.hidden) flushRating(); else tick(); });
-    // Updates: gemeinsame Update-Steuerung (update.js); Einstellung je Gerät unter „Mehr“ → Updates. Als Claude-Artefakt ohne Service Worker.
-    if (!window.claude?.use && window.AppUpdate) AppUpdate.init({ app: 'bakemind', version: APP_VERSION,
-      isBusy: () => !$('#modal').hidden || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName) });
+    if (!window.claude?.use && 'serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
   }
   init();
   return { go };

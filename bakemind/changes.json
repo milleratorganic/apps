@@ -1,5 +1,12 @@
 [
  {
+  "version": "1.5.1",
+  "date": "2026-12-30",
+  "changes": [
+   "Beim Füttern stehen die Mengen für Starter, Mehl und Wasser dabei."
+  ]
+ },
+ {
   "version": "1.5.0",
   "date": "2026-12-30",
   "changes": [

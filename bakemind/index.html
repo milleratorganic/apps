@@ -113,7 +113,7 @@ input[type=time]{-webkit-appearance:none;appearance:none;width:100%;min-width:0;
 <div id="modal" hidden></div>
 <div id="toast" role="status" hidden></div>
 <script>
-const APP_VERSION = "1.5.0";
+const APP_VERSION = "1.5.1";
 const BRAND = {"id": "bakemind", "storageId": "bakemind", "appName": "BakeMind", "description": "BakeMind ist eine deutschsprachige Sauerteig-App mit Rezeptversionen, Backplanung, Timern, Starterverwaltung und Backprotokoll.", "manufacturer": {"name": "", "about": "", "contact": "", "shopUrl": "", "legal": ""}, "modules": ["sourdough", "pizza"], "personalSeed": true};
 const CATALOG = {"recipes": [], "products": [], "guides": []};
 const MODULE_LIST = [{"id": "sourdough", "name": "Sauerteig und Brot", "status": "active"}, {"id": "pizza", "name": "Pizza und Semmeln", "status": "active", "sharedWith": "sourdough"}, {"id": "kombucha", "name": "Kombucha", "status": "planned"}, {"id": "milkkefir", "name": "Milchkefir", "status": "planned"}, {"id": "waterkefir", "name": "Wasserkefir", "status": "planned"}, {"id": "tempeh", "name": "Tempeh", "status": "planned"}, {"id": "miso", "name": "Miso", "status": "planned"}, {"id": "koji", "name": "Koji", "status": "planned"}, {"id": "yogurt", "name": "Joghurt", "status": "planned"}, {"id": "vegetables", "name": "Fermentiertes Gemüse", "status": "planned"}, {"id": "custom", "name": "Eigene Fermentationsprodukte", "status": "planned"}];
@@ -1132,6 +1132,17 @@ const App = (() => {
       ${btn(fridge ? t('Teig aus dem Kühlschrank holen') : t('Fortsetzen'), 'holdEnd', b.id, 'primary')}</div>`;
   }
 
+  // Mengen zum Füttern: Bedarf für den Teig plus mindestens 50 g zum Weiterführen, auf 10 g Starter gerundet.
+  function feedAmounts(b) {
+    const starter = Store.get(b.data.starterId) || starters()[0];
+    const need = num(b.data.sourdough);
+    if (!starter || !need) return '';
+    const [r, f, w] = starter.ratio.map(Number);
+    const unit = Math.ceil((need + 50) / (r + f + w) / 10) * 10;
+    const [seed, flour, water] = [unit * r, unit * f, unit * w];
+    const total = seed + flour + water;
+    return `<div class="banner"><b>${nf(seed)} g ${t('Starter')} + ${nf(flour)} g ${esc(starter.flour || t('Mehl'))} + ${nf(water)} g ${t('lauwarmes Wasser')}</b><br>${t('Ergibt {a} g. In den Teig kommen {b} g, der Rest (ca. {c} g) geht zurück in den Kühlschrank.', { a: nf(total), b: nf(need), c: nf(Math.round(total - need)) })}</div>`;
+  }
   function currentCard(b, s, tm) {
     const now = Date.now();
     const waiting = tm.start > now && !s.actStart;
@@ -1140,6 +1151,7 @@ const App = (() => {
     return card(`
       <div class="eyebrow">${esc(b.name)}</div>
       <h3>${esc(s.title)}</h3>
+      ${s.key === 'feed' || s.key === 'fridge_out' ? feedAmounts(b) : ''}
       <div class="timeline">${waiting ? t('Start') : t('Bis ca.')} <b>${when(waiting ? tm.start : planned.end)}</b> ${b.hold ? `<span class="chip">${t('angehalten')}</span>` : countdown(waiting ? tm.start : planned.end)}</div>
       ${s.hint ? `<p>${esc(s.hint)}</p>` : ''}
       ${!p ? `<div class="chips">${s.temp ? `<span class="chip">${t('Soll')} ${esc(s.temp)} °C</span>` : ''}${s.actTemp ? `<span class="chip">${t('Ist')} ${esc(s.actTemp)} °C</span>` : ''}</div>` : ''}

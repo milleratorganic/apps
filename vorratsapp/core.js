@@ -512,7 +512,7 @@
   var BBK_KCAL = 2200, BBK_SRC = 'BBK, Ratgeber für Notfallvorsorge: 10-Tage-Grundvorrat je Person (ca. 2.200 kcal/Tag)';
   var FG_NAME = [ // Reihenfolge zählt: „Thunfisch in Öl“ = Eiweiß, „Erdnussbutter“ = Nüsse
     ['protein', /(fleisch|wurst|schinken|salami|corned|fisch|hering|makrele|sardine|lachs|sprotte|h(ä|ae)hnchen|huhn|gefl(ü|ue)gel|pute|rind|schwein|\beier\b|\bei\b|volleipulver|tofu)/i],
-    ['fruit', /(obst|pfirsich|birne|apfel|(ä|ae)pfel|aprikose|kirsch|mandarine|ananas|pflaume|zwetschge|beere|frucht|n(u|ü)ss|mandel|rosine|dattel|feige|banane)/i],
+    ['fruit', /(obst|pfirsich|birne|apfel|(ä|ae)pfel|aprikose|kirsch|mandarin|orange|ananas|pflaume|zwetschge|mirabelle|beere|frucht|kompott|n(u|ü)ss|mandel|rosine|dattel|feige|banane|mango|papaya|kiwi|melone|traube|zitrone|limette|quitte|rhabarber|litschi|lychee|cranberr|holunder|physalis|maracuja)/i],
     ['veg', /(gem(ü|ue)se|bohne|erbse|linse|kichererbse|\bmais\b|karotte|m(ö|oe)hre|tomate|gurke|paprika|sauerkraut|rote bete|k(ü|ue)rbis|pilz|champignon|spargel|sellerie|zwiebel|spinat|kohl|peperoni|oliven)/i],
     ['fat', /(\b(ö|oe)l\b|olivenöl|rapsöl|sonnenblumenöl|butter(?!milch|keks)|margarine|schmalz|ghee|kokosfett)/i],
     ['dairy', /(milch|k(ä|ae)se|joghurt|jogurt|quark|sahne|kefir|skyr|pudding)/i],
@@ -539,20 +539,20 @@
     var res = { factor: null, days: days, groups: [], missing: [], src: BBK_SRC };
     if (need === null || !(need > 0)) return res;
     res.factor = need / BBK_KCAL * days / 10;
-    var have = {}, miss = {};
+    var have = {}, miss = {}, names = {}; res.other = [];
     active(st.items).forEach(function (it) {
       if (!(it.qty > EPS) || !kcalRelevant(F(it, 'category', ''))) return;
-      var fg = foodGroupOf(it).group; if (fg === 'other') return;
+      var fg = foodGroupOf(it).group; if (fg === 'other') { res.other.push(F(it, 'name', '')); return; }
       var usable = it.qty;
       if (!st.settings.countExpired) usable = round9(it.qty - itemStatus(it, st.settings, today).expiredQty);
       if (usable <= EPS) return;
       var co = contentOf(it);
       if (!co) { (miss[fg] || (miss[fg] = [])).push(F(it, 'name', '')); return; }
-      have[fg] = (have[fg] || 0) + usable * co.content;
+      have[fg] = (have[fg] || 0) + usable * co.content; (names[fg] || (names[fg] = [])).push(F(it, 'name', ''));
     });
     res.groups = FOOD_GROUPS.map(function (g) {
       var target = g[1] * res.factor, h = have[g[0]] || 0;
-      return { key: g[0], target: target, have: h, pct: target > 0 ? Math.round(h / target * 100) : null, missing: miss[g[0]] || [] };
+      return { key: g[0], target: target, have: h, pct: target > 0 ? Math.round(h / target * 100) : null, missing: miss[g[0]] || [], items: names[g[0]] || [] };
     });
     return res;
   }
@@ -1267,7 +1267,7 @@
       fg_protein: 'Fisch, Fleisch, Eier', fg_fat: 'Fette, Öle', fg_other: 'Sonstiges (zählt nicht)', f_foodGroup: 'Lebensmittelgruppe (Ausgewogenheit)', fg_auto: 'automatisch: {g}',
       hint_foodGroup: 'Für die Ausgewogenheits-Prüfung nach BBK. Bei Konserven, Fertiggerichten u. Ä. bei Bedarf selbst wählen.',
       bal_title: 'Ausgewogenheit', auto_short: 'automatisch', bal_ok: 'Alle Lebensmittelgruppen zu mindestens 80 % gedeckt.', bal_low: 'Zu wenig: {l}', bal_line: '{h} von {t} kg ({p} %)',
-      bal_noneed: 'Erst Personen mit kcal-Bedarf anlegen.', bal_missing: 'Ohne Inhaltsangabe, nicht mitgezählt: {n}', bal_basis: 'Ziel: {d} Tage für den Haushalt (Faktor {f} gegenüber 1 Person/10 Tage). Quelle: {s}. Gewicht aus „Inhalt je Einheit“, ml wie g gerechnet.', f_group: 'Gruppe (gemeinsamer Verbrauch)', group_none: 'keine', group_new: '+ Neue Gruppe …', group_new_label: 'Name der Gruppe',
+      bal_noneed: 'Erst Personen mit kcal-Bedarf anlegen.', bal_missing: 'Ohne Inhaltsangabe, nicht mitgezählt: {n}', bal_other: 'Keiner Gruppe zugeordnet (zählt nicht): {n}. Falls falsch: im Artikel unter „Bearbeiten“ die Lebensmittelgruppe wählen.', bal_basis: 'Ziel: {d} Tage für den Haushalt (Faktor {f} gegenüber 1 Person/10 Tage). Quelle: {s}. Gewicht aus „Inhalt je Einheit“, ml wie g gerechnet.', f_group: 'Gruppe (gemeinsamer Verbrauch)', group_none: 'keine', group_new: '+ Neue Gruppe …', group_new_label: 'Name der Gruppe',
       hint_group: 'Z. B. „Kakaopulver“ für Kaba und ein anderes Pulver: Verbrauch, Mindestbestand und üblicher Verbrauch gelten dann für alle zusammen – auch wenn ein Produkt ersetzt wird.',
       f_minStock_group: 'Mindestbestand der Gruppe {g}', f_use_group: 'Üblicher Verbrauch der Gruppe {g}', group_info: 'Gruppe „{g}“: {n} Produkte, zusammen {q}', group_mixed: 'Achtung: Die Produkte der Gruppe haben unterschiedliche Einheiten – Summen sind dann nur bedingt aussagekräftig.',
       group_pick_title: 'Welches Produkt?', next_step: 'Weiter', group_pick: 'Gekauft wurde', group_products: 'Produkte', f_shops: 'Laden (wo kaufen?)', f_shop_new: 'Weiterer Laden', hint_shop_new: 'Z. B. dm, Aldi, Lidl. Mehrere mit Komma trennen.',

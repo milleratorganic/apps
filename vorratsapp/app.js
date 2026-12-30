@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.14.0';
+  var APP_VERSION = '0.14.1';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -372,7 +372,9 @@
       return '<li><span class="bl">' + esc(t('fg_' + g.key).split(',')[0]) + '</span><span class="bt"><span class="bf' + (g.pct < 80 ? ' low' : '') + '" data-w="' + Math.min(100, g.pct) + '"></span></span><span class="bv">' + esc(g.pct + ' %') + '</span></li>'; }).join('') + '</ul>';
     return '<section class="card reach ' + (low.length ? 'warn' : 'ok') + '"><h2>' + esc(t('bal_title')) + '</h2><p>' + esc(head) + '</p>' +
       '<details class="more"><summary>' + esc(t('more_details')) + '</summary>' + rows +
-      '<ul class="sub">' + b.groups.map(function (g) { return '<li>' + esc(t('fg_' + g.key) + ': ' + t('bal_line', { h: kg(g.have), t: kg(g.target), p: g.pct })) + '</li>'; }).join('') + '</ul>' +
+      '<ul class="sub">' + b.groups.map(function (g) { return '<li>' + esc(t('fg_' + g.key) + ': ' + t('bal_line', { h: kg(g.have), t: kg(g.target), p: g.pct })) +
+        (g.items.length ? '<br><span class="muted small">' + esc(g.items.join(', ')) + '</span>' : '') + '</li>'; }).join('') + '</ul>' +
+      (b.other.length ? '<p class="muted small">' + esc(t('bal_other', { n: b.other.join(', ') })) + '</p>' : '') +
       (miss.length ? '<p class="muted small">' + esc(t('bal_missing', { n: miss.join(', ') })) + '</p>' : '') +
       '<p class="muted small">' + esc(t('bal_basis', { d: b.days, f: nf1.format(Math.round(b.factor * 10) / 10), s: b.src })) + '</p></details></section>';
   }

@@ -1,5 +1,15 @@
 [
  {
+  "version": "1.5.0",
+  "date": "2026-12-30",
+  "changes": [
+   "Schnell backen sagt dir, wann der Starter raus muss, und legt die Nacht in eine Ruhezeit.",
+   "Passt der Kühlschrank zeitlich nicht, plant die App warm.",
+   "Nachtruhe einstellbar (voreingestellt 22:00 bis 6:00).",
+   "Startknopf mit Timer und Stoppuhr; dein Vorgang steht oben auf der Startseite."
+  ]
+ },
+ {
   "version": "1.4.0",
   "date": "2026-12-30",
   "changes": [

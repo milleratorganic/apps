@@ -1,6 +1,6 @@
 /* Service Worker: App offline vorhalten. Neue Versionen werden im Hintergrund geladen und erst nach Freigabe durch die App ausgeliefert (update.js). */
 var PREFIX = 'bakemind-';
-var CACHE = PREFIX + 'v1.4.0';
+var CACHE = PREFIX + 'v1.5.0';
 var ASSETS = ['./', 'index.html', 'update.js', 'changes.json', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 var LAZY = [];
 

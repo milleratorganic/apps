@@ -113,7 +113,7 @@ input[type=time]{-webkit-appearance:none;appearance:none;width:100%;min-width:0;
 <div id="modal" hidden></div>
 <div id="toast" role="status" hidden></div>
 <script>
-const APP_VERSION = "1.4.0";
+const APP_VERSION = "1.5.0";
 const BRAND = {"id": "bakemind", "storageId": "bakemind", "appName": "BakeMind", "description": "BakeMind ist eine deutschsprachige Sauerteig-App mit Rezeptversionen, Backplanung, Timern, Starterverwaltung und Backprotokoll.", "manufacturer": {"name": "", "about": "", "contact": "", "shopUrl": "", "legal": ""}, "modules": ["sourdough", "pizza"], "personalSeed": true};
 const CATALOG = {"recipes": [], "products": [], "guides": []};
 const MODULE_LIST = [{"id": "sourdough", "name": "Sauerteig und Brot", "status": "active"}, {"id": "pizza", "name": "Pizza und Semmeln", "status": "active", "sharedWith": "sourdough"}, {"id": "kombucha", "name": "Kombucha", "status": "planned"}, {"id": "milkkefir", "name": "Milchkefir", "status": "planned"}, {"id": "waterkefir", "name": "Wasserkefir", "status": "planned"}, {"id": "tempeh", "name": "Tempeh", "status": "planned"}, {"id": "miso", "name": "Miso", "status": "planned"}, {"id": "koji", "name": "Koji", "status": "planned"}, {"id": "yogurt", "name": "Joghurt", "status": "planned"}, {"id": "vegetables", "name": "Fermentiertes Gemüse", "status": "planned"}, {"id": "custom", "name": "Eigene Fermentationsprodukte", "status": "planned"}];
@@ -1109,7 +1109,7 @@ const App = (() => {
   function stepButtons(b, s) {
     const a = `${b.id}|${s.id}`;
     return `<div class="grid2">
-      ${btn(t('✓ Schritt abgeschlossen'), 'done', a, 'primary wide')}
+      ${btn(s.key === 'feed' ? t('✓ Starter hat sich verdoppelt') : t('✓ Schritt abgeschlossen'), 'done', a, 'primary wide')}
       ${btn(t('Noch nicht bereit'), 'notready', a, 'wide')}
       ${[15, 30, 60].map((m) => btn(`+${m} min`, 'ext', `${a}|${m}`)).join('')}
       ${btn(t('Individuell'), 'extx', a)}
@@ -1145,8 +1145,10 @@ const App = (() => {
       ${!p ? `<div class="chips">${s.temp ? `<span class="chip">${t('Soll')} ${esc(s.temp)} °C</span>` : ''}${s.actTemp ? `<span class="chip">${t('Ist')} ${esc(s.actTemp)} °C</span>` : ''}</div>` : ''}
       ${p ? `<div class="chips">${[p.temp && p.temp + ' °C', p.heat, p.rack && t('Höhe') + ' ' + p.rack, p.vessel, p.lid ? t('mit Deckel') : t('ohne Deckel'), p.steam && t('Dampf') + ': ' + p.steam, p.core && t('Kern') + ' ' + p.core + ' °C'].filter(Boolean).map((x) => `<span class="chip">${esc(x)}</span>`).join('')}</div>` : ''}
       ${s.learn || s.role === 'bake' ? `<p class="muted small">${t('Zeit ist nur ein Anhalt – prüfe Teig bzw. Gebäck selbst.')}</p>` : ''}
+      ${b.status === 'running' && !b.hold && tm.start <= now ? `<p>${t('Läuft seit')} <b>${since(s.actStart || tm.start)}</b></p>` : ''}
       ${holdBanner(b)}
-      ${stepButtons(b, s)}`, 'focus');
+      ${b.status === 'planned' ? btn(startLabel(b), 'start', b.id, 'primary wide') + btn('📅 ' + t('Alarme in den Kalender'), 'ics', b.id, 'wide') : stepButtons(b, s)}
+      ${view.page === 'start' ? btn(t('Ganzen Ablauf ansehen'), 'open', b.id, 'wide') : ''}`, 'focus');
   }
 
   const act = {}; // Klick-Aktionen (data-act)
@@ -1164,7 +1166,8 @@ const App = (() => {
     const best = bakes().filter((b) => num(b.rating?.total) > 0).sort((a, b) => num(b.rating.total) - num(a.rating.total)).slice(0, 3);
     const simple = !settings().detail;
     return `
-    ${next[0] ? `<div class="eyebrow">${t('Nächster Arbeitsschritt')}</div>` + currentCard(next[0].b, next[0].s, next[0].tm)
+    ${settings().quick?.on === today() ? btn('↩ ' + t('Schnell-Plan weiter bearbeiten (noch nicht übernommen)'), 'quick', '', 'wide') : ''}
+    ${next[0] ? `<div class="eyebrow">${t('Dein Backvorgang')}</div>` + currentCard(next[0].b, next[0].s, next[0].tm)
       : card(`<h3>${t('Was möchtest du tun?')}</h3>${btn('⚡ ' + t('Schnell backen'), 'quick', '', 'primary wide')}${btn(t('Genau planen'), 'newBake', '', 'wide')}`, 'focus')}
     ${next[0] ? btn('⚡ ' + t('Schnell backen'), 'quick', '', 'wide') + btn(t('Genau planen'), 'newBake', '', 'wide') : ''}
     ${levains().filter((l) => l.stage !== 'done').map(levainCard).join('')}
@@ -1366,6 +1369,7 @@ const App = (() => {
     if (quick) draft.pieces = next;
     else draft.data = withPieces(draft.data, next);
     keepOpen();
+    if (quick) keepQuick();
   };
 
   // ---- Schnell backen: Was, welcher Tag, wann fertig -> Ablauf ----
@@ -1378,7 +1382,38 @@ const App = (() => {
     return d.getTime();
   };
   // Plan für die Auswahl; kürzt bei Zeitmangel die Gare im Kühlschrank.
-  function quickPlan(q) {
+  // In der Nachtruhe soll niemand etwas tun müssen: Ruhezeiten so wählen, dass die Nacht hineinfällt.
+  const quiet = () => ({ from: '22:00', to: '06:00', ...settings().night });
+  const minOfDay = (hhmm) => { const [h, m] = hhmm.split(':').map(Number); return h * 60 + m; };
+  const isNight = (ms) => {
+    const d = new Date(ms), m = d.getHours() * 60 + d.getMinutes(), a = minOfDay(quiet().from), z = minOfDay(quiet().to);
+    return a > z ? m >= a || m < z : m >= a && m < z;
+  };
+  const nightCard = () => card(`<b>${t('Nachtruhe')}</b><p class="small">${t('In dieser Zeit plant „Schnell backen“ keine Arbeit ein.')}</p><div class="grid2">${['from', 'to'].map((k) => `<label class="field"><span>${k === 'from' ? t('von') : t('bis')}</span><input type="time" data-night="${k}" value="${esc(quiet()[k])}"></label>`).join('')}</div>`);
+  const nightSteps = (p) => p.steps.filter((s) => isNight(s.planStart)).sort((a, b) => a.planStart - b.planStart);
+  function tunePlan(dr) {
+    const base = planSteps(dr);
+    if (!base) return null;
+    const durOf = (key) => num(base.steps.find((s) => s.key === key)?.dur);
+    const range = (from, to) => Array.from({ length: Math.floor((to - from) / 30) + 1 }, (_, i) => from + i * 30);
+    const feed = durOf('feed'), cold = durOf('cold');
+    const feeds = !feed ? [null] : dr.exp?.feed ? [feed] : range(dr.warm ? 300 : 360, 600);
+    const rests = dr.warm && durOf('bulk') ? range(240, 420) : cold ? [0, ...range(60, cold)] : [null];
+    const key = dr.warm ? 'bulk' : 'cold';
+    let best = null;
+    for (const f of feeds)
+      for (const r of rests) {
+        const tune = { ...(f != null ? { feed: f } : {}), ...(r != null ? { [key]: r } : {}) };
+        const p = planSteps({ ...dr, tune });
+        const late = p.first < Date.now() - 2 * MIN;
+        const night = nightSteps(p).length;
+        const off = Math.abs((f ?? feed) - feed) / 60 + (r == null ? 0 : dr.warm ? Math.abs(r - 360) / 30 : (cold - r) / 120);
+        const score = (late ? 1e6 : 0) + night * 1000 + off;
+        if (!best || score < best.score) best = { score, p, tune, late, night, cold: dr.warm ? 0 : r || 0, hadCold: cold };
+      }
+    return best;
+  }
+  function quickBase(q, target) {
     const tpl = q.pick.startsWith('t:') && Modules.get().templates.find((x) => 't:' + x.id === q.pick);
     const rec = !tpl && Store.get(q.pick);
     const v = rec && latestVersion(rec.id);
@@ -1386,23 +1421,45 @@ const App = (() => {
     let data = tpl ? { ...Modules.get().defaultData(), ...Core.clone(tpl.data), starterId: starters()[0]?.id || '' } : versionData(v);
     if (q.pieces) data = withPieces(data, q.pieces);
     if (tpl) data.steps = Process.resolve(data.steps, Modules.get().process);
-    const dr = { recipeId: rec ? rec.id : null, versionId: v ? v.id : null, anchor: 'done', target: localInput(quickTarget(q)), data, warm: q.warm, starterOut: q.starterOut };
+    const dr = { recipeId: rec ? rec.id : null, versionId: v ? v.id : null, anchor: 'done', target: localInput(target), data, starterOut: q.starterOut };
     applyExperience(dr);
-    let p = planSteps(dr);
-    let cut = null;
-    const cold = dr.data.steps.find((s) => s.key === 'cold');
-    if (p && cold && !dr.warm && p.first < Date.now()) {
-      const had = num(p.steps.find((s) => s.key === 'cold')?.dur);
-      const left = Math.max(0, Math.floor((had - (Date.now() - p.first) / MIN - 10) / 15) * 15);
-      if (left >= 60) Object.assign(cold, { min: left, pinned: true });
-      else dr.data.steps = dr.data.steps.filter((s) => s.key !== 'cold');
-      cut = { had, left: left >= 60 ? left : 0 };
-      p = planSteps(dr);
-    }
-    return p && { dr, p, tpl, cut, category: tpl ? tpl.category : rec.category };
+    return { dr, tpl, category: tpl ? tpl.category : rec.category };
   }
+  const clean = (x) => x && !x.late && !x.night;
+  // Kühlschrank und warm durchrechnen; ohne eigene Wahl die passende Variante nehmen.
+  function quickPlan(q, target = quickTarget(q)) {
+    const b = quickBase(q, target);
+    if (!b) return null;
+    const hasCold = b.dr.data.steps.some((s) => s.key === 'cold');
+    const cold = tunePlan({ ...b.dr, warm: false });
+    if (!cold) return null;
+    const warm = hasCold ? tunePlan({ ...b.dr, warm: true }) : null;
+    const coldFine = clean(cold) && (!hasCold || cold.cold >= 360);
+    const useWarm = !!warm && (q.warm ?? (!coldFine && (clean(warm) || (cold.late && !warm.late))));
+    const x = useWarm ? warm : cold;
+    Object.assign(b.dr, { warm: useWarm, tune: x.tune });
+    return { ...b, p: x.p, x, cold, warm, hasCold };
+  }
+  // Nächste Fertig-Zeit, die ohne Nachtschicht klappt (in ganzen Stunden, bis 3 Tage).
+  function nextGood(q) {
+    for (let k = 1; k <= 72; k++) {
+      const at = quickTarget(q) + k * 3600000;
+      const h = new Date(at).getHours();
+      if (h < 9 || h > 20) continue;
+      const r = quickPlan(q, at);
+      if (r && clean(r.x)) return at;
+    }
+    return null;
+  }
+  const dayWord = (ms) => {
+    const n = Math.round((new Date(ms).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
+    return DAYS()[n] ? DAYS()[n].toLowerCase() : fmt(ms, { weekday: 'long' });
+  };
+  // Auswahl merken, damit man nach dem Verlassen der App weitermachen kann.
+  const today = () => new Date().toDateString();
+  const keepQuick = () => Store.put({ ...settings(), quick: draft?.pick ? { ...Core.clone(draft), on: today() } : null });
   pages.quick = () => {
-    if (!draft) draft = { pick: '', day: 1, time: '18:00' };
+    if (!draft) draft = settings().quick?.on === today() ? Core.clone(settings().quick) : { pick: '', day: 1, time: '18:00' };
     const own = recipes().map((r) => [r.id, r.name]);
     const base = Modules.get().templates.filter((x) => !own.some(([, n]) => n === x.name)).map((x) => ['t:' + x.id, x.name]);
     const list = (items) => `<div class="choices">${items.map(([k, n]) => btn(n, 'quickPick', k, 'small' + (draft.pick === k ? ' on' : ''))).join('')}</div>`;
@@ -1410,26 +1467,41 @@ const App = (() => {
     let out = '';
     if (q) {
       const steps = [...q.p.steps].sort((a, b) => a.planStart - b.planStart);
-      const late = q.p.first < Date.now() - MIN;
-      const night = steps.filter((s) => !['cold', 'feed'].includes(s.key) && !s.lead && new Date(s.planStart).getHours() < 6 || new Date(s.planStart).getHours() >= 23);
+      const { x } = q;
+      const first = steps[0];
+      const good = clean(x) ? null : nextGood(draft);
+      const todo = first.key === 'fridge_out' ? t('den Starter aus dem Kühlschrank holen') : first.key === 'feed' ? t('den Starter füttern') : first.title;
+      const why = !q.hasCold ? '' : q.dr.warm
+        ? (clean(q.cold) && q.cold.cold >= 360 ? '' : t('Mit Kühlschrank klappt es bis dahin nicht gut, deshalb ruht der Teig warm (23–25 °C).'))
+        : x.cold < x.hadCold ? t('Der Teig ruht {n} im Kühlschrank statt {m}.', { n: durText(x.cold), m: durText(x.hadCold) }) : '';
       out = `${amountCard(q.category, q.dr.data, '3. Wie viel?')}${optionsCard(q.dr)}${h(t('Das musst du tun'))}
-        ${!late && night.length ? `<div class="banner warnbox">${t('Achtung: Einige Schritte liegen nachts (ab {t}). Probiere eine spätere Fertig-Zeit oder „Übermorgen“.', { t: when(night[0].planStart) })}</div>` : ''}
-        ${late ? `<div class="banner warnbox">${t('Das reicht zeitlich nicht. Frühestens fertig: {t}. Wähle eine spätere Zeit.', { t: when(Date.now() + (quickTarget(draft) - q.p.first)) })}</div>`
-          : q.cut ? `<div class="banner">${q.cut.left ? t('Damit es klappt, ruht der Teig im Kühlschrank nur {n} statt {m}.', { n: durText(q.cut.left), m: durText(q.cut.had) }) : t('Damit es klappt, entfällt die Ruhe im Kühlschrank.')} ${t('Der Geschmack wird etwas milder.')}</div>` : ''}
+        ${x.late ? card(`<h3>${t('Bis dahin reicht die Zeit nicht')}</h3>`, 'focus') : card(`<h3>${t('Bitte {d} um {u} Uhr {w}.', { d: dayWord(first.planStart), u: clock(first.planStart), w: todo })}</h3>${why ? `<p class="small">${esc(why)}</p>` : ''}
+          ${btn(t('Plan übernehmen'), 'quickSave', '', 'primary wide')}${btn(first.key === 'fridge_out' ? t('Starter ist jetzt draußen – Timer starten') : t('Jetzt anfangen – Timer starten'), 'quickNow', '', 'wide')}`, 'focus')}
+        ${!x.late && x.night ? `<div class="banner warnbox">${t('Achtung: Einige Schritte liegen nachts (ab {t}).', { t: when(nightSteps(q.p)[0].planStart) })}</div>` : ''}
+        ${good ? `<div class="banner">${t('Ohne Nachtschicht klappt es, wenn es {d} um {u} Uhr fertig ist.', { d: dayWord(good), u: clock(good) })} ${btn(t('Diese Zeit nehmen'), 'quickAt', String(good), 'small')}</div>` : ''}
         ${card(steps.map((s) => `<div class="row"><span class="time">${when(s.planStart)}</span><span>${esc(s.title)}${s.dur > 0 ? `<small>${durText(s.dur)}</small>` : ''}</span></div>`).join(''))}
-        ${card(`<b>${t('Das brauchst du')}</b>${table(ingredientRows(q.dr.data))}<p class="small">${esc(piecesText(q.dr.data))}</p>`)}
-        ${late ? '' : btn(t('Plan übernehmen'), 'quickSave', '', 'primary wide')}`;
+        ${card(`<b>${t('Das brauchst du')}</b>${table(ingredientRows(q.dr.data))}<p class="small">${esc(piecesText(q.dr.data))}</p>`)}`;
     }
     return `${h(t('Schnell backen'), btn('‹', 'nav', 'start', 'icon'))}
       ${card(`<b>${t('1. Was?')}</b>${list(own)}${base.length ? `<p class="muted small">${t('Grundrezepte')}</p>${list(base)}` : ''}`)}
       ${card(`<b>${t('2. Wann soll es fertig sein?')}</b><div class="seg">${DAYS().map((n, i) => btn(n, 'quickDay', String(i), draft.day === i ? 'on' : '')).join('')}</div>
         <form id="form">${field('Uhrzeit', 'time', draft.time, 'time', 'data-reload="quick"')}</form>`)}
-      ${out}`;
+      ${out}
+      <details><summary>${t('Nachtruhe')}: ${esc(quiet().from)}–${esc(quiet().to)}</summary>${nightCard()}</details>`;
   };
   act.quick = () => go('quick');
-  act.quickPick = (k) => { draft.pick = k; delete draft.pieces; keepOpen(); };
-  act.quickDay = (i) => { draft.day = num(i); keepOpen(); };
-  act.quickSave = () => {
+  act.quickPick = (k) => { draft.pick = k; delete draft.pieces; delete draft.warm; keepOpen(); keepQuick(); };
+  act.quickDay = (i) => { draft.day = num(i); delete draft.warm; keepOpen(); keepQuick(); };
+  act.quickAt = (ms) => {
+    const at = num(ms);
+    draft.day = Math.round((new Date(at).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
+    draft.time = clock(at).slice(0, 5);
+    delete draft.warm;
+    keepOpen();
+    keepQuick();
+  };
+  act.quickNow = () => act.quickSave(true);
+  act.quickSave = (now) => {
     const q = quickPlan(draft);
     if (!q) return toast(t('Zeitpunkt fehlt.'));
     if (q.tpl) {
@@ -1439,8 +1511,10 @@ const App = (() => {
       Object.assign(q.dr, { recipeId: r.id, versionId: v.id });
     }
     const b = createBake(q.dr, Date.now(), false);
+    Store.put({ ...settings(), quick: null });
     go('bake', { id: b.id });
-    toast(t('Gespeichert. Für Erinnerungen: „Alarme in den Kalender“.'));
+    if (now === true) return act.start(b.id);
+    toast(t('Gespeichert. Du findest den Vorgang ganz oben auf der Startseite.'));
   };
 
   // ---- Backplanung ----
@@ -1498,7 +1572,12 @@ const App = (() => {
   const planSteps = (dr) => {
     const f = feedInfo(dr.data);
     // Starter kommt in der Regel aus dem Kühlschrank und muss erst warm werden.
-    const data = dr.warm ? warmData(dr) : dr.data;
+    let data = dr.warm ? warmData(dr) : dr.data;
+    if (dr.tune) {
+      data = Core.clone(data);
+      data.steps = data.steps.filter((s) => !(s.key in dr.tune && !dr.tune[s.key]));
+      for (const s of data.steps) if (s.key in dr.tune) Object.assign(s, { min: dr.tune[s.key], pinned: true }, s.key === 'feed' && dr.tune.feed >= 480 ? { temp: '21–23' } : {});
+    }
     const steps = modOf(dr.recipeId).buildSteps(data, dr.exp, f?.plan?.stages.length || 1, { cultureCold: !dr.starterOut });
     const target = new Date(dr.target).getTime();
     if (!steps.length || !Number.isFinite(target)) return null;
@@ -1522,7 +1601,7 @@ const App = (() => {
     return card(row('Wo ist dein Starter?', 'starterOut', 'Im Kühlschrank', 'Schon draußen') +
       (dr.data.steps.some((s) => s.key === 'cold') ? row('Wo soll der Teig ruhen?', 'warm', 'Kühlschrank (mehr Geschmack)', 'Warm, 23–25 °C (schneller)') : ''));
   }
-  act.opt = (a) => { const [key, v] = a.split('|'); draft[key] = v === '1'; keepOpen(); };
+  act.opt = (a) => { const [key, v] = a.split('|'); draft[key] = v === '1'; keepOpen(); if (view.page === 'quick') keepQuick(); };
   const ovenConflict = (steps) => {
     const bake = steps.filter((s) => s.role === 'bake');
     return bake.some((a) => bake.some((b) => a.track !== b.track && a.planStart < b.planEnd && b.planStart < a.planEnd && num(a.phase.temp) !== num(b.phase.temp)));
@@ -1619,7 +1698,6 @@ const App = (() => {
     return `${h(b.name, btn('‹', 'nav', 'bakes', 'icon'))}
     <p class="muted">${statusText(b)}${live ? ` · ${t('Ofen')} ${when(ovenStart(b))} · ${t('ausgekühlt')} ${when(Math.max(...list.map((s) => tm[s.id].end)))}` : ''}</p>
     ${live && piecesText(b.data) ? `<p class="small"><b>${esc(piecesText(b.data))}</b></p>` : ''}
-    ${b.status === 'planned' ? btn(t('▶ Vorgang starten'), 'start', b.id, 'primary wide') : ''}
     ${live ? lessons(b.recipeId) : ''}
     ${cur.map((s) => currentCard(b, s, tm[s.id])).join('')}
     ${live ? card(`<b>${t('Erinnerung bei gesperrtem iPhone')}</b><p class="small">${t('Die App selbst kann nicht klingeln, wenn sie geschlossen ist. Übernimm die Termine in den iPhone-Kalender – nach Zeitänderungen erneut.')}</p>${btn(t('📅 Alarme in den Kalender'), 'ics', b.id, 'wide primary')}`) : ''}
@@ -1815,7 +1893,7 @@ const App = (() => {
     if (own.length) return h(t('Sauerteig für diesen Versuch')) + own.map(levainCard).join('');
     const sid = b.data.starterId || starters()[0]?.id;
     if (!sid) return '';
-    return h(t('Sauerteig für diesen Versuch')) + (live ? levainButtons(sid, b.id) : btn(t('Ansatz nachtragen'), 'levainNote', b.id, 'wide'));
+    return h(t('Sauerteig für diesen Versuch')) + btn(t('Mengen vom Ansatz eintragen'), 'levainNote', b.id, 'wide');
   }
 
   // ---- Starter-Helfer ----
@@ -1899,6 +1977,7 @@ const App = (() => {
       ${btn(t('Backhistorie als CSV'), 'csv', '', 'wide')}`)}
     ${card(`<h3>${t('Module')}</h3>${MODULE_LIST.map((m) => `<div class="row"><span>${esc(m.name)}</span><span class="chip">${m.status === 'active' && BRAND.modules.includes(m.id) ? t('aktiv') : t('vorbereitet')}</span></div>`).join('')}`)}
     ${manufacturerCard()}
+    ${nightCard()}
     ${window.AppUpdate ? card(`<h3>${t('Updates')}</h3><div id="updSettings"></div>`) : ''}
     <p class="muted small">${esc(BRAND.appName)} · ${t('Version')} ${esc(APP_VERSION)}</p>
     ${card(`<h3>${t('Grenzen')}</h3><ul class="small"><li>${t('Keine Push-Mitteilungen: Alarme laufen über den Kalender-Export. Ton in der App nur, solange sie sichtbar ist.')}</li><li>${t('Kalendertermine ändern sich nicht von selbst. Nach Planänderungen alte Termine löschen und neu übernehmen (eigener Kalender „{app}“ empfohlen).', { app: esc(BRAND.appName) })}</li><li>${t('Reifezustand bestätigst immer du – kein Timer schließt einen Schritt ab.')}</li></ul>`)}`;
@@ -2043,7 +2122,7 @@ const App = (() => {
     }
     if (!draft) return;
     if (el.dataset.reload === 'quick') {
-      if (e.type === 'change' && val) { draft.time = val; keepOpen(); }
+      if (e.type === 'change' && val) { draft.time = val; delete draft.warm; keepOpen(); keepQuick(); }
       return;
     }
     if (el.dataset.reload === 'recipe' && e.type === 'change') {
@@ -2234,7 +2313,18 @@ const App = (() => {
       fn(b, b.steps.find((s) => s.id === sid), extra);
     });
   };
-  act.start = (id) => change(id, begin);
+  act.start = async (id) => {
+    const b = Store.get(id);
+    const tm = Core.schedule(b.steps, b.base, null);
+    const early = Math.min(...b.steps.map((s) => tm[s.id].start)) - Date.now();
+    if (early > 60 * MIN) {
+      const end = Math.max(...b.steps.map((s) => tm[s.id].end)) - early;
+      if (!(await ask(t('Dein Plan beginnt erst {a}. Startest du jetzt, ist alles schon {b} fertig.', { a: when(Date.now() + early), b: when(end) }), [[t('Trotzdem jetzt starten'), true, 'primary'], [t('Beim Plan bleiben'), null]]))) return;
+    }
+    change(id, begin);
+    toast(t('Timer läuft.'));
+  };
+  const startLabel = (b) => (b.steps.find((s) => s.status === 'open')?.key === 'fridge_out' ? t('▶ Starter ist draußen – Timer starten') : t('▶ Jetzt anfangen – Timer starten'));
   act.done = async (a) => {
     const [bid, sid] = a.split('|');
     const step = Store.get(bid).steps.find((x) => x.id === sid);
@@ -2244,8 +2334,19 @@ const App = (() => {
       if (!answer) return;
       if (answer === 'no') return act.ext(`${a}|${d.extend || 30}`);
     }
-    onStep(a, (b, s) => Core.completeStep(b, s.id, Date.now()));
+    onStep(a, (b, s) => {
+      Core.completeStep(b, s.id, Date.now());
+      if (s.key === 'feed') learnRise(b, s);
+    });
   };
+  // Aufgehzeit aus dem Vorgang ins Starterprotokoll übernehmen.
+  function learnRise(b, s) {
+    const starter = Store.get(b.data.starterId) || starters()[0];
+    const hours = (s.actEnd - s.actStart) / 3600000;
+    if (!starter || !(hours >= 2 && hours <= 24)) return;
+    starter.log = [...starter.log, { id: Core.uid(), at: s.actEnd, type: 'observe', peakHours: Math.round(hours * 100) / 100, risePct: 100 }].slice(-300);
+    Store.put(starter);
+  }
   act.temp = async (a) => {
     const [bid, sid] = a.split('|');
     const v = await ask(t('Gemessene Temperatur in °C'), [['OK', 'input', 'primary'], [t('Abbrechen'), null]], { type: 'text' });
@@ -2571,6 +2672,10 @@ const App = (() => {
   async function onChange(e) {
     const el = e.target;
     if (el.dataset.cmp) return el.checked ? compare.add(el.dataset.cmp) : compare.delete(el.dataset.cmp);
+    if (el.dataset.night) {
+      if (el.value) Store.put({ ...settings(), night: { ...quiet(), [el.dataset.night]: el.value } });
+      return keepOpen();
+    }
     if (el.hasAttribute('data-lang')) { Store.put({ ...settings(), lang: el.value }); return render(); }
     if (el.hasAttribute('data-import') && el.files[0]) return importBackup(el.files[0]);
     if (el.dataset.photo && el.files[0]) {

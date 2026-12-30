@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.14.4",
+  "date": "2026-12-30",
+  "changes": [
+   "Läden zum Antippen: Aldi, Lidl, Rewe, Edeka, Kaufland, Netto, Penny, Norma, dm, Rossmann und Müller sind vorgegeben; eigene Läden einmal eintippen, danach stehen sie zur Auswahl (zuletzt genutzte zuerst)."
+  ]
+ },
+ {
   "version": "0.14.3",
   "date": "2026-12-30",
   "changes": [

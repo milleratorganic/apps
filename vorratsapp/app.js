@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.14.3';
+  var APP_VERSION = '0.14.4';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -545,6 +545,7 @@
       '<dt>' + esc(t('f_barcode')) + '</dt><dd>' + (F(it, 'barcode', null) ? esc(F(it, 'barcode')) : '<span class="muted">–</span>') + '</dd>' +
       '<dt>' + esc(t('liter_label')) + '</dt><dd>' + v(C.literPerUnit(it)) + (F(it, 'liter', null) === null && C.literPerUnit(it) !== null ? ' <span class="muted small">(' + esc(t('liter_derived')) + ')</span>' : '') + '</dd>' +
       '<dt>' + esc(t('f_foodGroup').split(' (')[0]) + '</dt><dd>' + esc(t('fg_' + C.foodGroupOf(it).group)) + (C.foodGroupOf(it).auto ? ' <span class="muted small">(' + esc(t('auto_short')) + ')</span>' : '') + '</dd>' +
+      ((F(it, 'shops', null) || []).length ? '<dt>' + esc(t('shops_label')) + '</dt><dd>' + esc(F(it, 'shops').join(', ')) + '</dd>' : '') +
       groupFacts(it) + '<dt>' + esc(t('min_label')) + '</dt><dd>' + v(C.groupOfItem(state, it) ? F(C.groupOfItem(state, it), 'minStock', null) : F(it, 'minStock', null)) + '</dd>' + usageFacts(it) + '</dl></section>' +
       '<div class="btnrow"><button class="btn primary" data-act="book" data-kind="in" data-iid="' + esc(iid) + '">+ ' + esc(t('b_in')) + '</button>' +
       '<button class="btn primary" data-act="book" data-kind="out" data-iid="' + esc(iid) + '">− ' + esc(t('b_out')) + '</button>' +
@@ -1224,17 +1225,29 @@
 
   // Läden: bekannte als Ankreuzfelder (zuletzt genutzte zuerst), dazu Feld für neue
   function groupsByUse() { return byRecent(activeSorted(state.groups), function (gr) { return gr.id; }, lastUse(function (o) { return o.type === 'item.upsert' && o.data && o.data.gid; })); }
+  // Gängige Läden sind vorgegeben, damit nichts getippt werden muss; eigene kommen dazu. Zuletzt genutzte zuerst.
+  var DEFAULT_SHOPS = ['Aldi', 'Lidl', 'Rewe', 'Edeka', 'Kaufland', 'Netto', 'Penny', 'Norma', 'dm', 'Rossmann', 'Müller'];
+  function knownShops() {
+    var out = C.allShops(state).slice(), seen = {};
+    out.forEach(function (n) { seen[n.toLowerCase()] = 1; });
+    DEFAULT_SHOPS.forEach(function (n) { if (!seen[n.toLowerCase()]) out.push(n); });
+    return out;
+  }
   function shopsByUse() { return byRecent(C.allShops(state), function (n) { return n.toLowerCase(); }, lastUse(function (o) { var sh = o.data && o.data.shops; return sh && sh.length ? sh[sh.length - 1].toLowerCase() : null; })); }
+  function shopChoices() { // genutzte (zuletzt genutzte zuerst), dann die übrigen Vorgaben
+    var used = shopsByUse(), seen = {}; used.forEach(function (n) { seen[n.toLowerCase()] = 1; });
+    return used.concat(DEFAULT_SHOPS.filter(function (n) { return !seen[n.toLowerCase()]; }));
+  }
   function shopsField(cur) {
     cur = (cur || []).map(function (x) { return x.toLowerCase(); });
-    var known = shopsByUse();
+    var known = shopChoices();
     return '<fieldset class="field shops"><legend>' + esc(t('f_shops')) + '</legend>' +
       (known.length ? '<div class="chips">' + known.map(function (n, i) {
         return '<label class="chip"><input type="checkbox" name="shopk" value="' + esc(n) + '"' + (cur.indexOf(n.toLowerCase()) >= 0 ? ' checked' : '') + '> ' + esc(n) + '</label>'; }).join('') + '</div>' : '') +
       field({ name: 'shopNew', label: t('f_shop_new'), hint: t('hint_shop_new') }) + '</fieldset>';
   }
   function readShops(f) {
-    var known = C.allShops(state), out = [], seen = {};
+    var known = knownShops(), out = [], seen = {};
     f.querySelectorAll('input[name=shopk]:checked').forEach(function (c) { out.push(c.value); });
     String(val(f, 'shopNew') || '').split(',').forEach(function (n) {
       n = n.trim().replace(/\s+/g, ' '); if (!n) return;

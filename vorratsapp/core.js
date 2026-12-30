@@ -88,7 +88,7 @@
   function isUnit(v) { return v === null || v === 'g' || v === 'ml'; }
   // Läden: Liste von Namen (z. B. ["dm", "Aldi"]), höchstens 10
   function isShops(v) { return v === null || (Array.isArray(v) && v.length <= 10 && v.every(function (x) { return isStr(x, 60) && x.trim() !== ''; })); }
-  function isCUnit(v) { return isUnit(v) || v === 'kg' || v === 'l'; } // Inhalt auch in kg/l
+  function isCUnit(v) { return isUnit(v) || v === 'kg' || v === 'l' || v === 'stk'; } // Inhalt auch in kg/l/Stück // Inhalt auch in kg/l
   var SETTING_RULES = {
     targetDays: function (v) { return v === null || (Number.isInteger(v) && v >= 1 && v <= 3650); },
     targetDaysWater: function (v) { return v === null || (Number.isInteger(v) && v >= 1 && v <= 3650); },
@@ -295,6 +295,7 @@
   var MEASURE_UNITS = { g: [1, 'g'], gramm: [1, 'g'], kg: [1000, 'g'], kilogramm: [1000, 'g'], ml: [1, 'ml'], milliliter: [1, 'ml'], l: [1000, 'ml'], liter: [1000, 'ml'], ltr: [1000, 'ml'] };
   function contentOf(it) {
     var c = F(it, 'content', null), cu = F(it, 'contentUnit', null);
+    if (c !== null && cu === 'stk') return null; // Stückzahl: kein Gewicht/Volumen (kcal dann je Einheit angeben)
     if (c !== null && cu) return cu === 'kg' ? { content: round9(c * 1000), unit: 'g', from: 'content' } : cu === 'l' ? { content: round9(c * 1000), unit: 'ml', from: 'content' } : { content: c, unit: cu, from: 'content' };
     var m = MEASURE_UNITS[String(F(it, 'unit', '')).trim().toLowerCase()];
     return m ? { content: m[0], unit: m[1], from: 'unit' } : null;
@@ -1253,7 +1254,7 @@
       no_tasks: 'Keine Aufgaben. Z. B. „Reinigen“ alle 12 Monate oder „Wasser tauschen“ alle 6 Monate.', tasks_hint: 'Intervalle selbst festlegen.',
       confirm_delete_task: 'Aufgabe „{name}“ löschen?', task_hist: 'erledigt am {d}', tasks_due: '{n} fällig',
       w_taskOverdue: 'überfällig seit {n} Tagen', w_taskSoon: 'fällig in {n} Tagen', w_taskUnknown: 'Datum der letzten Erledigung eintragen',
-      f_content: 'Inhalt je Einheit', f_contentUnit: 'Maß', supply_mass: '{p}{v}', supply_min: 'mind. ', energy: 'Energie', f_kcal100: 'kcal je 100', f_basis: 'Bezug', per100g: 'je 100 g', per100ml: 'je 100 ml',
+      f_content: 'Inhalt je Einheit', f_contentUnit: 'Maß', kcal_stk_hint: 'Bei Inhalt in Stück lässt sich „kcal je 100 g“ nicht umrechnen – bitte kcal je Einheit eintragen.', supply_mass: '{p}{v}', supply_min: 'mind. ', energy: 'Energie', f_kcal100: 'kcal je 100', f_basis: 'Bezug', per100g: 'je 100 g', per100ml: 'je 100 ml',
       f_kcal_override: 'kcal je Einheit festlegen (optional)', hint_kcal_override: 'Nur ausfüllen, wenn der Wert abweichend festgelegt werden soll. Leer = aus Inhalt berechnet.',
       hint_bls: 'Beim Tippen werden Lebensmittel aus dem Bundeslebensmittelschlüssel vorgeschlagen.', bls_pick: 'Standardwert übernehmen (BLS 4.0, je 100 g):',
       bls_ml_hint: 'BLS-Werte gelten je 100 g. Bei Inhalt in ml wird nicht umgerechnet – Wert vom Etikett verwenden.',

@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.14.3",
+  "date": "2026-12-30",
+  "changes": [
+   "Inhalt je Einheit auch in Stück (z. B. 50 Stück Batterien, 10 Eier). kcal dann direkt je Einheit angeben."
+  ]
+ },
+ {
   "version": "0.14.2",
   "date": "2026-12-30",
   "changes": [

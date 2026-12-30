@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.14.2';
+  var APP_VERSION = '0.14.3';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -539,7 +539,7 @@
       '<dt>' + esc(t('f_category')) + '</dt><dd>' + esc(F(it, 'category', '')) + '</dd>' +
       '<dt>' + esc(t('f_location')) + '</dt><dd>' + esc(C.itemLids(it).map(locName).join(', ') || locName(null)) + '</dd>' +
       '<dt>' + esc(t('batches_label')) + '</dt><dd>' + batchList(it) + '</dd>' +
-      '<dt>' + esc(t('f_content')) + '</dt><dd>' + (F(it, 'content', null) !== null ? esc(num(F(it, 'content')) + ' ' + F(it, 'contentUnit', '')) : '<span class="muted">' + esc(t('unknown')) + '</span>') + '</dd>' +
+      '<dt>' + esc(t('f_content')) + '</dt><dd>' + (F(it, 'content', null) !== null ? esc(num(F(it, 'content')) + ' ' + (F(it, 'contentUnit', '') === 'stk' ? 'Stück' : F(it, 'contentUnit', ''))) : '<span class="muted">' + esc(t('unknown')) + '</span>') + '</dd>' +
       '<dt>' + esc(t('kcal100_label', { b: F(it, 'kcalBasis', null) || (F(it, 'contentUnit', null) === 'ml' ? 'ml' : 'g') })) + '</dt><dd>' + v(F(it, 'kcal100', null)) + (F(it, 'kcalSrc', null) ? '<br><span class="muted small">' + esc(t('source', { s: F(it, 'kcalSrc') })) + '</span>' : '') + '</dd>' +
       '<dt>' + esc(t('kcal_label')) + '</dt><dd>' + v(C.kcalPerUnit(it) === null ? null : Math.round(C.kcalPerUnit(it))) + '<br><span class="muted small">' + esc(t('calc_title') + ': ' + calcText(it)) + '</span></dd>' +
       '<dt>' + esc(t('f_barcode')) + '</dt><dd>' + (F(it, 'barcode', null) ? esc(F(it, 'barcode')) : '<span class="muted">–</span>') + '</dd>' +
@@ -857,7 +857,7 @@
       '<div class="grid2"><div>' + field({ name: 'unit', label: t('f_unit'), type: 'select', value: curUnit, options: (curUnit ? [] : [['', t('f_none')]]).concat(units.map(function (u) { return [u, u]; }), [['__newunit', t('unit_new')]]) }) +
       '<div id="newUnitBox" hidden>' + field({ name: 'newunit', label: t('unit_new_label'), hint: t('hint_unit_new') }) + '</div></div>' +
       '<div class="pair">' + field({ name: 'content', label: t('f_content'), type: 'num', value: nv(g('content', null)) }) +
-      field({ name: 'contentUnit', label: t('f_contentUnit'), type: 'select', value: g('contentUnit', 'g') || 'g', options: [['g', 'g'], ['kg', 'kg'], ['ml', 'ml'], ['l', 'l']] }) + '</div></div>' +
+      field({ name: 'contentUnit', label: t('f_contentUnit'), type: 'select', value: g('contentUnit', 'g') || 'g', options: [['g', 'g'], ['kg', 'kg'], ['ml', 'ml'], ['l', 'l'], ['stk', 'Stück']] }) + '</div></div>' +
       '<fieldset id="kcalBox"><legend>' + esc(t('energy')) + '</legend><div class="pair">' +
       field({ name: 'kcal100', label: t('f_kcal100'), type: 'num', value: nv(g('kcal100', null)) }) +
       field({ name: 'kcalBasis', label: t('f_basis'), type: 'select', value: g('kcalBasis', null) || ({ kg: 'g', l: 'ml' }[g('contentUnit', 'g')] || g('contentUnit', 'g')) || 'g', options: [['g', t('per100g')], ['ml', t('per100ml')]] }) + '</div>' +
@@ -920,6 +920,7 @@
           Object.keys(fake.fields).forEach(function (k) { if (typeof fake.fields[k] === 'number' && isNaN(fake.fields[k])) fake.fields[k] = null; });
           var k = C.kcalPerUnit(fake), p = f.querySelector('#kcalPreview'), unit = unitVal(f) || t('per_unit');
           if (k !== null) p.textContent = t('kcal_calc', { k: num(Math.round(k)), u: unit });
+          else if (fake.fields.contentUnit === 'stk' && fake.fields.kcal100 !== null) p.textContent = t('kcal_stk_hint');
           else if (fake.fields.kcal100 !== null && fake.fields.kcal100 > 0 && fake.fields.content !== null && ({ kg: 'g', l: 'ml' }[fake.fields.contentUnit] || fake.fields.contentUnit) !== fake.fields.kcalBasis) p.textContent = t('kcal_basis_mismatch');
           else if (fake.fields.kcal100 !== null && fake.fields.content === null) p.textContent = t('kcal_need_content');
           else p.textContent = t('kcal_unknown');

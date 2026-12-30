@@ -1,6 +1,6 @@
 /* Service Worker: App vollständig offline. Neue Versionen werden im Hintergrund geladen und erst nach Freigabe durch die App ausgeliefert (update.js). */
 var PREFIX = 'vorratsapp-';
-var CACHE = PREFIX + 'v0.14.2';
+var CACHE = PREFIX + 'v0.14.3';
 var ASSETS = ['./', 'index.html', 'app.css', 'app.js', 'core.js', 'barcode.js', 'bls.js', 'update.js', 'changes.json', 'manifest.webmanifest', 'fuchs.svg', 'fuchs-192.png', 'fuchs-512.png', 'tests.html', 'tests.js'];
 // Texterkennung (ca. 9 MB): wird nach der Installation im Hintergrund geladen, Fehler blockieren den Start nicht.
 var LAZY = ['vendor/ocr/tesseract.min.js', 'vendor/ocr/worker.min.js', 'vendor/ocr/lang/deu.traineddata.gz', 'vendor/ocr/core/tesseract-core-lstm.wasm.js', 'vendor/ocr/core/tesseract-core-simd-lstm.wasm.js'];

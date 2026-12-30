@@ -570,6 +570,8 @@
     eq(Core.kcalPerUnit(it({ content: 2.5, contentUnit: 'kg', kcal100: 350, kcalBasis: 'g' })), 8750);
     eq(Core.kcalPerUnit(it({ content: 1.5, contentUnit: 'l', kcal100: 40, kcalBasis: 'ml' })), 600);
     eq(Core.literPerUnit(it({ category: 'Trinkwasser', content: 1.5, contentUnit: 'l' })), 1.5);
+    ok(Core.validateOp({ id: 'x', ts: 1, device: 'D', type: 'item.upsert', data: { iid: 'i', content: 50, contentUnit: 'stk' } }));
+    eq(Core.kcalPerUnit(it({ content: 10, contentUnit: 'stk', kcal100: 150, kcalBasis: 'g' })), null); eq(Core.kcalPerUnit(it({ content: 10, contentUnit: 'stk', kcal: 900 })), 900);
     var st = Core.computeState([op('person.upsert', { pid: 'p', name: 'A', kcal: 2000, liter: 2 }),
       op('item.upsert', { iid: 'a', name: 'Reis', content: 1, contentUnit: 'kg', kcal100: 350, kcalBasis: 'g' }), op('stock.in', { iid: 'a', qty: 5 }),
       op('item.upsert', { iid: 'b', name: 'Milch', content: 1, contentUnit: 'l', kcal100: 64, kcalBasis: 'ml' }), op('stock.in', { iid: 'b', qty: 6 }),

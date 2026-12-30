@@ -1,5 +1,13 @@
 [
  {
+  "version": "1.3.0",
+  "date": "2026-12-30",
+  "changes": [
+   "Mengen wählen: mehrere Größen mischen, z. B. ein Blech 40 × 30 cm und zwei kleine Pizzen. Die Zutaten rechnen mit.",
+   "Neue Größen: kleine Pizza 15 cm und 12 cm."
+  ]
+ },
+ {
   "version": "1.2.1",
   "date": "2026-12-30",
   "changes": [

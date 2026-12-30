@@ -102,6 +102,8 @@ main:has(input:focus,textarea:focus) .sticky{position:static}
 .upd-primary{background:var(--sage);border-color:var(--sage);color:var(--card)}.upd-muted{color:var(--muted);font-size:.95rem}.upd-label{display:block;font-weight:600;margin-bottom:6px}
 #updSettings select{width:100%}
 input[type=time]{-webkit-appearance:none;appearance:none;width:100%;min-width:0;min-height:48px}
+.amount{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 0;border-bottom:1px solid rgba(128,128,128,.25)}.amount small{display:block;opacity:.7}.amount.on span:first-child{font-weight:600}
+.stepper{display:flex;align-items:center;gap:8px;flex:none}.stepper b{min-width:1.6em;text-align:center}.stepper .btn{min-width:44px;min-height:44px}
 </style>
 </head>
 <body>
@@ -111,7 +113,7 @@ input[type=time]{-webkit-appearance:none;appearance:none;width:100%;min-width:0;
 <div id="modal" hidden></div>
 <div id="toast" role="status" hidden></div>
 <script>
-const APP_VERSION = "1.2.1";
+const APP_VERSION = "1.3.0";
 const BRAND = {"id": "bakemind", "storageId": "bakemind", "appName": "BakeMind", "description": "BakeMind ist eine deutschsprachige Sauerteig-App mit Rezeptversionen, Backplanung, Timern, Starterverwaltung und Backprotokoll.", "manufacturer": {"name": "", "about": "", "contact": "", "shopUrl": "", "legal": ""}, "modules": ["sourdough", "pizza"], "personalSeed": true};
 const CATALOG = {"recipes": [], "products": [], "guides": []};
 const MODULE_LIST = [{"id": "sourdough", "name": "Sauerteig und Brot", "status": "active"}, {"id": "pizza", "name": "Pizza und Semmeln", "status": "active", "sharedWith": "sourdough"}, {"id": "kombucha", "name": "Kombucha", "status": "planned"}, {"id": "milkkefir", "name": "Milchkefir", "status": "planned"}, {"id": "waterkefir", "name": "Wasserkefir", "status": "planned"}, {"id": "tempeh", "name": "Tempeh", "status": "planned"}, {"id": "miso", "name": "Miso", "status": "planned"}, {"id": "koji", "name": "Koji", "status": "planned"}, {"id": "yogurt", "name": "Joghurt", "status": "planned"}, {"id": "vegetables", "name": "Fermentiertes Gemüse", "status": "planned"}, {"id": "custom", "name": "Eigene Fermentationsprodukte", "status": "planned"}];
@@ -692,7 +694,15 @@ if (typeof module !== 'undefined') module.exports = Help;
   }
 
   // Richtwerte Teig je Stück
-  const PIZZA_SIZES = { 'Pizza rund 32 cm': 260, 'Pizza rund 26 cm': 180, 'Pizzablech groß (40 × 30 cm)': 650, 'Pizzablech klein (30 × 20 cm)': 330 };
+  const PIZZA_SIZES = { 'Pizza rund 32 cm': 260, 'Pizza rund 26 cm': 180, 'Pizzablech groß (40 × 30 cm)': 650, 'Pizzablech klein (30 × 20 cm)': 330, 'Pizza klein rund 15 cm': 80, 'Pizza klein rund 12 cm': 60 };
+  // Auswahl für die Mengenwahl: je Kategorie mehrere Größen kombinierbar.
+  const BREADS = { Brot: 1000, 'Brot klein': 600, Semmeln: 90 };
+  function sizeOptions(category, have = []) {
+    const base = category === 'Pizza' ? PIZZA_SIZES : category === 'Brot' || category === 'Semmeln' ? BREADS : {};
+    const out = new Map(Object.entries(base));
+    for (const p of have) out.set(p.label, Number(p.g) || out.get(p.label) || 0);
+    return [...out].map(([label, g]) => ({ label, g }));
+  }
   const PIECES = {
     Pizza: ['Pizzen', { label: 'Pizza rund 32 cm', count: 4, g: 260 }],
     Brot: ['Brote', { label: 'Brot', count: 1, g: 1000 }],
@@ -711,7 +721,7 @@ if (typeof module !== 'undefined') module.exports = Help;
       return `<div class="piece">${type ? select(label, `data.pieces.${i}.${f}`, p.label, opts, `data-size="${i}"`) : field(label, `data.pieces.${i}.${f}`, p.label)}
         <div class="line">${field('Anzahl', `data.pieces.${i}.count`, p.count, 'num')}${field('g je Stück', `data.pieces.${i}.g`, p.g, 'num')}${btn('✕', 'rowDel', 'pieces|' + i, 'icon')}</div></div>`;
     }).join('');
-    return `<fieldset><legend>${t(title)}</legend>${rows}${btn('+ ' + t('Zeile'), 'rowAdd', 'pieces', 'small')}
+    return `<fieldset><legend>${t(title)}</legend>${rows}${btn('+ ' + t('Weitere Größe'), 'rowAdd', 'pieces', 'wide')}
       <p class="small" id="piecesum">${pieceSum(d)}</p>${btn(t('Teigmenge an Stücke anpassen'), 'fit', '', 'wide')}</fieldset>`;
   }
   const pieceSum = (d) => `${t('Stücke')}: ${nf(Core.piecesTotal(d), 0)} g · ${t('Teig')}: ${nf(Core.totalWeight(d), 0)} g`;
@@ -781,7 +791,7 @@ if (typeof module !== 'undefined') module.exports = Help;
   Modules.register({
     id: 'sourdough', templates: typeof TEMPLATES_SOURDOUGH === 'undefined' ? [] : TEMPLATES_SOURDOUGH,
     categories: ['Sauerteigstarter', 'Brot', 'Semmeln', 'Pizza', 'Pizzabrötchen', 'Sonstige Backwaren'],
-    process: PROCESS_SOURDOUGH, defaultData, defaultSteps, phase, extendProcess, ingredientRows, facts, form, blankRow, applyCategory, pieceSum, PIZZA_SIZES,
+    process: PROCESS_SOURDOUGH, defaultData, defaultSteps, phase, extendProcess, ingredientRows, facts, form, blankRow, applyCategory, pieceSum, PIZZA_SIZES, sizeOptions,
     buildSteps(d, exp = {}, feedStages = 1, flags = { cultureCold: true }) {
       const p = Process.build(d.steps, PROCESS_SOURDOUGH, { exp, flags, counts: { feedStages } });
       extendProcess(p, d);
@@ -1323,6 +1333,41 @@ const App = (() => {
     render();
   };
 
+  // ---- Wie viel? Mehrere Größen mischen, Zutaten rechnen mit ----
+  const piecesText = (d) => d.pieces.filter((p) => num(p.count) > 0).map((p) => `${nf(num(p.count))} × ${p.label} (${nf(num(p.g))} g)`).join(' · ');
+  const withPieces = (data, pieces) => {
+    const list = pieces.filter((p) => num(p.count) > 0 && num(p.g) > 0);
+    const total = Core.piecesTotal({ pieces: list });
+    if (!(total > 0)) return data;
+    return { ...Core.scale(data, total), pieces: list };
+  };
+  function amountCard(category, data, title) {
+    const rows = Modules.get().sizeOptions(category, data.pieces).map(({ label, g }) => {
+      const count = num(data.pieces.find((p) => p.label === label)?.count);
+      const arg = (step) => `${label}|${g}|${step}`;
+      return `<div class="amount${count ? ' on' : ''}"><span>${esc(label)}<small>${nf(g)} g ${t('Teig je Stück')}</small></span>
+        <span class="stepper">${btn('−', 'amount', arg(-1), 'icon')}<b>${nf(count)}</b>${btn('+', 'amount', arg(1), 'icon')}</span></div>`;
+    }).join('');
+    return card(`<b>${t(title)}</b>${rows}<p class="small">${t('Teig gesamt')}: <b>${nf(Core.totalWeight(data), 0)} g</b>. ${t('Die Zutaten rechnen automatisch mit.')}</p>`);
+  }
+  const stepPieces = (pieces, label, g, step) => {
+    const list = Core.clone(pieces);
+    let p = list.find((x) => x.label === label);
+    if (!p) list.push((p = { label, g, count: 0 }));
+    p.count = Math.max(0, num(p.count) + step);
+    return list;
+  };
+  act.amount = (a) => {
+    const [label, g, step] = a.split('|');
+    const quick = view.page === 'quick';
+    const now = quick ? draft.pieces || quickPlan(draft).dr.data.pieces : draft.data.pieces;
+    const next = stepPieces(now, label, num(g), num(step));
+    if (!next.some((p) => num(p.count) > 0)) return;
+    if (quick) draft.pieces = next;
+    else draft.data = withPieces(draft.data, next);
+    keepOpen();
+  };
+
   // ---- Schnell backen: Was, welcher Tag, wann fertig -> Ablauf ----
   const DAYS = () => [t('Heute'), t('Morgen'), t('Übermorgen')];
   const quickTarget = (q) => {
@@ -1338,7 +1383,8 @@ const App = (() => {
     const rec = !tpl && Store.get(q.pick);
     const v = rec && latestVersion(rec.id);
     if (!tpl && !v) return null;
-    const data = tpl ? { ...Modules.get().defaultData(), ...Core.clone(tpl.data), starterId: starters()[0]?.id || '' } : versionData(v);
+    let data = tpl ? { ...Modules.get().defaultData(), ...Core.clone(tpl.data), starterId: starters()[0]?.id || '' } : versionData(v);
+    if (q.pieces) data = withPieces(data, q.pieces);
     if (tpl) data.steps = Process.resolve(data.steps, Modules.get().process);
     const dr = { recipeId: rec ? rec.id : null, versionId: v ? v.id : null, anchor: 'done', target: localInput(quickTarget(q)), data };
     applyExperience(dr);
@@ -1353,7 +1399,7 @@ const App = (() => {
       cut = { had, left: left >= 60 ? left : 0 };
       p = planSteps(dr);
     }
-    return p && { dr, p, tpl, cut };
+    return p && { dr, p, tpl, cut, category: tpl ? tpl.category : rec.category };
   }
   pages.quick = () => {
     if (!draft) draft = { pick: '', day: 1, time: '18:00' };
@@ -1366,12 +1412,12 @@ const App = (() => {
       const steps = [...q.p.steps].sort((a, b) => a.planStart - b.planStart);
       const late = q.p.first < Date.now() - MIN;
       const night = steps.filter((s) => !['cold', 'feed'].includes(s.key) && !s.lead && new Date(s.planStart).getHours() < 6 || new Date(s.planStart).getHours() >= 23);
-      out = `${h(t('Das musst du tun'))}
+      out = `${amountCard(q.category, q.dr.data, '3. Wie viel?')}${h(t('Das musst du tun'))}
         ${!late && night.length ? `<div class="banner warnbox">${t('Achtung: Einige Schritte liegen nachts (ab {t}). Probiere eine spätere Fertig-Zeit oder „Übermorgen“.', { t: when(night[0].planStart) })}</div>` : ''}
         ${late ? `<div class="banner warnbox">${t('Das reicht zeitlich nicht. Frühestens fertig: {t}. Wähle eine spätere Zeit.', { t: when(Date.now() + (quickTarget(draft) - q.p.first)) })}</div>`
           : q.cut ? `<div class="banner">${q.cut.left ? t('Damit es klappt, ruht der Teig im Kühlschrank nur {n} statt {m}.', { n: durText(q.cut.left), m: durText(q.cut.had) }) : t('Damit es klappt, entfällt die Ruhe im Kühlschrank.')} ${t('Der Geschmack wird etwas milder.')}</div>` : ''}
         ${card(steps.map((s) => `<div class="row"><span class="time">${when(s.planStart)}</span><span>${esc(s.title)}${s.dur > 0 ? `<small>${durText(s.dur)}</small>` : ''}</span></div>`).join(''))}
-        ${card(`<b>${t('Das brauchst du')}</b>${table(ingredientRows(q.dr.data))}`)}
+        ${card(`<b>${t('Das brauchst du')}</b>${table(ingredientRows(q.dr.data))}<p class="small">${esc(piecesText(q.dr.data))}</p>`)}
         ${late ? '' : btn(t('Plan übernehmen'), 'quickSave', '', 'primary wide')}`;
     }
     return `${h(t('Schnell backen'), btn('‹', 'nav', 'start', 'icon'))}
@@ -1381,7 +1427,7 @@ const App = (() => {
       ${out}`;
   };
   act.quick = () => go('quick');
-  act.quickPick = (k) => { draft.pick = k; keepOpen(); };
+  act.quickPick = (k) => { draft.pick = k; delete draft.pieces; keepOpen(); };
   act.quickDay = (i) => { draft.day = num(i); keepOpen(); };
   act.quickSave = () => {
     const q = quickPlan(draft);
@@ -1416,6 +1462,7 @@ const App = (() => {
     ${card(`<div class="seg">${[['oven', t('In den Ofen')], ['done', t('Fertig gebacken')], ['cooled', t('Ausgekühlt')]].map(([k, n]) => btn(n, 'anchor', k, draft.anchor === k ? 'on' : '')).join('')}</div>
       ${field('Zeitpunkt', 'target', draft.target, 'datetime-local')}
       ${select('Wiederholen', 'repeat', draft.repeat || 0, [[0, t('Nur einmal')], [1, t('Jede Woche')], [2, t('Alle 2 Wochen')], [4, t('Alle 4 Wochen')]])}`)}
+    ${amountCard(Store.get(draft.recipeId).category, draft.data, 'Wie viel?')}
     ${lessons(draft.recipeId)}
     <p class="small">${t('Du musst keine Zeiten eintragen – der Plan unten ist ein fertiger Vorschlag.')}</p>
     <details><summary>${t('Zutaten oder Zeiten ändern')}</summary><p class="muted small">${t('Gilt nur für diesen Versuch.')}</p>${dataForm(draft.data, false)}</details>
@@ -1551,6 +1598,7 @@ const App = (() => {
     const list = [...b.steps].sort((a, c) => tm[a.id].start - tm[c.id].start);
     return `${h(b.name, btn('‹', 'nav', 'bakes', 'icon'))}
     <p class="muted">${statusText(b)}${live ? ` · ${t('Ofen')} ${when(ovenStart(b))} · ${t('ausgekühlt')} ${when(Math.max(...list.map((s) => tm[s.id].end)))}` : ''}</p>
+    ${live && piecesText(b.data) ? `<p class="small"><b>${esc(piecesText(b.data))}</b></p>` : ''}
     ${b.status === 'planned' ? btn(t('▶ Vorgang starten'), 'start', b.id, 'primary wide') : ''}
     ${live ? lessons(b.recipeId) : ''}
     ${cur.map((s) => currentCard(b, s, tm[s.id])).join('')}

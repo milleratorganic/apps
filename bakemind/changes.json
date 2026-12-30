@@ -1,5 +1,17 @@
 [
  {
+  "version": "1.2.0",
+  "date": "2026-12-30",
+  "changes": [
+   "Update-Auswahl und Versionsanzeige sind wieder da (waren versehentlich überschrieben).",
+   "Schnell backen: Rezept und Fertig-Zeit wählen, die App zeigt, was wann zu tun ist.",
+   "Einfachere Ansicht, Bewertung zum Antippen mit Tipps fürs nächste Mal, neue Rezeptversion daraus.",
+   "Starter-Hilfe mit Fragen; Sauerteig ansetzen mit Mengen, Timer und Stoppuhr.",
+   "Regelmäßige Backtage, Grundrezepte für Pfannkuchen und Waffeln.",
+   "Verständlichere Begriffe (statt „Schüttwasser“ nur noch „Wasser im Teig“)."
+  ]
+ },
+ {
   "version": "1.1.0",
   "date": "2026-12-29",
   "changes": [

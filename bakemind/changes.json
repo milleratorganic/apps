@@ -1,5 +1,13 @@
 [
  {
+  "version": "1.4.0",
+  "date": "2026-12-30",
+  "changes": [
+   "Teig wahlweise warm (23–25 °C) statt im Kühlschrank ruhen lassen.",
+   "Pläne beginnen mit „Starter aus dem Kühlschrank holen und warm werden lassen“ (abwählbar)."
+  ]
+ },
+ {
   "version": "1.3.0",
   "date": "2026-12-30",
   "changes": [

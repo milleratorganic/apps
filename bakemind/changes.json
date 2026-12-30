@@ -1,5 +1,12 @@
 [
  {
+  "version": "1.5.2",
+  "date": "2026-12-30",
+  "changes": [
+   "Starter-Menge beim Füttern änderbar, Mehl und Wasser rechnen mit."
+  ]
+ },
+ {
   "version": "1.5.1",
   "date": "2026-12-30",
   "changes": [

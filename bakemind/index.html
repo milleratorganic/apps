@@ -113,7 +113,7 @@ input[type=time]{-webkit-appearance:none;appearance:none;width:100%;min-width:0;
 <div id="modal" hidden></div>
 <div id="toast" role="status" hidden></div>
 <script>
-const APP_VERSION = "1.5.1";
+const APP_VERSION = "1.5.2";
 const BRAND = {"id": "bakemind", "storageId": "bakemind", "appName": "BakeMind", "description": "BakeMind ist eine deutschsprachige Sauerteig-App mit Rezeptversionen, Backplanung, Timern, Starterverwaltung und Backprotokoll.", "manufacturer": {"name": "", "about": "", "contact": "", "shopUrl": "", "legal": ""}, "modules": ["sourdough", "pizza"], "personalSeed": true};
 const CATALOG = {"recipes": [], "products": [], "guides": []};
 const MODULE_LIST = [{"id": "sourdough", "name": "Sauerteig und Brot", "status": "active"}, {"id": "pizza", "name": "Pizza und Semmeln", "status": "active", "sharedWith": "sourdough"}, {"id": "kombucha", "name": "Kombucha", "status": "planned"}, {"id": "milkkefir", "name": "Milchkefir", "status": "planned"}, {"id": "waterkefir", "name": "Wasserkefir", "status": "planned"}, {"id": "tempeh", "name": "Tempeh", "status": "planned"}, {"id": "miso", "name": "Miso", "status": "planned"}, {"id": "koji", "name": "Koji", "status": "planned"}, {"id": "yogurt", "name": "Joghurt", "status": "planned"}, {"id": "vegetables", "name": "Fermentiertes Gemüse", "status": "planned"}, {"id": "custom", "name": "Eigene Fermentationsprodukte", "status": "planned"}];
@@ -1138,10 +1138,12 @@ const App = (() => {
     const need = num(b.data.sourdough);
     if (!starter || !need) return '';
     const [r, f, w] = starter.ratio.map(Number);
-    const unit = Math.ceil((need + 50) / (r + f + w) / 10) * 10;
-    const [seed, flour, water] = [unit * r, unit * f, unit * w];
+    // Eigene Starter-Menge geht vor; Mehl und Wasser folgen dem Verhältnis.
+    const seed = num(b.feedSeed) || Math.ceil((need + 50) / (r + f + w) / 10) * 10 * r;
+    const [flour, water] = [Math.round((seed * f) / r), Math.round((seed * w) / r)];
     const total = seed + flour + water;
-    return `<div class="banner"><b>${nf(seed)} g ${t('Starter')} + ${nf(flour)} g ${esc(starter.flour || t('Mehl'))} + ${nf(water)} g ${t('lauwarmes Wasser')}</b><br>${t('Ergibt {a} g. In den Teig kommen {b} g, der Rest (ca. {c} g) geht zurück in den Kühlschrank.', { a: nf(total), b: nf(need), c: nf(Math.round(total - need)) })}</div>`;
+    return `<label class="field"><span>${t('So viel Starter nehme ich (g)')}</span><input inputmode="decimal" data-seed="${b.id}" value="${nf(seed)}"></label>
+      <div class="banner"><b>${nf(seed)} g ${t('Starter')} + ${nf(flour)} g ${esc(starter.flour || t('Mehl'))} + ${nf(water)} g ${t('lauwarmes Wasser')}</b><br>${total >= need ? t('Ergibt {a} g. In den Teig kommen {b} g, der Rest (ca. {c} g) geht zurück in den Kühlschrank.', { a: nf(total), b: nf(need), c: nf(Math.round(total - need)) }) : t('Ergibt nur {a} g, der Teig braucht {b} g. Nimm mehr Starter.', { a: nf(total), b: nf(need) })}</div>`;
   }
   function currentCard(b, s, tm) {
     const now = Date.now();
@@ -2684,6 +2686,13 @@ const App = (() => {
   async function onChange(e) {
     const el = e.target;
     if (el.dataset.cmp) return el.checked ? compare.add(el.dataset.cmp) : compare.delete(el.dataset.cmp);
+    if (el.dataset.seed) {
+      if (e.type !== 'change') return;
+      const b = Store.get(el.dataset.seed);
+      b.feedSeed = num(el.value) > 0 ? num(el.value) : '';
+      Store.put(b);
+      return keepOpen();
+    }
     if (el.dataset.night) {
       if (el.value) Store.put({ ...settings(), night: { ...quiet(), [el.dataset.night]: el.value } });
       return keepOpen();

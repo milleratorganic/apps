@@ -1,5 +1,12 @@
 [
  {
+  "version": "1.5.14",
+  "date": "2026-12-31",
+  "changes": [
+   "Kurzbefehl-Anleitungen jetzt mit Bild."
+  ]
+ },
+ {
   "version": "1.5.13",
   "date": "2026-12-31",
   "changes": [

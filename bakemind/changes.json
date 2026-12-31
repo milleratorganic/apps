@@ -1,5 +1,12 @@
 [
  {
+  "version": "1.5.8",
+  "date": "2026-12-31",
+  "changes": [
+   "Neu beim laufenden Vorgang: „Fertig um … – ändern“. Die Gehzeiten werden angepasst und du siehst, wann du formen musst."
+  ]
+ },
+ {
   "version": "1.5.7",
   "date": "2026-12-31",
   "changes": [

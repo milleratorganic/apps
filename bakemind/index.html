@@ -113,7 +113,7 @@ input[type=time]{-webkit-appearance:none;appearance:none;width:100%;min-width:0;
 <div id="modal" hidden></div>
 <div id="toast" role="status" hidden></div>
 <script>
-const APP_VERSION = "1.5.7";
+const APP_VERSION = "1.5.8";
 const BRAND = {"id": "bakemind", "storageId": "bakemind", "appName": "BakeMind", "description": "BakeMind ist eine deutschsprachige Sauerteig-App mit Rezeptversionen, Backplanung, Timern, Starterverwaltung und Backprotokoll.", "manufacturer": {"name": "", "about": "", "contact": "", "shopUrl": "", "legal": ""}, "modules": ["sourdough", "pizza"], "personalSeed": true};
 const CATALOG = {"recipes": [], "products": [], "guides": []};
 const MODULE_LIST = [{"id": "sourdough", "name": "Sauerteig und Brot", "status": "active"}, {"id": "pizza", "name": "Pizza und Semmeln", "status": "active", "sharedWith": "sourdough"}, {"id": "kombucha", "name": "Kombucha", "status": "planned"}, {"id": "milkkefir", "name": "Milchkefir", "status": "planned"}, {"id": "waterkefir", "name": "Wasserkefir", "status": "planned"}, {"id": "tempeh", "name": "Tempeh", "status": "planned"}, {"id": "miso", "name": "Miso", "status": "planned"}, {"id": "koji", "name": "Koji", "status": "planned"}, {"id": "yogurt", "name": "Joghurt", "status": "planned"}, {"id": "vegetables", "name": "Fermentiertes Gemüse", "status": "planned"}, {"id": "custom", "name": "Eigene Fermentationsprodukte", "status": "planned"}];
@@ -229,6 +229,25 @@ const Core = (() => {
       if (s.lead && gone.has(s.lead)) s.lead = out.find((x) => x.role === 'bake')?.id;
     }
     return out;
+  }
+  // Fertig-Zeit eines laufenden Vorgangs ändern: nur die Gehzeiten werden länger oder kürzer.
+  const doneAt = (steps, base, now) => {
+    const t = schedule(steps, base, now);
+    const list = steps.filter((s) => s.role === 'bake');
+    return Math.max(...(list.length ? list : steps).map((s) => t[s.id].end));
+  };
+  function retime(steps, base, now, target) {
+    const rises = steps.filter((s) => s.status === 'open' && ['bulk', 'cold', 'proof'].includes(s.key));
+    let diff = Math.round((target - doneAt(steps, base, now)) / MIN);
+    for (const s of rises) {
+      if (!diff) break;
+      const t = schedule(steps, base, now)[s.id];
+      const min = Math.max(Math.min(30, dur(s)), Math.ceil((now - t.start) / MIN));
+      const next = Math.max(min, dur(s) + diff);
+      diff -= next - dur(s);
+      s.ext = next - num(s.dur);
+    }
+    return { end: doneAt(steps, base, now), rest: diff };
   }
   const isClosed = (s) => s.status === 'done' || s.status === 'skipped';
 
@@ -480,7 +499,7 @@ const Core = (() => {
 
   return { MIN, num, clone, uid, flourSum, totalWeight, hydration, piecesTotal, pieceCount, scale, feedPlan,
     median, experience, dur, schedule, planBackward, current, completeStep, extendStep, extendUntil,
-    startHold, endHold, insertAfter, dropSteps, occurrences, ics, csv, pdf };
+    startHold, endHold, insertAfter, dropSteps, retime, doneAt, occurrences, ics, csv, pdf };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
 
@@ -1217,6 +1236,7 @@ const App = (() => {
       ${b.status === 'running' && !b.hold && /^fold\d/.test(s.key) && !waiting ? `<p><b>${t('Jetzt dehnen und falten, danach den Knopf antippen.')}</b></p>` : ''}
       ${b.status === 'running' && !b.hold ? reminders(b, s, waiting ? tm.start : planned.end, waiting) : ''}
       ${b.status === 'planned' ? btn(startLabel(b), 'start', b.id, 'primary wide') + btn('📅 ' + t('Alarme in den Kalender'), 'ics', b.id, 'wide') : stepButtons(b, s)}
+      ${b.status === 'running' && !b.hold ? btn('🕐 ' + t('Fertig um {z} – ändern', { z: clock(Core.doneAt(b.steps, b.base, Date.now())) }), 'retime', b.id, 'wide') : ''}
       ${view.page === 'start' ? btn(t('Ganzen Ablauf ansehen'), 'open', b.id, 'wide') : ''}`, 'focus');
   }
 
@@ -2454,6 +2474,24 @@ const App = (() => {
     const s = Store.get(bid).steps.find((x) => x.id === sid);
     const m = await askMin(t('Dauer in Minuten: {n}', { n: s.title }), Core.dur(s));
     if (m != null && m >= 0) change(bid, (b) => { const x = b.steps.find((y) => y.id === sid); x.ext = m - num(x.dur); });
+  };
+  act.retime = async (id) => {
+    const now = Date.now();
+    const b = Store.get(id);
+    const v = await ask(t('Wann soll es fertig sein?'), [['OK', 'input', 'primary'], [t('Abbrechen'), null]], { type: 'datetime-local', value: localInput(Core.doneAt(b.steps, b.base, now)) });
+    const target = new Date(v || '').getTime();
+    if (!target) return;
+    let res;
+    change(id, (x) => { res = Core.retime(x.steps, x.base, Date.now(), target); });
+    const cur = Store.get(id);
+    const tm = Core.schedule(cur.steps, cur.base, Date.now());
+    const shape = cur.steps.find((s) => s.key === 'shape' && s.status === 'open');
+    const lines = [t('Fertig um {z} Uhr.', { z: clock(res.rest ? res.end : target) })];
+    if (shape) lines.push(t('{s} um {z} Uhr.', { s: shape.title, z: clock(tm[shape.id].start) }));
+    if (res.rest < 0) lines.push(t('Früher geht es nicht, die Gehzeiten sind schon auf dem Minimum.'));
+    else if (res.rest > 0) lines.push(t('Später lässt sich nicht einplanen: Es gibt keine offene Gehzeit mehr.'));
+    lines.push(t('Entscheidend ist der Teig: Prüfe vor dem Weitermachen, ob er genug aufgegangen ist.'));
+    await ask(lines.join(' '), [['OK', 'ok', 'primary']]);
   };
   act.refeed = (a) => onStep(a, (b, s) => {
     const feed = b.steps.find((x) => x.key === 'feed');

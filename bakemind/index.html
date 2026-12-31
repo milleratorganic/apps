@@ -113,7 +113,7 @@ input[type=time]{-webkit-appearance:none;appearance:none;width:100%;min-width:0;
 <div id="modal" hidden></div>
 <div id="toast" role="status" hidden></div>
 <script>
-const APP_VERSION = "1.5.6";
+const APP_VERSION = "1.5.7";
 const BRAND = {"id": "bakemind", "storageId": "bakemind", "appName": "BakeMind", "description": "BakeMind ist eine deutschsprachige Sauerteig-App mit Rezeptversionen, Backplanung, Timern, Starterverwaltung und Backprotokoll.", "manufacturer": {"name": "", "about": "", "contact": "", "shopUrl": "", "legal": ""}, "modules": ["sourdough", "pizza"], "personalSeed": true};
 const CATALOG = {"recipes": [], "products": [], "guides": []};
 const MODULE_LIST = [{"id": "sourdough", "name": "Sauerteig und Brot", "status": "active"}, {"id": "pizza", "name": "Pizza und Semmeln", "status": "active", "sharedWith": "sourdough"}, {"id": "kombucha", "name": "Kombucha", "status": "planned"}, {"id": "milkkefir", "name": "Milchkefir", "status": "planned"}, {"id": "waterkefir", "name": "Wasserkefir", "status": "planned"}, {"id": "tempeh", "name": "Tempeh", "status": "planned"}, {"id": "miso", "name": "Miso", "status": "planned"}, {"id": "koji", "name": "Koji", "status": "planned"}, {"id": "yogurt", "name": "Joghurt", "status": "planned"}, {"id": "vegetables", "name": "Fermentiertes Gemüse", "status": "planned"}, {"id": "custom", "name": "Eigene Fermentationsprodukte", "status": "planned"}];
@@ -1131,7 +1131,7 @@ const App = (() => {
   // Der Knopf sagt genau, was man bestätigt.
   function doneLabel(s) {
     const fold = /^fold(\d+)/.exec(s.key || '');
-    if (fold) return t('✓ {n}. Mal gedehnt und gefaltet', { n: fold[1] });
+    if (fold) return t('✓ Gefaltet – {m} min Pause starten', { m: num(s.dur) + num(s.ext) });
     const byKey = { fridge_out: '✓ Starter ist warm und gefüttert', feed: '✓ Starter hat sich verdoppelt', check: '✓ Starter ist bereit',
       mix: '✓ Teig ist angesetzt', rest: '✓ Teigruhe ist vorbei', bulk: '✓ Teig ist genug aufgegangen', cold: '✓ Teig ist aus dem Kühlschrank',
       shape: '✓ Teig ist geformt', proof: '✓ Teiglinge sind bereit für den Ofen', cook: '✓ Alles ist ausgebacken' };
@@ -1188,6 +1188,16 @@ const App = (() => {
     if (s.key === 'shape' && piecesText(b.data)) return `<div class="banner"><b>${t('So teilst du den Teig')}</b><br>${b.data.pieces.filter((p) => num(p.count) > 0).map((p) => `${nf(num(p.count))} × ${nf(num(p.g))} g: ${esc(p.label)}`).join('<br>')}</div>`;
     return '';
   }
+  // Erinnerung nur für den nächsten Zeitpunkt: Kalender oder iPhone-Timer (Kurzbefehl).
+  const SHORTCUT = 'BakeMind Timer';
+  function reminders(b, s, at, waiting) {
+    const min = Math.ceil((at - Date.now()) / 60000);
+    if (min < 1) return '';
+    const cal = btn('📅 ' + t('Nur diese Erinnerung in den Kalender ({z})', { z: clock(at) }), 'icsOne', `${b.id}|${s.id}|${waiting ? 'start' : 'end'}`, 'wide');
+    if (!/iPhone|iPad/.test(navigator.userAgent)) return cal;
+    return btn('⏰ ' + t('iPhone-Timer stellen ({m} min)', { m: min }), 'phoneTimer', String(min), 'wide') + cal +
+      `<details><summary>${t('Timer einmalig einrichten')}</summary><p class="small">${t('App „Kurzbefehle“ öffnen → + → Aktion „Timer starten“ hinzufügen → bei der Zahl „Kurzbefehleingabe“ wählen, Einheit Minuten → Kurzbefehl genau so nennen:')} <b>${SHORTCUT}</b></p></details>`;
+  }
   function currentCard(b, s, tm) {
     const now = Date.now();
     const waiting = tm.start > now && !s.actStart;
@@ -1204,6 +1214,8 @@ const App = (() => {
       ${s.learn || s.role === 'bake' ? `<p class="muted small">${t('Zeit ist nur ein Anhalt – prüfe Teig bzw. Gebäck selbst.')}</p>` : ''}
       ${b.status === 'running' && !b.hold && tm.start <= now ? `<p>${t('Läuft seit')} <b>${since(s.actStart || tm.start)}</b></p>` : ''}
       ${holdBanner(b)}
+      ${b.status === 'running' && !b.hold && /^fold\d/.test(s.key) && !waiting ? `<p><b>${t('Jetzt dehnen und falten, danach den Knopf antippen.')}</b></p>` : ''}
+      ${b.status === 'running' && !b.hold ? reminders(b, s, waiting ? tm.start : planned.end, waiting) : ''}
       ${b.status === 'planned' ? btn(startLabel(b), 'start', b.id, 'primary wide') + btn('📅 ' + t('Alarme in den Kalender'), 'ics', b.id, 'wide') : stepButtons(b, s)}
       ${view.page === 'start' ? btn(t('Ganzen Ablauf ansehen'), 'open', b.id, 'wide') : ''}`, 'focus');
   }
@@ -2404,6 +2416,8 @@ const App = (() => {
     }
     onStep(a, (b, s) => {
       Core.completeStep(b, s.id, Date.now());
+      // Die Pause nach dem Falten läuft ab jetzt, egal wie spät gefaltet wurde.
+      if (/^fold\d/.test(s.key)) b.steps.filter((x) => [].concat(x.after || []).includes(s.id)).forEach((x) => (x.delay = Math.max(num(x.delay), num(s.dur) + num(s.ext))));
       if (s.key === 'feed') learnRise(b, s);
     });
   };
@@ -2558,6 +2572,19 @@ const App = (() => {
   act.timerIcs = (id) => {
     const x = Store.get(id);
     file(slug(x.title) + '.ics', Core.ics([{ uid: x.id, at: x.end, title: x.title }], Date.now(), 0, BRAND.appName), 'text/calendar');
+  };
+  act.phoneTimer = (min) => {
+    location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT)}&input=text&text=${min}`;
+  };
+  act.icsOne = (a) => {
+    const [bid, sid, side] = a.split('|');
+    const b = Store.get(bid);
+    const s = b.steps.find((x) => x.id === sid);
+    const at = Core.schedule(b.steps, b.base, null)[sid][side];
+    b.icsSeq = (b.icsSeq || 0) + 1;
+    Store.put(b);
+    const title = (side === 'start' ? t('Jetzt: ') : t('Prüfen: ')) + s.title;
+    file(slug(b.name) + '-erinnerung.ics', Core.ics([{ uid: b.id + s.id + side, at, title, text: b.name }], Date.now(), b.icsSeq, BRAND.appName), 'text/calendar');
   };
   act.ics = (id) => {
     const b = Store.get(id);

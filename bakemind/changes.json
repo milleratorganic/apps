@@ -1,5 +1,14 @@
 [
  {
+  "version": "1.5.7",
+  "date": "2026-12-31",
+  "changes": [
+   "Die Pause nach dem Dehnen und Falten zählt erst ab deinem Antippen.",
+   "Einzelne Erinnerung für den nächsten Schritt in den Kalender.",
+   "iPhone-Timer mit Wecker über die App „Kurzbefehle“ (einmal einrichten)."
+  ]
+ },
+ {
   "version": "1.5.6",
   "date": "2026-12-31",
   "changes": [

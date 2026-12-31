@@ -1,5 +1,13 @@
 [
  {
+  "version": "1.5.5",
+  "date": "2026-12-31",
+  "changes": [
+   "Zweiter Vorgang parallel: Auswahl „Starter schon gefüttert und bereit“.",
+   "Jeder laufende Vorgang hat auf der Startseite eine eigene Karte."
+  ]
+ },
+ {
   "version": "1.5.4",
   "date": "2026-12-31",
   "changes": [

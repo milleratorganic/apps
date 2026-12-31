@@ -113,7 +113,7 @@ input[type=time]{-webkit-appearance:none;appearance:none;width:100%;min-width:0;
 <div id="modal" hidden></div>
 <div id="toast" role="status" hidden></div>
 <script>
-const APP_VERSION = "1.5.4";
+const APP_VERSION = "1.5.5";
 const BRAND = {"id": "bakemind", "storageId": "bakemind", "appName": "BakeMind", "description": "BakeMind ist eine deutschsprachige Sauerteig-App mit Rezeptversionen, Backplanung, Timern, Starterverwaltung und Backprotokoll.", "manufacturer": {"name": "", "about": "", "contact": "", "shopUrl": "", "legal": ""}, "modules": ["sourdough", "pizza"], "personalSeed": true};
 const CATALOG = {"recipes": [], "products": [], "guides": []};
 const MODULE_LIST = [{"id": "sourdough", "name": "Sauerteig und Brot", "status": "active"}, {"id": "pizza", "name": "Pizza und Semmeln", "status": "active", "sharedWith": "sourdough"}, {"id": "kombucha", "name": "Kombucha", "status": "planned"}, {"id": "milkkefir", "name": "Milchkefir", "status": "planned"}, {"id": "waterkefir", "name": "Wasserkefir", "status": "planned"}, {"id": "tempeh", "name": "Tempeh", "status": "planned"}, {"id": "miso", "name": "Miso", "status": "planned"}, {"id": "koji", "name": "Koji", "status": "planned"}, {"id": "yogurt", "name": "Joghurt", "status": "planned"}, {"id": "vegetables", "name": "Fermentiertes Gemüse", "status": "planned"}, {"id": "custom", "name": "Eigene Fermentationsprodukte", "status": "planned"}];
@@ -1194,6 +1194,8 @@ const App = (() => {
   pages.start = () => {
     const now = Date.now();
     const next = nextUp(now);
+    const mains = next.filter((x, i) => next.findIndex((y) => y.b.id === x.b.id) === i);
+    const rest = next.filter((x) => !mains.includes(x));
     const running = active();
     const timers = Store.all('timer').sort((a, b) => a.end - b.end);
     const planned = running.filter((b) => b.status === 'planned');
@@ -1202,15 +1204,15 @@ const App = (() => {
     const simple = !settings().detail;
     return `
     ${settings().quick?.on === today() ? btn('↩ ' + t('Schnell-Plan weiter bearbeiten (noch nicht übernommen)'), 'quick', '', 'wide') : ''}
-    ${next[0] ? `<div class="eyebrow">${t('Dein Backvorgang')}</div>` + currentCard(next[0].b, next[0].s, next[0].tm)
+    ${next[0] ? `<div class="eyebrow">${t('Dein Backvorgang')}</div>` + mains.map((x) => currentCard(x.b, x.s, x.tm)).join('')
       : card(`<h3>${t('Was möchtest du tun?')}</h3>${btn('⚡ ' + t('Schnell backen'), 'quick', '', 'primary wide')}${btn(t('Genau planen'), 'newBake', '', 'wide')}`, 'focus')}
     ${next[0] ? btn('⚡ ' + t('Schnell backen'), 'quick', '', 'wide') + btn(t('Genau planen'), 'newBake', '', 'wide') : ''}
     ${levains().filter((l) => l.stage !== 'done').map(levainCard).join('')}
     ${btn(t('Hilfe zu meinem Starter'), 'helpStarter', '', 'wide')}
-    ${simple && !timers.length && next.length < 2 ? btn('+ ' + t('Timer stellen'), 'timerAdd', '', 'wide') : ''}
-    ${simple && !timers.length && next.length < 2 ? '' : h(t('Aktive Timer'), btn('+ ' + t('Timer'), 'timerAdd', '', 'small'))}
-    ${timers.length || next.length > 1 ? card(
-      next.slice(1).map((x) => `<button class="row" data-act="open" data-arg="${x.b.id}"><span>${esc(x.s.title)}<small>${esc(x.b.name)}</small></span>${x.b.hold ? '<span class="chip">⏸</span>' : countdown(x.due)}</button>`).join('') +
+    ${simple && !timers.length && !rest.length ? btn('+ ' + t('Timer stellen'), 'timerAdd', '', 'wide') : ''}
+    ${simple && !timers.length && !rest.length ? '' : h(t('Aktive Timer'), btn('+ ' + t('Timer'), 'timerAdd', '', 'small'))}
+    ${timers.length || rest.length ? card(
+      rest.map((x) => `<button class="row" data-act="open" data-arg="${x.b.id}"><span>${esc(x.s.title)}<small>${esc(x.b.name)}</small></span>${x.b.hold ? '<span class="chip">⏸</span>' : countdown(x.due)}</button>`).join('') +
       timers.map((x) => `<div class="row"><span>${esc(x.title)}<small>${clock(x.end)}</small></span>${countdown(x.end)}<span class="actions">${btn('📅', 'timerIcs', x.id, 'icon')}${btn('✕', 'timerDel', x.id, 'icon')}</span></div>`).join('')) : simple ? '' : empty(t('Keine weiteren Timer.'))}
     ${running.length ? h(t('Laufende und geplante Vorgänge')) + card(running.map((b) => `<button class="row" data-act="open" data-arg="${b.id}"><span>${esc(b.name)}<small>${b.status === 'running' ? t('läuft') : t('geplant')} · ${t('Ofen')} ${when(ovenStart(b))}</small></span><span>›</span></button>`).join('')) : ''}
     ${simple ? '' : h(t('Sauerteigkulturen')) + (starters().length ? `<div class="tiles">${starters().map((s) => `<button class="tile" data-act="starter" data-arg="${s.id}">${jar(s)}<b>${esc(s.name)}</b><small>${nf(num(s.amount))} g · ${s.location === 'kühl' ? t('Kühlschrank') : t('Raum')}</small><small>${s.lastFed ? t('gefüttert vor') + ' ' + durText((now - s.lastFed) / MIN) : t('Fütterung offen')}</small></button>`).join('')}</div>` : empty(t('Noch kein Starter.')))}
@@ -1456,7 +1458,7 @@ const App = (() => {
     let data = tpl ? { ...Modules.get().defaultData(), ...Core.clone(tpl.data), starterId: starters()[0]?.id || '' } : versionData(v);
     if (q.pieces) data = withPieces(data, q.pieces);
     if (tpl) data.steps = Process.resolve(data.steps, Modules.get().process);
-    const dr = { recipeId: rec ? rec.id : null, versionId: v ? v.id : null, anchor: 'done', target: localInput(target), data, starterOut: q.starterOut };
+    const dr = { recipeId: rec ? rec.id : null, versionId: v ? v.id : null, anchor: 'done', target: localInput(target), data, starterOut: q.starterOut, starterReady: q.starterReady };
     applyExperience(dr);
     return { dr, tpl, category: tpl ? tpl.category : rec.category };
   }
@@ -1613,6 +1615,7 @@ const App = (() => {
       data.steps = data.steps.filter((s) => !(s.key in dr.tune && !dr.tune[s.key]));
       for (const s of data.steps) if (s.key in dr.tune) Object.assign(s, { min: dr.tune[s.key], pinned: true }, s.key === 'feed' && dr.tune.feed >= 480 ? { temp: '21–23' } : {});
     }
+    if (dr.starterReady) data = { ...data, steps: data.steps.filter((s) => !['fridge_out', 'feed', 'check'].includes(s.key)) };
     const steps = modOf(dr.recipeId).buildSteps(data, dr.exp, f?.plan?.stages.length || 1, { cultureCold: !dr.starterOut });
     const target = new Date(dr.target).getTime();
     if (!steps.length || !Number.isFinite(target)) return null;
@@ -1633,9 +1636,17 @@ const App = (() => {
   };
   function optionsCard(dr) {
     const row = (label, key, a, b) => `<p class="small">${t(label)}</p><div class="seg">${btn(t(a), 'opt', key + '|', dr[key] ? '' : 'on')}${btn(t(b), 'opt', key + '|1', dr[key] ? 'on' : '')}</div>`;
-    return card(row('Wo ist dein Starter?', 'starterOut', 'Im Kühlschrank', 'Schon draußen') +
+    const state = dr.starterReady ? 'ready' : dr.starterOut ? 'out' : 'cold';
+    const starter = `<p class="small">${t('Wie ist dein Starter?')}</p><div class="seg">${[['cold', 'Im Kühlschrank'], ['out', 'Schon draußen'], ['ready', 'Schon gefüttert und bereit']]
+      .map(([k, n]) => btn(t(n), 'starterState', k, k === state ? 'on' : '')).join('')}</div>`;
+    return card(starter +
       (dr.data.steps.some((s) => s.key === 'cold') ? row('Wo soll der Teig ruhen?', 'warm', 'Kühlschrank (mehr Geschmack)', 'Warm, 23–25 °C (schneller)') : ''));
   }
+  act.starterState = (k) => {
+    Object.assign(draft, { starterOut: k !== 'cold', starterReady: k === 'ready' });
+    keepOpen();
+    if (view.page === 'quick') keepQuick();
+  };
   act.opt = (a) => { const [key, v] = a.split('|'); draft[key] = v === '1'; keepOpen(); if (view.page === 'quick') keepQuick(); };
   const ovenConflict = (steps) => {
     const bake = steps.filter((s) => s.role === 'bake');

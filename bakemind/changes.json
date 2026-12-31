@@ -1,5 +1,13 @@
 [
  {
+  "version": "1.5.10",
+  "date": "2026-12-31",
+  "changes": [
+   "Neu auf der Startseite: „Zeitplan“ mit allen Teigen nach Uhrzeit und dem Hinweis, wofür ein Wecker gestellt ist.",
+   "Kalendereinträge nennen den Teig im Titel."
+  ]
+ },
+ {
   "version": "1.5.9",
   "date": "2026-12-31",
   "changes": [

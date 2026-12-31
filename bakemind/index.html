@@ -113,7 +113,7 @@ input[type=time]{-webkit-appearance:none;appearance:none;width:100%;min-width:0;
 <div id="modal" hidden></div>
 <div id="toast" role="status" hidden></div>
 <script>
-const APP_VERSION = "1.5.9";
+const APP_VERSION = "1.5.10";
 const BRAND = {"id": "bakemind", "storageId": "bakemind", "appName": "BakeMind", "description": "BakeMind ist eine deutschsprachige Sauerteig-App mit Rezeptversionen, Backplanung, Timern, Starterverwaltung und Backprotokoll.", "manufacturer": {"name": "", "about": "", "contact": "", "shopUrl": "", "legal": ""}, "modules": ["sourdough", "pizza"], "personalSeed": true};
 const CATALOG = {"recipes": [], "products": [], "guides": []};
 const MODULE_LIST = [{"id": "sourdough", "name": "Sauerteig und Brot", "status": "active"}, {"id": "pizza", "name": "Pizza und Semmeln", "status": "active", "sharedWith": "sourdough"}, {"id": "kombucha", "name": "Kombucha", "status": "planned"}, {"id": "milkkefir", "name": "Milchkefir", "status": "planned"}, {"id": "waterkefir", "name": "Wasserkefir", "status": "planned"}, {"id": "tempeh", "name": "Tempeh", "status": "planned"}, {"id": "miso", "name": "Miso", "status": "planned"}, {"id": "koji", "name": "Koji", "status": "planned"}, {"id": "yogurt", "name": "Joghurt", "status": "planned"}, {"id": "vegetables", "name": "Fermentiertes Gemüse", "status": "planned"}, {"id": "custom", "name": "Eigene Fermentationsprodukte", "status": "planned"}];
@@ -1215,7 +1215,7 @@ const App = (() => {
     if (min < 1) return '';
     const cal = btn('📅 ' + t('Nur diese Erinnerung in den Kalender ({z})', { z: clock(at) }), 'icsOne', `${b.id}|${s.id}|${waiting ? 'start' : 'end'}`, 'wide');
     if (!isIOS()) return cal;
-    return btn('⏰ ' + t('iPhone-Timer stellen ({m} min)', { m: min }), 'phoneTimer', String(min), 'wide') + cal +
+    return btn('⏰ ' + t('iPhone-Timer stellen ({m} min)', { m: min }), 'phoneTimer', `${min}|${b.id}|${s.id}`, 'wide') + cal +
       `<details><summary>${t('Timer einmalig einrichten')}</summary><p class="small">${t('App „Kurzbefehle“ öffnen → + → Aktion „Timer starten“ hinzufügen → bei der Zahl „Kurzbefehleingabe“ wählen, Einheit Minuten → Kurzbefehl genau so nennen:')} <b>${SHORTCUT}</b></p></details>`;
   }
   function currentCard(b, s, tm) {
@@ -1262,6 +1262,7 @@ const App = (() => {
     ${next[0] ? `<div class="eyebrow">${t('Dein Backvorgang')}</div>` + mains.map((x) => currentCard(x.b, x.s, x.tm)).join('')
       : card(`<h3>${t('Was möchtest du tun?')}</h3>${btn('⚡ ' + t('Schnell backen'), 'quick', '', 'primary wide')}${btn(t('Genau planen'), 'newBake', '', 'wide')}`, 'focus')}
     ${next[0] ? btn('⚡ ' + t('Schnell backen'), 'quick', '', 'wide') + btn(t('Genau planen'), 'newBake', '', 'wide') : ''}
+    ${running.length ? btn('🗓 ' + t('Zeitplan – was ist wann dran?'), 'agenda', '', 'wide') : ''}
     ${levains().filter((l) => l.stage !== 'done').map(levainCard).join('')}
     ${btn(t('Hilfe zu meinem Starter'), 'helpStarter', '', 'wide')}
     ${simple && !timers.length && !rest.length ? btn('+ ' + t('Timer stellen'), 'timerAdd', '', 'wide') : ''}
@@ -1275,6 +1276,29 @@ const App = (() => {
     ${planned.length ? h(t('Geplante Backtermine')) + card(planned.sort((a, b) => ovenStart(a) - ovenStart(b)).map((b) => `<button class="row" data-act="open" data-arg="${b.id}"><span>${esc(b.name)}<small>${when(ovenStart(b))}</small></span><span>›</span></button>`).join('')) : ''}
     ${done.length ? h(t('Letzte Backversuche')) + card(done.map(bakeRow).join('')) : ''}
     ${best.length ? h(t('Bestbewertet')) + card(best.map(bakeRow).join('')) : ''}`;
+  };
+  const agendaItems = (now) => active().flatMap((b) => {
+    const tm = Core.schedule(b.steps, b.base, null);
+    return b.steps.filter((s) => s.status === 'open' && !s.key.startsWith('cool_') && (tm[s.id].start > now - 15 * MIN || (s.wecker || 0) > now))
+      .map((s) => ({ b, s, at: tm[s.id].start }));
+  }).sort((x, y) => x.at - y.at);
+  pages.agenda = () => {
+    const now = Date.now();
+    const items = agendaItems(now);
+    const rows = items.map((x, i) => `${i === 0 || day(items[i - 1].at) !== day(x.at) ? `<div class="eyebrow">${day(x.at)}</div>` : ''}
+      <div class="row"><span class="time">${clock(x.at)}</span><span><b>${esc(x.b.name)}</b><small>${esc(x.s.title)}</small>${x.s.wecker > now ? `<small>⏰ ${t('Wecker gestellt für {z}', { z: clock(x.s.wecker) })}</small>` : ''}</span>
+      ${x.at - now > MIN ? btn(isIOS() ? '⏰' : '📅', isIOS() ? 'timerStep' : 'icsOne', `${x.b.id}|${x.s.id}|start`, 'icon') : ''}</div>`).join('');
+    return `${h(t('Zeitplan'))}
+      ${items.length ? btn('📅 ' + t('Alle in den Kalender'), 'icsAll', '', 'wide') + card(rows) : empty(t('Keine offenen Termine.'))}`;
+  };
+  act.agenda = () => go('agenda');
+  act.icsAll = () => {
+    const now = Date.now();
+    const events = agendaItems(now).filter((x) => x.s.remind !== false && x.at >= now - MIN).map((x) => ({ uid: x.b.id + x.s.id, at: x.at, title: `${x.b.name}: ${x.s.title}`, text: x.b.name }));
+    if (!events.length) return toast(t('Keine zukünftigen Termine.'));
+    const seq = Math.max(0, ...active().map((b) => b.icsSeq || 0)) + 1;
+    active().forEach((b) => { b.icsSeq = seq; Store.put(b); });
+    file('bakemind-zeitplan.ics', Core.ics(events, now, seq, BRAND.appName), 'text/calendar');
   };
   const jar = () => `<svg class="jar" viewBox="0 0 40 44" aria-hidden="true"><path d="M10 4h20v5l3 4v27a3 3 0 0 1-3 3H10a3 3 0 0 1-3-3V13l3-4z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 25q5-4 11 0t11 0v14H9z" fill="currentColor" opacity=".28"/></svg>`;
   const ovenStart = (b) => {
@@ -2612,7 +2636,11 @@ const App = (() => {
     const x = Store.get(id);
     file(slug(x.title) + '.ics', Core.ics([{ uid: x.id, at: x.end, title: x.title }], Date.now(), 0, BRAND.appName), 'text/calendar');
   };
-  act.phoneTimer = (min) => {
+  act.phoneTimer = (a) => {
+    const [min, bid, sid] = a.split('|');
+    const b = Store.get(bid);
+    const s = b?.steps.find((x) => x.id === sid);
+    if (s) { s.wecker = Date.now() + num(min) * MIN; Store.put(b); render(); }
     location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT)}&input=text&text=${min}`;
   };
   // Timer bis zum Beginn eines Schritts aus der Ablaufliste.
@@ -2620,7 +2648,7 @@ const App = (() => {
     const [bid, sid] = a.split('|');
     const b = Store.get(bid);
     const min = Math.ceil((Core.schedule(b.steps, b.base, null)[sid].start - Date.now()) / MIN);
-    if (min >= 1) act.phoneTimer(String(min));
+    if (min >= 1) act.phoneTimer(`${min}|${a}`);
   };
   act.icsOne = (a) => {
     const [bid, sid, side] = a.split('|');
@@ -2629,7 +2657,7 @@ const App = (() => {
     const at = Core.schedule(b.steps, b.base, null)[sid][side];
     b.icsSeq = (b.icsSeq || 0) + 1;
     Store.put(b);
-    const title = (side === 'start' ? t('Jetzt: ') : t('Prüfen: ')) + s.title;
+    const title = `${b.name}: ${side === 'start' ? t('Jetzt: ') : t('Prüfen: ')}${s.title}`;
     file(slug(b.name) + '-erinnerung.ics', Core.ics([{ uid: b.id + s.id + side, at, title, text: b.name }], Date.now(), b.icsSeq, BRAND.appName), 'text/calendar');
   };
   act.ics = (id) => {
@@ -2637,10 +2665,10 @@ const App = (() => {
     const now = Date.now();
     const tm = Core.schedule(b.steps, b.base, null);
     const events = b.steps.filter((s) => s.status === 'open' && s.remind !== false && tm[s.id].start >= now - MIN && !s.key.startsWith('cool_'))
-      .map((s) => ({ uid: b.id + s.id, at: tm[s.id].start, title: s.title, text: b.name }));
+      .map((s) => ({ uid: b.id + s.id, at: tm[s.id].start, title: `${b.name}: ${s.title}`, text: b.name }));
     // Ende des letzten Schritts (Auskühlen) und laufender Schritte.
     for (const s of Core.current(b.steps, tm, now))
-      if (tm[s.id].end > now && s.dur > 0 && s.remind !== false) events.push({ uid: b.id + s.id + 'end', at: tm[s.id].end, title: t('Prüfen: ') + s.title, text: b.name });
+      if (tm[s.id].end > now && s.dur > 0 && s.remind !== false) events.push({ uid: b.id + s.id + 'end', at: tm[s.id].end, title: `${b.name}: ${t('Prüfen: ')}${s.title}`, text: b.name });
     if (!events.length) return toast(t('Keine zukünftigen Termine.'));
     b.icsSeq = (b.icsSeq || 0) + 1;
     Store.put(b);

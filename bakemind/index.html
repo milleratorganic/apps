@@ -113,7 +113,7 @@ input[type=time]{-webkit-appearance:none;appearance:none;width:100%;min-width:0;
 <div id="modal" hidden></div>
 <div id="toast" role="status" hidden></div>
 <script>
-const APP_VERSION = "1.5.2";
+const APP_VERSION = "1.5.3";
 const BRAND = {"id": "bakemind", "storageId": "bakemind", "appName": "BakeMind", "description": "BakeMind ist eine deutschsprachige Sauerteig-App mit Rezeptversionen, Backplanung, Timern, Starterverwaltung und Backprotokoll.", "manufacturer": {"name": "", "about": "", "contact": "", "shopUrl": "", "legal": ""}, "modules": ["sourdough", "pizza"], "personalSeed": true};
 const CATALOG = {"recipes": [], "products": [], "guides": []};
 const MODULE_LIST = [{"id": "sourdough", "name": "Sauerteig und Brot", "status": "active"}, {"id": "pizza", "name": "Pizza und Semmeln", "status": "active", "sharedWith": "sourdough"}, {"id": "kombucha", "name": "Kombucha", "status": "planned"}, {"id": "milkkefir", "name": "Milchkefir", "status": "planned"}, {"id": "waterkefir", "name": "Wasserkefir", "status": "planned"}, {"id": "tempeh", "name": "Tempeh", "status": "planned"}, {"id": "miso", "name": "Miso", "status": "planned"}, {"id": "koji", "name": "Koji", "status": "planned"}, {"id": "yogurt", "name": "Joghurt", "status": "planned"}, {"id": "vegetables", "name": "Fermentiertes Gemüse", "status": "planned"}, {"id": "custom", "name": "Eigene Fermentationsprodukte", "status": "planned"}];
@@ -1145,6 +1145,12 @@ const App = (() => {
     return `<label class="field"><span>${t('So viel Starter nehme ich (g)')}</span><input inputmode="decimal" data-seed="${b.id}" value="${nf(seed)}"></label>
       <div class="banner"><b>${nf(seed)} g ${t('Starter')} + ${nf(flour)} g ${esc(starter.flour || t('Mehl'))} + ${nf(water)} g ${t('lauwarmes Wasser')}</b><br>${total >= need ? t('Ergibt {a} g. In den Teig kommen {b} g, der Rest (ca. {c} g) geht zurück in den Kühlschrank.', { a: nf(total), b: nf(need), c: nf(Math.round(total - need)) }) : t('Ergibt nur {a} g, der Teig braucht {b} g. Nimm mehr Starter.', { a: nf(total), b: nf(need) })}</div>`;
   }
+  function stepAmounts(b, s) {
+    if (s.key === 'feed' || s.key === 'fridge_out') return feedAmounts(b);
+    if (s.key === 'mix') return `<div class="banner"><b>${t('Das kommt jetzt in die Schüssel')}</b>${table(ingredientRows(b.data))}</div>`;
+    if (s.key === 'shape' && piecesText(b.data)) return `<div class="banner"><b>${t('So teilst du den Teig')}</b><br>${b.data.pieces.filter((p) => num(p.count) > 0).map((p) => `${nf(num(p.count))} × ${nf(num(p.g))} g: ${esc(p.label)}`).join('<br>')}</div>`;
+    return '';
+  }
   function currentCard(b, s, tm) {
     const now = Date.now();
     const waiting = tm.start > now && !s.actStart;
@@ -1153,7 +1159,7 @@ const App = (() => {
     return card(`
       <div class="eyebrow">${esc(b.name)}</div>
       <h3>${esc(s.title)}</h3>
-      ${s.key === 'feed' || s.key === 'fridge_out' ? feedAmounts(b) : ''}
+      ${stepAmounts(b, s)}
       <div class="timeline">${waiting ? t('Start') : t('Bis ca.')} <b>${when(waiting ? tm.start : planned.end)}</b> ${b.hold ? `<span class="chip">${t('angehalten')}</span>` : countdown(waiting ? tm.start : planned.end)}</div>
       ${s.hint ? `<p>${esc(s.hint)}</p>` : ''}
       ${!p ? `<div class="chips">${s.temp ? `<span class="chip">${t('Soll')} ${esc(s.temp)} °C</span>` : ''}${s.actTemp ? `<span class="chip">${t('Ist')} ${esc(s.actTemp)} °C</span>` : ''}</div>` : ''}

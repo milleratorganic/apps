@@ -1,5 +1,12 @@
 [
  {
+  "version": "1.5.3",
+  "date": "2026-12-31",
+  "changes": [
+   "Beim Teig ansetzen stehen alle Zutaten mit Mengen dabei, beim Formen die Stückgewichte."
+  ]
+ },
+ {
   "version": "1.5.2",
   "date": "2026-12-30",
   "changes": [

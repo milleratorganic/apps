@@ -116,7 +116,7 @@ img.guide{display:block;width:100%;max-width:340px;height:auto;margin:8px auto;b
 <div id="modal" hidden></div>
 <div id="toast" role="status" hidden></div>
 <script>
-const APP_VERSION = "1.5.15";
+const APP_VERSION = "1.5.16";
 const BRAND = {"id": "bakemind", "storageId": "bakemind", "appName": "BakeMind", "description": "BakeMind ist eine deutschsprachige Sauerteig-App mit Rezeptversionen, Backplanung, Timern, Starterverwaltung und Backprotokoll.", "manufacturer": {"name": "", "about": "", "contact": "", "shopUrl": "", "legal": ""}, "modules": ["sourdough", "pizza"], "personalSeed": true};
 const CATALOG = {"recipes": [], "products": [], "guides": []};
 const MODULE_LIST = [{"id": "sourdough", "name": "Sauerteig und Brot", "status": "active"}, {"id": "pizza", "name": "Pizza und Semmeln", "status": "active", "sharedWith": "sourdough"}, {"id": "kombucha", "name": "Kombucha", "status": "planned"}, {"id": "milkkefir", "name": "Milchkefir", "status": "planned"}, {"id": "waterkefir", "name": "Wasserkefir", "status": "planned"}, {"id": "tempeh", "name": "Tempeh", "status": "planned"}, {"id": "miso", "name": "Miso", "status": "planned"}, {"id": "koji", "name": "Koji", "status": "planned"}, {"id": "yogurt", "name": "Joghurt", "status": "planned"}, {"id": "vegetables", "name": "Fermentiertes Gemüse", "status": "planned"}, {"id": "custom", "name": "Eigene Fermentationsprodukte", "status": "planned"}];
@@ -1256,6 +1256,10 @@ const App = (() => {
   // Nur beim nächsten Schritt ist die Hilfe schon aufgeklappt.
   const info = (s, data, open) => {
     const lines = Help.stepInfo(s).map((x) => t(x));
+    if (['bulk', 'cold', 'proof'].includes(s.key) && (data?.flours || []).some((f) => /dinkel/i.test(f.name))) lines.push(
+      t('Dinkel „kippt“, wenn er zu lange geht: Der Teig wird weich, klebrig, läuft breit und geht im Ofen kaum noch auf.'),
+      t('Dagegen: nur kurz und sanft kneten, nicht bis zur Verdopplung warten, warm öfter nachsehen.'),
+      t('Geht es zu schnell: kühler stellen oder gleich weitermachen.'));
     if (s.key === 'shape' && data) lines.unshift(...(data.pieces || []).filter((p) => num(p.count) > 0).map((p) => `${nf(num(p.count))} × ${nf(num(p.g))} g: ${p.label}`));
     return lines.length ? `<details class="info"${open ? ' open' : ''}><summary>ℹ️ ${t('So geht’s')}</summary><ul class="small">${lines.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : '';
   };
@@ -1267,10 +1271,10 @@ const App = (() => {
     return card(`
       <div class="eyebrow">${esc(b.name)}</div>
       <h3>${esc(s.title)}</h3>
-      ${info(s, null, true)}
+      ${info(s, b.data, true)}
       ${stepAmounts(b, s)}
       <div class="timeline">${waiting ? t('Start') : t('Bis ca.')} <b>${when(waiting ? tm.start : planned.end)}</b> ${b.hold ? `<span class="chip">${t('angehalten')}</span>` : countdown(waiting ? tm.start : planned.end)}</div>
-      ${s.hint ? `<p>${esc(s.hint)}</p>` : ''}
+      ${s.hint ? `<p>${esc(s.hint.replace('Dinkel kippt schnell.', 'Dinkelteig ist schnell zu lange gegangen – mehr dazu unter „So geht’s“.'))}</p>` : ''}
       ${!p ? `<div class="chips">${s.temp ? `<span class="chip">${t('Soll')} ${esc(s.temp)} °C</span>` : ''}${s.actTemp ? `<span class="chip">${t('Ist')} ${esc(s.actTemp)} °C</span>` : ''}</div>` : ''}
       ${p ? `<div class="chips">${[p.temp && p.temp + ' °C', p.heat, p.rack && t('Höhe') + ' ' + p.rack, p.vessel, p.lid ? t('mit Deckel') : t('ohne Deckel'), p.steam && t('Dampf') + ': ' + p.steam, p.core && t('Kern') + ' ' + p.core + ' °C'].filter(Boolean).map((x) => `<span class="chip">${esc(x)}</span>`).join('')}</div>` : ''}
       ${s.learn || s.role === 'bake' ? `<p class="muted small">${t('Zeit ist nur ein Anhalt – prüfe Teig bzw. Gebäck selbst.')}</p>` : ''}
@@ -1765,7 +1769,7 @@ const App = (() => {
     if (!data.steps.some((s) => s.key === 'cold')) return data;
     data.steps = data.steps.filter((s) => s.key !== 'cold');
     for (const s of data.steps) {
-      if (s.key === 'bulk') Object.assign(s, { title: t('Teig warm gehen lassen'), min: 360, temp: '23–25', pinned: true, hint: t('Sichtprüfung geht vor Uhr: Der Teig soll deutlich größer und blasig sein. Dinkel kippt schnell.') });
+      if (s.key === 'bulk') Object.assign(s, { title: t('Teig warm gehen lassen'), min: 360, temp: '23–25', pinned: true, hint: t('Sichtprüfung geht vor Uhr: Der Teig soll deutlich größer und blasig sein. Dinkelteig ist schnell zu lange gegangen – mehr dazu unter „So geht’s“.') });
       if (s.key === 'proof') Object.assign(s, { min: Math.min(num(s.min) || 60, 60), pinned: true });
       if (s.key === 'feed' && !dr.exp?.feed) Object.assign(s, { min: 360, temp: '23–25', pinned: true });
     }

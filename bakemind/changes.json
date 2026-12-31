@@ -1,5 +1,12 @@
 [
  {
+  "version": "1.5.4",
+  "date": "2026-12-31",
+  "changes": [
+   "Der Knopf sagt, was du bestätigst, z. B. „Teig ist angesetzt“ oder „Teigruhe ist vorbei“."
+  ]
+ },
+ {
   "version": "1.5.3",
   "date": "2026-12-31",
   "changes": [

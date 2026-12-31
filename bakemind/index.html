@@ -113,7 +113,7 @@ input[type=time]{-webkit-appearance:none;appearance:none;width:100%;min-width:0;
 <div id="modal" hidden></div>
 <div id="toast" role="status" hidden></div>
 <script>
-const APP_VERSION = "1.5.3";
+const APP_VERSION = "1.5.4";
 const BRAND = {"id": "bakemind", "storageId": "bakemind", "appName": "BakeMind", "description": "BakeMind ist eine deutschsprachige Sauerteig-App mit Rezeptversionen, Backplanung, Timern, Starterverwaltung und Backprotokoll.", "manufacturer": {"name": "", "about": "", "contact": "", "shopUrl": "", "legal": ""}, "modules": ["sourdough", "pizza"], "personalSeed": true};
 const CATALOG = {"recipes": [], "products": [], "guides": []};
 const MODULE_LIST = [{"id": "sourdough", "name": "Sauerteig und Brot", "status": "active"}, {"id": "pizza", "name": "Pizza und Semmeln", "status": "active", "sharedWith": "sourdough"}, {"id": "kombucha", "name": "Kombucha", "status": "planned"}, {"id": "milkkefir", "name": "Milchkefir", "status": "planned"}, {"id": "waterkefir", "name": "Wasserkefir", "status": "planned"}, {"id": "tempeh", "name": "Tempeh", "status": "planned"}, {"id": "miso", "name": "Miso", "status": "planned"}, {"id": "koji", "name": "Koji", "status": "planned"}, {"id": "yogurt", "name": "Joghurt", "status": "planned"}, {"id": "vegetables", "name": "Fermentiertes Gemüse", "status": "planned"}, {"id": "custom", "name": "Eigene Fermentationsprodukte", "status": "planned"}];
@@ -1106,10 +1106,25 @@ const App = (() => {
   }
   const countdown = (due) => `<span class="count" data-due="${due}"></span>`;
 
+  // Der Knopf sagt genau, was man bestätigt.
+  function doneLabel(s) {
+    const fold = /^fold(\d+)/.exec(s.key || '');
+    if (fold) return t('✓ {n}. Mal gedehnt und gefaltet', { n: fold[1] });
+    const byKey = { fridge_out: '✓ Starter ist warm und gefüttert', feed: '✓ Starter hat sich verdoppelt', check: '✓ Starter ist bereit',
+      mix: '✓ Teig ist angesetzt', rest: '✓ Teigruhe ist vorbei', bulk: '✓ Teig ist genug aufgegangen', cold: '✓ Teig ist aus dem Kühlschrank',
+      shape: '✓ Teig ist geformt', proof: '✓ Teiglinge sind bereit für den Ofen', cook: '✓ Alles ist ausgebacken' };
+    if (byKey[s.key]) return t(byKey[s.key]);
+    if (/vorheizen/i.test(s.title)) return t('✓ Ofen ist heiß');
+    if (/Deckel/i.test(s.title)) return t('✓ Deckel ist ab');
+    if (/herausnehmen/i.test(s.title)) return t('✓ Ist aus dem Ofen');
+    if (/auskühlen/i.test(s.title)) return t('✓ Ist ausgekühlt');
+    if (s.role === 'bake') return t('✓ Ist fertig gebacken');
+    return t('✓ Erledigt: {x}', { x: s.title });
+  }
   function stepButtons(b, s) {
     const a = `${b.id}|${s.id}`;
     return `<div class="grid2">
-      ${btn(s.key === 'feed' ? t('✓ Starter hat sich verdoppelt') : t('✓ Schritt abgeschlossen'), 'done', a, 'primary wide')}
+      ${btn(esc(doneLabel(s)), 'done', a, 'primary wide')}
       ${btn(t('Noch nicht bereit'), 'notready', a, 'wide')}
       ${[15, 30, 60].map((m) => btn(`+${m} min`, 'ext', `${a}|${m}`)).join('')}
       ${btn(t('Individuell'), 'extx', a)}

@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.15.0",
+  "date": "2026-12-31",
+  "changes": [
+   "Startseite beginnt mit „Buchen“: Einlagern und Verbrauchen per Strichcode, Kassenbon und neuer Artikel direkt antippen."
+  ]
+ },
+ {
   "version": "0.14.4",
   "date": "2026-12-30",
   "changes": [

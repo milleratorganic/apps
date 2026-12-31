@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.14.4';
+  var APP_VERSION = '0.15.0';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -454,7 +454,14 @@
           (w.length > N ? '<details class="more"><summary>' + esc(t('show_all_n', { n: w.length - N })) + '</summary><ul class="list">' + w.slice(N).map(row).join('') + '</ul></details>' : '');
       })() : '<p class="muted">' + esc(t('no_warnings')) + '</p>') + '</section>';
     // Reihenfolge: was zu tun ist zuerst (Warnungen), dann Reichweiten; ohne Warnungen erst die Reichweiten
-    return '<p class="brand">' + esc(t('appName')) + '</p><h1 tabindex="-1">' + esc(t('nav_overview')) + '</h1>' + backupBanner() +
+    // Buchen zuerst: wer die App öffnet, will meist ein- oder ausbuchen
+    var quick = '<section class="card quick" aria-label="' + esc(t('quick_title')) + '"><div class="quickgrid">' +
+      '<button class="btn primary" data-act="scan-in">' + esc(t('q_in')) + '</button>' +
+      '<button class="btn primary" data-act="scan-out">' + esc(t('q_out')) + '</button>' +
+      '<label class="btn" for="receiptFileQ">' + esc(t('receipt_btn')) + '</label><input type="file" id="receiptFileQ" class="visually-hidden-file" accept="image/*" capture="environment">' +
+      '<button class="btn" data-act="item-new">' + esc(t('q_new')) + '</button></div>' +
+      '<a class="quicklink" href="#/stock">' + esc(t('q_nobarcode')) + ' ›</a></section>';
+    return '<p class="brand">' + esc(t('appName')) + '</p><h1 tabindex="-1" class="sr-only">' + esc(t('nav_overview')) + '</h1>' + quick + backupBanner() +
       adviceCard() + (w.length ? warnCard : '') + '<h2 class="sr-only">' + esc(t('reach_title')) + '</h2>' + reachCard(r.kcal) + reachCard(r.liter) + balanceCard() + suppliesCard() + (w.length ? '' : warnCard);
   }
 
@@ -1814,7 +1821,7 @@
     var el = ev.target;
     if (el.dataset && el.dataset.act === 'shop-done') commit([mk('shop.done', { sid: el.dataset.sid, done: el.checked })]);
     if (el.id && el.id.indexOf('f_r') === 0 && receiptChange(el)) return;
-    if (el.id === 'receiptFile' && el.files && el.files[0]) { var rf = el.files[0]; el.value = ''; startReceipt(rf); return; }
+    if ((el.id === 'receiptFile' || el.id === 'receiptFileQ') && el.files && el.files[0]) { var rf = el.files[0]; el.value = ''; startReceipt(rf); return; }
     if (el.id === 'importFile' && el.files && el.files[0]) {
       var file = el.files[0]; el.value = '';
       file.text().then(importText).catch(function () { toast(t('ie_read'), true); });

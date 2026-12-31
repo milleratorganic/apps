@@ -220,3 +220,8 @@ fieldset.shops legend { padding: 0 6px; font-weight: 600; }
 .upd-primary { background: var(--primary); color: var(--on-primary); border-color: var(--primary); }
 .upd-muted { color: var(--muted); font-size: .95rem; } .upd-label { display: block; font-weight: 600; margin-bottom: 6px; }
 #updSettings select { width: 100%; }
+
+/* Schnell buchen auf der Startseite (v0.15.0) */
+.quickgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.quickgrid .btn { min-height: 64px; font-size: 1.05rem; margin: 0; }
+.quicklink { display: flex; align-items: center; min-height: var(--tap); margin-top: 6px; color: var(--muted); }

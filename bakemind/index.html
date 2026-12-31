@@ -116,7 +116,7 @@ img.guide{display:block;width:100%;max-width:340px;height:auto;margin:8px auto;b
 <div id="modal" hidden></div>
 <div id="toast" role="status" hidden></div>
 <script>
-const APP_VERSION = "1.5.14";
+const APP_VERSION = "1.5.15";
 const BRAND = {"id": "bakemind", "storageId": "bakemind", "appName": "BakeMind", "description": "BakeMind ist eine deutschsprachige Sauerteig-App mit Rezeptversionen, Backplanung, Timern, Starterverwaltung und Backprotokoll.", "manufacturer": {"name": "", "about": "", "contact": "", "shopUrl": "", "legal": ""}, "modules": ["sourdough", "pizza"], "personalSeed": true};
 const CATALOG = {"recipes": [], "products": [], "guides": []};
 const MODULE_LIST = [{"id": "sourdough", "name": "Sauerteig und Brot", "status": "active"}, {"id": "pizza", "name": "Pizza und Semmeln", "status": "active", "sharedWith": "sourdough"}, {"id": "kombucha", "name": "Kombucha", "status": "planned"}, {"id": "milkkefir", "name": "Milchkefir", "status": "planned"}, {"id": "waterkefir", "name": "Wasserkefir", "status": "planned"}, {"id": "tempeh", "name": "Tempeh", "status": "planned"}, {"id": "miso", "name": "Miso", "status": "planned"}, {"id": "koji", "name": "Koji", "status": "planned"}, {"id": "yogurt", "name": "Joghurt", "status": "planned"}, {"id": "vegetables", "name": "Fermentiertes Gemüse", "status": "planned"}, {"id": "custom", "name": "Eigene Fermentationsprodukte", "status": "planned"}];
@@ -662,7 +662,27 @@ const Help = (() => {
     const v = log.map((l) => Math.round(Number(l.peakHours) * 60)).filter((x) => x > 0).slice(-10);
     return v.length ? { n: v.length, avg: Math.round(v.reduce((a, b) => a + b, 0) / v.length), min: Math.min(...v), max: Math.max(...v) } : null;
   }
-  return { RATINGS, ratings, advice, diagnose, products, riseStats };
+  // Aufklappbare Hilfe je Schritt.
+  const FINGER = 'Fingerprobe: Mit bemehltem Finger etwa 1 cm tief eindrücken. Geht die Delle schnell ganz zurück, braucht der Teig noch Zeit. Kommt sie langsam zurück und bleibt leicht sichtbar, ist er bereit. Bleibt sie ganz stehen oder fällt der Teig zusammen, ist er schon zu lange gegangen.';
+  function stepInfo(s) {
+    const key = String(s.key || ''), title = String(s.title || '');
+    if (/^fold/.test(key)) return ['Hände nass machen.', 'Eine Teigseite greifen, hochziehen und zur Mitte klappen.', 'Schüssel vierteln drehen und wiederholen, bis alle 4 Seiten dran waren.', 'Zudecken. Der Teig wird von Runde zu Runde fester und glatter.'];
+    if (key === 'shape' && /kugel|pizza/i.test(title)) return ['Nicht mehr falten wie vorher.', 'Teig vorsichtig auf die bemehlte Fläche geben und in gleich schwere Stücke teilen.', 'Die Ränder zur Mitte unter die Kugel ziehen, Naht nach unten, mit den Händen rund schleifen.', 'Die Luft im Teig nicht herausdrücken. Mit Abstand und zugedeckt ruhen lassen.'];
+    if (key === 'shape' && /semmel|brötchen/i.test(title)) return ['Teig vorsichtig auf die bemehlte Fläche geben und in gleich schwere Stücke teilen.', 'Ränder zur Mitte legen, umdrehen und unter der hohlen Hand rund schleifen.', 'Auf das Blech setzen und zudecken.'];
+    if (key === 'shape') return ['Teig vorsichtig auf die bemehlte Fläche geben.', 'Von allen Seiten zur Mitte falten, dann aufrollen oder rund formen, bis die Oberfläche gespannt ist.', 'Mit der Naht nach oben in den bemehlten Gärkorb legen.'];
+    if (key === 'proof') return [FINGER, 'Die Teiglinge wirken luftig und sind sichtbar größer.'];
+    if (key === 'bulk' || key === 'cold') return ['Der Teig soll etwa um die Hälfte größer sein.', 'Er wackelt beim Rütteln, die Oberfläche ist gewölbt, am Rand sind Blasen zu sehen.', 'Die Zeit ist nur ein Anhalt, entscheidend ist der Teig. Warm geht es schneller, kühl langsamer.'];
+    if (key === 'mix') return ['Wasser und Sauerteig verrühren, Mehl dazugeben, mischen bis kein trockenes Mehl mehr da ist.', 'Salz (und Öl) danach einarbeiten.', 'Dinkel nur kurz und sanft kneten.'];
+    if (key === 'rest') return ['Schüssel zudecken und in Ruhe lassen.', 'Das Mehl nimmt das Wasser auf, der Teig wird geschmeidiger.'];
+    if (key === 'fridge_out') return ['Starter aus dem Kühlschrank nehmen und bei Zimmertemperatur stehen lassen.', 'Erst danach füttern.'];
+    if (key === 'feed') return ['Starter, Mehl und lauwarmes Wasser in einem sauberen Glas verrühren.', 'Deckel nur lose auflegen und den Stand am Glas markieren.', 'Warm stellen, bis er sich etwa verdoppelt hat.'];
+    if (key === 'check') return ['Er hat sich etwa verdoppelt und ist oben gewölbt.', 'Viele Blasen, riecht mild säuerlich.', 'Fällt er schon zusammen, ist der beste Zeitpunkt gerade vorbei.'];
+    if (/vorheizen/i.test(title)) return ['Stein oder Topf von Anfang an mit aufheizen.', 'Die volle Zeit abwarten: Der Ofen zeigt die Temperatur früher an, als Stein oder Topf heiß sind.'];
+    if (s.role === 'bake') return ['Die Zeit ist nur ein Anhalt.', 'Auf die Farbe achten. Brot klingt fertig gebacken beim Klopfen auf die Unterseite hohl.'];
+    return [];
+  }
+
+  return { stepInfo, RATINGS, ratings, advice, diagnose, products, riseStats };
 })();
 if (typeof module !== 'undefined') module.exports = Help;
 
@@ -1212,12 +1232,12 @@ const App = (() => {
     return '';
   }
   // Erinnerung nur für den nächsten Zeitpunkt: Kalender oder iPhone-Timer (Kurzbefehl).
-  const SHORTCUT = 'BakeMind Timer';
-  const SHORTCUT_DEL = 'BakeMind Löschen';
+  const SHORTCUT = `${BRAND.appName} Timer`;
+  const SHORTCUT_DEL = `${BRAND.appName} Löschen`;
   const isIOS = () => /iPhone|iPad/.test(navigator.userAgent);
   const GUIDES = {
-    timer: { name: SHORTCUT, title: 'Timer einmalig einrichten', steps: ['App „Kurzbefehle“ öffnen und auf + tippen', 'Aktion „Timer starten“ hinzufügen', 'Auf „Dauer“ tippen und „Kurzbefehleingabe“ wählen, Einheit Minuten', 'Oben umbenennen in: BakeMind Timer', 'Links oben auf ‹ tippen'] },
-    del: { name: SHORTCUT_DEL, title: 'Löschen einmalig einrichten', steps: ['App „Kurzbefehle“ öffnen und auf + tippen', 'Aktion „Kalenderereignisse suchen“ hinzufügen', 'Filter hinzufügen: „Titel“ „enthält“ „Kurzbefehleingabe“', 'Darunter Aktion „Kalenderereignisse entfernen“ hinzufügen', 'Oben umbenennen in: BakeMind Löschen', 'Links oben auf ‹ tippen'] },
+    timer: { name: SHORTCUT, title: 'Timer einmalig einrichten', steps: ['App „Kurzbefehle“ öffnen und auf + tippen', 'Aktion „Timer starten“ hinzufügen', 'Auf „Dauer“ tippen und „Kurzbefehleingabe“ wählen, Einheit Minuten', `Oben umbenennen in: ${SHORTCUT}`, 'Links oben auf ‹ tippen'] },
+    del: { name: SHORTCUT_DEL, title: 'Löschen einmalig einrichten', steps: ['App „Kurzbefehle“ öffnen und auf + tippen', 'Aktion „Kalenderereignisse suchen“ hinzufügen', 'Filter hinzufügen: „Titel“ „enthält“ „Kurzbefehleingabe“', 'Darunter Aktion „Kalenderereignisse entfernen“ hinzufügen', `Oben umbenennen in: ${SHORTCUT_DEL}`, 'Links oben auf ‹ tippen'] },
   };
   const guideList = (k) => `<ol class="small">${GUIDES[k].steps.map((x) => `<li>${esc(t(x))}</li>`).join('')}</ol><p class="small"><b>${t('So muss es am Ende aussehen:')}</b></p><img class="guide" src="${GUIDE_IMG[k]}" alt="${t('Bild des fertigen Kurzbefehls')}">`;
   const guide = (k) => `<details><summary>${t(GUIDES[k].title)}</summary>${guideList(k)}</details>`;
@@ -1233,6 +1253,12 @@ const App = (() => {
     location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(GUIDES[k].name)}&input=text&text=${encodeURIComponent(input)}`;
     return true;
   }
+  // Nur beim nächsten Schritt ist die Hilfe schon aufgeklappt.
+  const info = (s, data, open) => {
+    const lines = Help.stepInfo(s).map((x) => t(x));
+    if (s.key === 'shape' && data) lines.unshift(...(data.pieces || []).filter((p) => num(p.count) > 0).map((p) => `${nf(num(p.count))} × ${nf(num(p.g))} g: ${p.label}`));
+    return lines.length ? `<details class="info"${open ? ' open' : ''}><summary>ℹ️ ${t('So geht’s')}</summary><ul class="small">${lines.map((x) => `<li>${esc(x)}</li>`).join('')}</ul></details>` : '';
+  };
   function currentCard(b, s, tm) {
     const now = Date.now();
     const waiting = tm.start > now && !s.actStart;
@@ -1241,6 +1267,7 @@ const App = (() => {
     return card(`
       <div class="eyebrow">${esc(b.name)}</div>
       <h3>${esc(s.title)}</h3>
+      ${info(s, null, true)}
       ${stepAmounts(b, s)}
       <div class="timeline">${waiting ? t('Start') : t('Bis ca.')} <b>${when(waiting ? tm.start : planned.end)}</b> ${b.hold ? `<span class="chip">${t('angehalten')}</span>` : countdown(waiting ? tm.start : planned.end)}</div>
       ${s.hint ? `<p>${esc(s.hint)}</p>` : ''}
@@ -1302,7 +1329,7 @@ const App = (() => {
     const one = view.id && Store.get(view.id);
     const items = agendaItems(now).filter((x) => !one || x.b.id === one.id);
     const rows = items.map((x, i) => `${i === 0 || day(items[i - 1].at) !== day(x.at) ? `<div class="eyebrow">${day(x.at)}</div>` : ''}
-      <div class="row"><span class="time">${clock(x.at)}</span><span><b>${esc(x.b.name)}</b><small>${esc(x.s.title)}</small>${x.s.wecker > now ? `<small>⏰ ${t('Wecker gestellt für {z}', { z: clock(x.s.wecker) })}</small>` : ''}</span>
+      <div class="row"><span class="time">${clock(x.at)}</span><span><b>${esc(x.b.name)}</b><small>${esc(x.s.title)}</small>${x.s.wecker > now ? `<small>⏰ ${t('Wecker gestellt für {z}', { z: clock(x.s.wecker) })}</small>` : ''}${info(x.s, x.b.data, items.findIndex((y) => y.b.id === x.b.id) === items.indexOf(x))}</span>
       ${x.at - now > MIN ? btn('⏰', 'remindStep', `${x.b.id}|${x.s.id}|start`, 'icon') : ''}</div>`).join('');
     return `${h(one ? esc(one.name) : t('Zeitplan'))}
       ${items.length ? btn('📅 ' + t('Alle Termine in den Kalender'), 'icsAll', one ? one.id : '', 'primary wide') + `<p class="muted small">${t('Einzelnen Schritt: auf ⏰ tippen und Timer oder Kalender wählen. Nach Zeitänderungen die Termine neu eintragen.')}</p>` + card(rows) : empty(t('Keine offenen Termine.'))}
@@ -1857,7 +1884,7 @@ const App = (() => {
     ${live ? lessons(b.recipeId) : ''}
     ${cur.map((s) => currentCard(b, s, tm[s.id])).join('')}
     ${b.steps.length ? h(t('Ablauf'), '') + card(list.map((s) => `<div class="row st-${s.status}"><span class="time">${clock(tm[s.id].start)}<small>${fmt(tm[s.id].start, { day: '2-digit', month: '2-digit' })}</small></span>
-      <span>${s.status === 'done' ? '✓ ' : s.status === 'skipped' ? '↷ ' : ''}${esc(s.title)}<small>${s.status === 'done' ? `${clock(s.actStart)}–${clock(s.actEnd)} · ${durText((s.actEnd - s.actStart) / MIN)}` : s.status === 'skipped' ? t('übersprungen') : Core.dur(s) > 0 ? `${t('Dauer')} ${durText(Core.dur(s))}` : ''}${s.actTemp ? ` | ${esc(s.actTemp)} °C` : ''}</small></span>
+      <span>${s.status === 'done' ? '✓ ' : s.status === 'skipped' ? '↷ ' : ''}${esc(s.title)}<small>${s.status === 'done' ? `${clock(s.actStart)}–${clock(s.actEnd)} · ${durText((s.actEnd - s.actStart) / MIN)}` : s.status === 'skipped' ? t('übersprungen') : Core.dur(s) > 0 ? `${t('Dauer')} ${durText(Core.dur(s))}` : ''}${s.actTemp ? ` | ${esc(s.actTemp)} °C` : ''}</small>${s.status === 'open' ? info(s, b.data, s === list.find((y) => y.status === 'open')) : ''}</span>
       ${s.status === 'open' && live ? (tm[s.id].start - Date.now() > MIN ? btn('⏰', 'remindStep', `${b.id}|${s.id}|start`, 'icon') : '') + btn('✎', 'stepDur', `${b.id}|${s.id}`, 'icon') : ''}</div>`).join('')) : ''}
     ${bakeLevain(b, live)}
     ${h(t('Wie ist es geworden?'))}

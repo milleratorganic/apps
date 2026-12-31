@@ -1,5 +1,12 @@
 [
  {
+  "version": "1.5.15",
+  "date": "2026-12-31",
+  "changes": [
+   "Bei jedem Schritt „So geht’s“ zum Aufklappen, z. B. Falten, Formen und Fingerprobe."
+  ]
+ },
+ {
   "version": "1.5.14",
   "date": "2026-12-31",
   "changes": [
@@ -17,7 +24,7 @@
   "version": "1.5.12",
   "date": "2026-12-31",
   "changes": [
-   "Unter „Termine & Wecker“: alle Kalendertermine eines Vorgangs löschen (über den Kurzbefehl „BakeMind Löschen“, einmal einrichten)."
+   "Unter „Termine & Wecker“: alle Kalendertermine eines Vorgangs löschen (über einen Kurzbefehl, einmal einrichten)."
   ]
  },
  {

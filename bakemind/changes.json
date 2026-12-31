@@ -1,5 +1,12 @@
 [
  {
+  "version": "1.5.13",
+  "date": "2026-12-31",
+  "changes": [
+   "Beim ersten Timer oder Löschen kommt die Anleitung für den Kurzbefehl."
+  ]
+ },
+ {
   "version": "1.5.12",
   "date": "2026-12-31",
   "changes": [

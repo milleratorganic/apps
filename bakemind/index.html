@@ -113,7 +113,7 @@ input[type=time]{-webkit-appearance:none;appearance:none;width:100%;min-width:0;
 <div id="modal" hidden></div>
 <div id="toast" role="status" hidden></div>
 <script>
-const APP_VERSION = "1.5.12";
+const APP_VERSION = "1.5.13";
 const BRAND = {"id": "bakemind", "storageId": "bakemind", "appName": "BakeMind", "description": "BakeMind ist eine deutschsprachige Sauerteig-App mit Rezeptversionen, Backplanung, Timern, Starterverwaltung und Backprotokoll.", "manufacturer": {"name": "", "about": "", "contact": "", "shopUrl": "", "legal": ""}, "modules": ["sourdough", "pizza"], "personalSeed": true};
 const CATALOG = {"recipes": [], "products": [], "guides": []};
 const MODULE_LIST = [{"id": "sourdough", "name": "Sauerteig und Brot", "status": "active"}, {"id": "pizza", "name": "Pizza und Semmeln", "status": "active", "sharedWith": "sourdough"}, {"id": "kombucha", "name": "Kombucha", "status": "planned"}, {"id": "milkkefir", "name": "Milchkefir", "status": "planned"}, {"id": "waterkefir", "name": "Wasserkefir", "status": "planned"}, {"id": "tempeh", "name": "Tempeh", "status": "planned"}, {"id": "miso", "name": "Miso", "status": "planned"}, {"id": "koji", "name": "Koji", "status": "planned"}, {"id": "yogurt", "name": "Joghurt", "status": "planned"}, {"id": "vegetables", "name": "Fermentiertes Gemüse", "status": "planned"}, {"id": "custom", "name": "Eigene Fermentationsprodukte", "status": "planned"}];
@@ -1106,7 +1106,7 @@ const App = (() => {
   function ask(title, buttons, input) {
     return new Promise((res) => {
       const m = $('#modal');
-      m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><h3>${esc(title)}</h3>${input ? `<input id="ask" type="${input.type}" ${input.type === 'number' ? 'inputmode="numeric"' : ''} value="${esc(input.value ?? '')}">` : ''}
+      m.innerHTML = `<div class="sheet" role="dialog" aria-modal="true"><h3>${esc(title)}</h3>${input?.html || ''}${input?.type ? `<input id="ask" type="${input.type}" ${input.type === 'number' ? 'inputmode="numeric"' : ''} value="${esc(input.value ?? '')}">` : ''}
         <div class="stack">${buttons.map(([label, val, cls], i) => `<button class="btn ${cls || ''}" data-i="${i}">${esc(label)}</button>`).join('')}</div></div>`;
       m.hidden = false;
       m.onclick = (e) => {
@@ -1211,6 +1211,24 @@ const App = (() => {
   const SHORTCUT = 'BakeMind Timer';
   const SHORTCUT_DEL = 'BakeMind Löschen';
   const isIOS = () => /iPhone|iPad/.test(navigator.userAgent);
+  const GUIDES = {
+    timer: { name: SHORTCUT, title: 'Timer einmalig einrichten', steps: ['App „Kurzbefehle“ öffnen und auf + tippen', 'Aktion „Timer starten“ hinzufügen', 'Auf „Dauer“ tippen und „Kurzbefehleingabe“ wählen, Einheit Minuten', 'Oben umbenennen in: BakeMind Timer', 'Links oben auf ‹ tippen'] },
+    del: { name: SHORTCUT_DEL, title: 'Löschen einmalig einrichten', steps: ['App „Kurzbefehle“ öffnen und auf + tippen', 'Aktion „Kalenderereignisse suchen“ hinzufügen', 'Filter hinzufügen: „Titel“ „enthält“ „Kurzbefehleingabe“', 'Darunter Aktion „Kalenderereignisse entfernen“ hinzufügen', 'Oben umbenennen in: BakeMind Löschen', 'Links oben auf ‹ tippen'] },
+  };
+  const guideList = (k) => `<ol class="small">${GUIDES[k].steps.map((x) => `<li>${esc(t(x))}</li>`).join('')}</ol>`;
+  const guide = (k) => `<details><summary>${t(GUIDES[k].title)}</summary>${guideList(k)}</details>`;
+  // Beim ersten Mal kommt die Anleitung. Ob der Kurzbefehl existiert, kann die App nicht prüfen.
+  async function runShortcut(k, input) {
+    if (!settings().shortcuts?.[k]) {
+      const c = await ask(t(GUIDES[k].title), [[t('Ist eingerichtet – starten'), 'run', 'primary'], [t('Kurzbefehle öffnen'), 'open'], [t('Abbrechen'), null]], { html: guideList(k) });
+      if (c === 'open') location.href = 'shortcuts://create-shortcut';
+      if (c !== 'run') return false;
+      const st = settings();
+      Store.put({ ...st, shortcuts: { ...st.shortcuts, [k]: true } });
+    }
+    location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(GUIDES[k].name)}&input=text&text=${encodeURIComponent(input)}`;
+    return true;
+  }
   function currentCard(b, s, tm) {
     const now = Date.now();
     const waiting = tm.start > now && !s.actStart;
@@ -1284,8 +1302,8 @@ const App = (() => {
       ${x.at - now > MIN ? btn('⏰', 'remindStep', `${x.b.id}|${x.s.id}|start`, 'icon') : ''}</div>`).join('');
     return `${h(one ? esc(one.name) : t('Zeitplan'))}
       ${items.length ? btn('📅 ' + t('Alle Termine in den Kalender'), 'icsAll', one ? one.id : '', 'primary wide') + `<p class="muted small">${t('Einzelnen Schritt: auf ⏰ tippen und Timer oder Kalender wählen. Nach Zeitänderungen die Termine neu eintragen.')}</p>` + card(rows) : empty(t('Keine offenen Termine.'))}
-      ${isIOS() && one ? btn('🗑 ' + t('Kalendertermine dieses Vorgangs löschen'), 'icsDelete', one.id, 'wide') + `<details><summary>${t('Löschen einmalig einrichten')}</summary><p class="small">${t('App „Kurzbefehle“ → + → Aktion „Kalenderereignisse suchen“ → Filter hinzufügen: „Titel“ „enthält“ „Kurzbefehleingabe“ → darunter Aktion „Kalenderereignisse entfernen“ → Kurzbefehl genau so nennen:')} <b>${SHORTCUT_DEL}</b></p></details>` : ''}
-      ${isIOS() ? `<details><summary>${t('Timer einmalig einrichten')}</summary><p class="small">${t('App „Kurzbefehle“ öffnen → + → Aktion „Timer starten“ hinzufügen → bei der Zahl „Kurzbefehleingabe“ wählen, Einheit Minuten → Kurzbefehl genau so nennen:')} <b>${SHORTCUT}</b></p></details>` : ''}`;
+      ${isIOS() && one ? btn('🗑 ' + t('Kalendertermine dieses Vorgangs löschen'), 'icsDelete', one.id, 'wide') + guide('del') : ''}
+      ${isIOS() ? guide('timer') : ''}`;
   };
   act.agenda = (id) => go('agenda', { id });
   act.remindStep = async (a) => {
@@ -1299,7 +1317,7 @@ const App = (() => {
   };
   // Löschen übernimmt ein Kurzbefehl; gesucht wird nach dem Teignamen im Titel.
   act.icsDelete = (id) => {
-    location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT_DEL)}&input=text&text=${encodeURIComponent(Store.get(id).name + ':')}`;
+    runShortcut('del', Store.get(id).name + ':');
   };
   act.icsAll = (id) => {
     const now = Date.now();
@@ -2653,12 +2671,12 @@ const App = (() => {
     const x = Store.get(id);
     file(slug(x.title) + '.ics', Core.ics([{ uid: x.id, at: x.end, title: x.title }], Date.now(), 0, BRAND.appName), 'text/calendar');
   };
-  act.phoneTimer = (a) => {
+  act.phoneTimer = async (a) => {
     const [min, bid, sid] = a.split('|');
+    if (!(await runShortcut('timer', min))) return;
     const b = Store.get(bid);
     const s = b?.steps.find((x) => x.id === sid);
     if (s) { s.wecker = Date.now() + num(min) * MIN; Store.put(b); render(); }
-    location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT)}&input=text&text=${min}`;
   };
   // Timer bis zum Beginn eines Schritts aus der Ablaufliste.
   act.timerStep = (a) => {

@@ -113,7 +113,7 @@ input[type=time]{-webkit-appearance:none;appearance:none;width:100%;min-width:0;
 <div id="modal" hidden></div>
 <div id="toast" role="status" hidden></div>
 <script>
-const APP_VERSION = "1.5.8";
+const APP_VERSION = "1.5.9";
 const BRAND = {"id": "bakemind", "storageId": "bakemind", "appName": "BakeMind", "description": "BakeMind ist eine deutschsprachige Sauerteig-App mit Rezeptversionen, Backplanung, Timern, Starterverwaltung und Backprotokoll.", "manufacturer": {"name": "", "about": "", "contact": "", "shopUrl": "", "legal": ""}, "modules": ["sourdough", "pizza"], "personalSeed": true};
 const CATALOG = {"recipes": [], "products": [], "guides": []};
 const MODULE_LIST = [{"id": "sourdough", "name": "Sauerteig und Brot", "status": "active"}, {"id": "pizza", "name": "Pizza und Semmeln", "status": "active", "sharedWith": "sourdough"}, {"id": "kombucha", "name": "Kombucha", "status": "planned"}, {"id": "milkkefir", "name": "Milchkefir", "status": "planned"}, {"id": "waterkefir", "name": "Wasserkefir", "status": "planned"}, {"id": "tempeh", "name": "Tempeh", "status": "planned"}, {"id": "miso", "name": "Miso", "status": "planned"}, {"id": "koji", "name": "Koji", "status": "planned"}, {"id": "yogurt", "name": "Joghurt", "status": "planned"}, {"id": "vegetables", "name": "Fermentiertes Gemüse", "status": "planned"}, {"id": "custom", "name": "Eigene Fermentationsprodukte", "status": "planned"}];
@@ -1209,11 +1209,12 @@ const App = (() => {
   }
   // Erinnerung nur für den nächsten Zeitpunkt: Kalender oder iPhone-Timer (Kurzbefehl).
   const SHORTCUT = 'BakeMind Timer';
+  const isIOS = () => /iPhone|iPad/.test(navigator.userAgent);
   function reminders(b, s, at, waiting) {
     const min = Math.ceil((at - Date.now()) / 60000);
     if (min < 1) return '';
     const cal = btn('📅 ' + t('Nur diese Erinnerung in den Kalender ({z})', { z: clock(at) }), 'icsOne', `${b.id}|${s.id}|${waiting ? 'start' : 'end'}`, 'wide');
-    if (!/iPhone|iPad/.test(navigator.userAgent)) return cal;
+    if (!isIOS()) return cal;
     return btn('⏰ ' + t('iPhone-Timer stellen ({m} min)', { m: min }), 'phoneTimer', String(min), 'wide') + cal +
       `<details><summary>${t('Timer einmalig einrichten')}</summary><p class="small">${t('App „Kurzbefehle“ öffnen → + → Aktion „Timer starten“ hinzufügen → bei der Zahl „Kurzbefehleingabe“ wählen, Einheit Minuten → Kurzbefehl genau so nennen:')} <b>${SHORTCUT}</b></p></details>`;
   }
@@ -1802,8 +1803,8 @@ const App = (() => {
     ${cur.map((s) => currentCard(b, s, tm[s.id])).join('')}
     ${live ? card(`<b>${t('Erinnerung bei gesperrtem iPhone')}</b><p class="small">${t('Die App selbst kann nicht klingeln, wenn sie geschlossen ist. Übernimm die Termine in den iPhone-Kalender – nach Zeitänderungen erneut.')}</p>${btn(t('📅 Alarme in den Kalender'), 'ics', b.id, 'wide primary')}`) : ''}
     ${b.steps.length ? h(t('Ablauf'), '') + card(list.map((s) => `<div class="row st-${s.status}"><span class="time">${clock(tm[s.id].start)}<small>${fmt(tm[s.id].start, { day: '2-digit', month: '2-digit' })}</small></span>
-      <span>${s.status === 'done' ? '✓ ' : s.status === 'skipped' ? '↷ ' : ''}${esc(s.title)}<small>${t('geplant')}: ${when(s.planStart)} · ${durText(s.dur)}${s.status === 'done' ? ` | ${t('tatsächlich')}: ${clock(s.actStart)}–${clock(s.actEnd)} · ${durText((s.actEnd - s.actStart) / MIN)}` : s.ext ? ` | ${s.ext > 0 ? '+' : '−'}${durText(s.ext)}` : ''}${s.actTemp ? ` | ${esc(s.actTemp)} °C` : ''}</small></span>
-      ${s.status === 'open' && live ? btn('✎', 'stepDur', `${b.id}|${s.id}`, 'icon') : ''}</div>`).join('')) : ''}
+      <span>${s.status === 'done' ? '✓ ' : s.status === 'skipped' ? '↷ ' : ''}${esc(s.title)}<small>${s.status === 'done' ? `${clock(s.actStart)}–${clock(s.actEnd)} · ${durText((s.actEnd - s.actStart) / MIN)}` : s.status === 'skipped' ? t('übersprungen') : Core.dur(s) > 0 ? `${t('Dauer')} ${durText(Core.dur(s))}` : ''}${s.actTemp ? ` | ${esc(s.actTemp)} °C` : ''}</small></span>
+      ${s.status === 'open' && live ? (tm[s.id].start - Date.now() > MIN ? btn(isIOS() ? '⏰' : '📅', isIOS() ? 'timerStep' : 'icsOne', `${b.id}|${s.id}|start`, 'icon') : '') + btn('✎', 'stepDur', `${b.id}|${s.id}`, 'icon') : ''}</div>`).join('')) : ''}
     ${bakeLevain(b, live)}
     ${h(t('Wie ist es geworden?'))}
     ${ratingCard(b)}
@@ -2613,6 +2614,13 @@ const App = (() => {
   };
   act.phoneTimer = (min) => {
     location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT)}&input=text&text=${min}`;
+  };
+  // Timer bis zum Beginn eines Schritts aus der Ablaufliste.
+  act.timerStep = (a) => {
+    const [bid, sid] = a.split('|');
+    const b = Store.get(bid);
+    const min = Math.ceil((Core.schedule(b.steps, b.base, null)[sid].start - Date.now()) / MIN);
+    if (min >= 1) act.phoneTimer(String(min));
   };
   act.icsOne = (a) => {
     const [bid, sid, side] = a.split('|');

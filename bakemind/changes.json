@@ -1,5 +1,13 @@
 [
  {
+  "version": "1.5.9",
+  "date": "2026-12-31",
+  "changes": [
+   "Ablaufliste: ⏰ stellt den iPhone-Timer auf den Beginn des Schritts.",
+   "Ablaufliste ohne die alten „geplant“-Zeiten."
+  ]
+ },
+ {
   "version": "1.5.8",
   "date": "2026-12-31",
   "changes": [

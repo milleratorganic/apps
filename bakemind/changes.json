@@ -1,5 +1,13 @@
 [
  {
+  "version": "1.5.11",
+  "date": "2026-12-31",
+  "changes": [
+   "Aufgeräumt: Beim Vorgang gibt es nur noch „Termine & Wecker“.",
+   "Dort alle Termine auf einmal eintragen oder je Schritt über ⏰ Timer oder Kalender wählen."
+  ]
+ },
+ {
   "version": "1.5.10",
   "date": "2026-12-31",
   "changes": [

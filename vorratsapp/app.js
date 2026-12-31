@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.15.0';
+  var APP_VERSION = '0.15.1';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -469,6 +469,7 @@
     var locs = locByUse();
     return '<h1 tabindex="-1">' + esc(t('stock_title')) + '</h1>' +
       '<div class="toolbar"><label class="sr-only" for="q">' + esc(t('search')) + '</label><input id="q" type="search" placeholder="' + esc(t('search')) + '" value="' + esc(ui.search) + '">' +
+      '<button class="btn" data-act="scan-find" aria-label="' + esc(t('scan_find')) + '">' + esc(t('scan_find_short')) + '</button>' +
       '<label class="sr-only" for="locf">' + esc(t('f_location')) + '</label><select id="locf"><option value="">' + esc(t('filter_all')) + '</option>' +
       locs.map(function (l) { return '<option value="' + esc(l.id) + '"' + (ui.loc === l.id ? ' selected' : '') + '>' + esc(F(l, 'name')) + '</option>'; }).join('') + '</select></div>' +
       '<div class="toolbar sortbar"><label for="sortf">' + esc(t('sort_label')) + '</label><select id="sortf">' +
@@ -1552,6 +1553,17 @@
     });
   }
 
+  // Suchen per Strichcode: Artikel öffnen (Bestand, Chargen, MHD)
+  function scanAndFind() {
+    return scanBarcode().then(function (code) {
+      if (!code) return;
+      var hits = C.active(state.items).filter(function (x) { return F(x, 'barcode', null) === code; });
+      if (hits.length) { location.hash = '#/item/' + encodeURIComponent((hits.filter(function (x) { return x.qty > 0; })[0] || hits[0]).id); return; }
+      return openDialog({ title: t('scan_find'), submitLabel: t('take_store_instead'), body: '<p>' + esc(t('take_unknown', { c: code })) + '</p>', onSubmit: function () { return true; } })
+        .then(function (ok) { if (ok) scanAndStore(); });
+    });
+  }
+
   // Verbrauch per Strichcode: Artikel suchen, Entnahme mit Menge 1 vorbelegen
   function scanAndTake(camPre) {
     return scanBarcode(camPre).then(function (code) {
@@ -1773,6 +1785,7 @@
       case 'item-new': itemForm(null, { next: 'form' }); break;
       case 'scan-in': scanAndStore(); break;
       case 'scan-out': scanAndTake(); break;
+      case 'scan-find': scanAndFind(); break;
       case 'op-void': voidDialog(d.iid, d.ref); break;
       case 'group-in': groupInDialog(d.gid, Number(d.qty)); break;
       case 'receipt-book': receiptBook(); break;

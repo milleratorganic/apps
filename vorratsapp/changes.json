@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.15.1",
+  "date": "2026-12-31",
+  "changes": [
+   "Bestand: Knopf „Scan“ neben der Suche – Strichcode scannen und direkt den Artikel mit Bestand und MHD sehen."
+  ]
+ },
+ {
   "version": "0.15.0",
   "date": "2026-12-31",
   "changes": [

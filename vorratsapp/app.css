@@ -225,3 +225,4 @@ fieldset.shops legend { padding: 0 6px; font-weight: 600; }
 .quickgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
 .quickgrid .btn { min-height: 64px; font-size: 1.05rem; margin: 0; }
 .quicklink { display: flex; align-items: center; min-height: var(--tap); margin-top: 6px; color: var(--muted); }
+.toolbar [data-act=scan-find] { flex: 0 0 auto; margin: 0; }

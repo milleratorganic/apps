@@ -113,7 +113,7 @@ input[type=time]{-webkit-appearance:none;appearance:none;width:100%;min-width:0;
 <div id="modal" hidden></div>
 <div id="toast" role="status" hidden></div>
 <script>
-const APP_VERSION = "1.5.5";
+const APP_VERSION = "1.5.6";
 const BRAND = {"id": "bakemind", "storageId": "bakemind", "appName": "BakeMind", "description": "BakeMind ist eine deutschsprachige Sauerteig-App mit Rezeptversionen, Backplanung, Timern, Starterverwaltung und Backprotokoll.", "manufacturer": {"name": "", "about": "", "contact": "", "shopUrl": "", "legal": ""}, "modules": ["sourdough", "pizza"], "personalSeed": true};
 const CATALOG = {"recipes": [], "products": [], "guides": []};
 const MODULE_LIST = [{"id": "sourdough", "name": "Sauerteig und Brot", "status": "active"}, {"id": "pizza", "name": "Pizza und Semmeln", "status": "active", "sharedWith": "sourdough"}, {"id": "kombucha", "name": "Kombucha", "status": "planned"}, {"id": "milkkefir", "name": "Milchkefir", "status": "planned"}, {"id": "waterkefir", "name": "Wasserkefir", "status": "planned"}, {"id": "tempeh", "name": "Tempeh", "status": "planned"}, {"id": "miso", "name": "Miso", "status": "planned"}, {"id": "koji", "name": "Koji", "status": "planned"}, {"id": "yogurt", "name": "Joghurt", "status": "planned"}, {"id": "vegetables", "name": "Fermentiertes Gemüse", "status": "planned"}, {"id": "custom", "name": "Eigene Fermentationsprodukte", "status": "planned"}];
@@ -218,6 +218,18 @@ const Core = (() => {
   }
 
   const depsOf = (s) => [].concat(s.after || []);
+  // Offene Schritte entfernen; Nachfolger übernehmen deren Vorgänger.
+  function dropSteps(steps, drop) {
+    const gone = new Map(steps.filter((s) => s.status === 'open' && drop(s)).map((s) => [s.id, s]));
+    const resolve = (id) => (gone.has(id) ? depsOf(gone.get(id)).flatMap(resolve) : [id]);
+    const out = steps.filter((s) => !gone.has(s.id));
+    for (const s of out) {
+      const deps = [...new Set(depsOf(s).flatMap(resolve))];
+      s.after = deps.length > 1 ? deps : deps[0] ?? null;
+      if (s.lead && gone.has(s.lead)) s.lead = out.find((x) => x.role === 'bake')?.id;
+    }
+    return out;
+  }
   const isClosed = (s) => s.status === 'done' || s.status === 'skipped';
 
   const dur = (s) => Math.max(0, num(s.dur) + num(s.ext));
@@ -468,7 +480,7 @@ const Core = (() => {
 
   return { MIN, num, clone, uid, flourSum, totalWeight, hydration, piecesTotal, pieceCount, scale, feedPlan,
     median, experience, dur, schedule, planBackward, current, completeStep, extendStep, extendUntil,
-    startHold, endHold, insertAfter, occurrences, ics, csv, pdf };
+    startHold, endHold, insertAfter, dropSteps, occurrences, ics, csv, pdf };
 })();
 if (typeof module !== 'undefined') module.exports = Core;
 
@@ -646,8 +658,18 @@ if (typeof module !== 'undefined') module.exports = Help;
   });
 
   // Spezialfunktion dieses Moduls: Backphasen je Produkt, Vorheizen, Auskühlen.
-  function extendProcess(p, d) {
+  const kindOf = (label = '') => (/pizzabr/i.test(label) ? 'Pizzabrötchen' : /pizza/i.test(label) ? 'Pizza' : /semmel|brötchen/i.test(label) ? 'Semmeln' : /brot/i.test(label) ? 'Brot' : null);
+  function unusedProducts(d) {
+    const made = new Set((d.pieces || []).filter((x) => num(x.count) > 0).map((x) => kindOf(x.label)).filter(Boolean));
+    const products = [...new Set((d.phases || []).map((x) => x.product || 'Brot'))];
+    const unused = products.filter((x) => made.size && kindOf(x) && !made.has(kindOf(x)));
+    return unused.length === products.length ? [] : unused;
+  }
+
+  function extendProcess(p, data) {
     const { add } = p;
+    const skip = unusedProducts(data);
+    const d = { ...data, phases: (data.phases || []).filter((x) => !skip.includes(x.product || 'Brot')) };
     const products = [...new Set((d.phases || []).map((x) => x.product || 'Brot'))];
     const fork = p.tail();
     let preheatFor = null, preheatMin = 0, prevTemp = null;
@@ -791,7 +813,7 @@ if (typeof module !== 'undefined') module.exports = Help;
   Modules.register({
     id: 'sourdough', templates: typeof TEMPLATES_SOURDOUGH === 'undefined' ? [] : TEMPLATES_SOURDOUGH,
     categories: ['Sauerteigstarter', 'Brot', 'Semmeln', 'Pizza', 'Pizzabrötchen', 'Sonstige Backwaren'],
-    process: PROCESS_SOURDOUGH, defaultData, defaultSteps, phase, extendProcess, ingredientRows, facts, form, blankRow, applyCategory, pieceSum, PIZZA_SIZES, sizeOptions,
+    process: PROCESS_SOURDOUGH, defaultData, defaultSteps, phase, extendProcess, ingredientRows, unusedProducts, facts, form, blankRow, applyCategory, pieceSum, PIZZA_SIZES, sizeOptions,
     buildSteps(d, exp = {}, feedStages = 1, flags = { cultureCold: true }) {
       const p = Process.build(d.steps, PROCESS_SOURDOUGH, { exp, flags, counts: { feedStages } });
       extendProcess(p, d);
@@ -2766,6 +2788,13 @@ const App = (() => {
     } catch (e) {
       $('#main').innerHTML = card(`<h3>${t('Speicher nicht erreichbar')}</h3><p>${t('Es wurde nichts verändert. Prüfe die Internetverbindung bzw. die Anmeldung und lade neu.')}</p>`);
       return;
+    }
+    // Frühere Pläne enthielten Backschritte für nicht gewähltes Gebäck: entfernen.
+    for (const b of active()) {
+      const skip = modOf(b.recipeId).unusedProducts?.(b.data) || [];
+      if (!b.steps.some((s) => s.status === 'open' && skip.includes(s.track))) continue;
+      b.steps = Core.dropSteps(b.steps, (s) => skip.includes(s.track));
+      Store.put(b);
     }
     const hash = location.hash.slice(1);
     if (['recipes', 'bakes', 'starters', 'more'].includes(hash)) view = { page: hash };

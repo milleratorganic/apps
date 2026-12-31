@@ -1,5 +1,12 @@
 [
  {
+  "version": "1.5.6",
+  "date": "2026-12-31",
+  "changes": [
+   "Keine Backschritte mehr für Gebäck, das du nicht gewählt hast (z. B. Semmeln). Laufende Vorgänge werden korrigiert."
+  ]
+ },
+ {
   "version": "1.5.5",
   "date": "2026-12-31",
   "changes": [

@@ -116,7 +116,7 @@ img.guide{display:block;width:100%;max-width:340px;height:auto;margin:8px auto;b
 <div id="modal" hidden></div>
 <div id="toast" role="status" hidden></div>
 <script>
-const APP_VERSION = "1.5.17";
+const APP_VERSION = "1.5.18";
 const BRAND = {"id": "bakemind", "storageId": "bakemind", "appName": "BakeMind", "description": "BakeMind ist eine deutschsprachige Sauerteig-App mit Rezeptversionen, Backplanung, Timern, Starterverwaltung und Backprotokoll.", "manufacturer": {"name": "", "about": "", "contact": "", "shopUrl": "", "legal": ""}, "modules": ["sourdough", "pizza"], "personalSeed": true};
 const CATALOG = {"recipes": [], "products": [], "guides": []};
 const MODULE_LIST = [{"id": "sourdough", "name": "Sauerteig und Brot", "status": "active"}, {"id": "pizza", "name": "Pizza und Semmeln", "status": "active", "sharedWith": "sourdough"}, {"id": "kombucha", "name": "Kombucha", "status": "planned"}, {"id": "milkkefir", "name": "Milchkefir", "status": "planned"}, {"id": "waterkefir", "name": "Wasserkefir", "status": "planned"}, {"id": "tempeh", "name": "Tempeh", "status": "planned"}, {"id": "miso", "name": "Miso", "status": "planned"}, {"id": "koji", "name": "Koji", "status": "planned"}, {"id": "yogurt", "name": "Joghurt", "status": "planned"}, {"id": "vegetables", "name": "Fermentiertes Gemüse", "status": "planned"}, {"id": "custom", "name": "Eigene Fermentationsprodukte", "status": "planned"}];
@@ -679,7 +679,7 @@ const Help = (() => {
     if (key === 'feed') return ['Starter, Mehl und lauwarmes Wasser in einem sauberen Glas verrühren.', 'Deckel nur lose auflegen und den Stand am Glas markieren.', 'Warm stellen, bis er sich etwa verdoppelt hat.'];
     if (key === 'check') return ['Er hat sich etwa verdoppelt und ist oben gewölbt.', 'Viele Blasen, riecht mild säuerlich.', 'Fällt er schon zusammen, ist der beste Zeitpunkt gerade vorbei.'];
     if (/vorheizen/i.test(title)) return ['Stein oder Topf von Anfang an mit aufheizen.', 'Die volle Zeit abwarten: Der Ofen zeigt die Temperatur früher an, als Stein oder Topf heiß sind.'];
-    if (s.role === 'bake') return ['Die Zeit ist nur ein Anhalt.', 'Auf die Farbe achten. Brot klingt fertig gebacken beim Klopfen auf die Unterseite hohl.'];
+    if (s.role === 'bake') return [...(s.phase?.temp ? [`${s.phase.temp} °C, ${s.phase.min} min${s.phase.lid ? ', mit Deckel' : ', ohne Deckel'}.`] : []), 'Die Zeit ist nur ein Anhalt.', 'Auf die Farbe achten. Brot klingt fertig gebacken beim Klopfen auf die Unterseite hohl.'];
     return [];
   }
 
@@ -710,6 +710,60 @@ if (typeof module !== 'undefined') module.exports = Help;
     return unused.length === products.length ? [] : unused;
   }
 
+  // Backarten: Richtwerte für Brot, je Phase [Name, °C, Minuten, mit Deckel].
+  const METHODS = {
+    topf: { name: 'Topf mit Deckel (Petromax)', vessel: 'Gusseisentopf', preheat: 45, phases: [['Anbacken', 250, 10, true], ['Weiterbacken', 200, 15, true], ['Ausbacken', 200, 18, false]] },
+    stein: { name: 'Backstein', vessel: 'Backstein', preheat: 45, phases: [['Anbacken', 250, 10], ['Ausbacken', 200, 35]] },
+    form: { name: 'Form im Ofen', vessel: '', preheat: 20, phases: [['Anbacken', 240, 10], ['Ausbacken', 200, 40]] },
+    blech: { name: 'Frei auf dem Blech', vessel: 'Blech', preheat: 30, phases: [['Anbacken', 240, 10], ['Ausbacken', 200, 32]] },
+    holz: { name: 'Holzofen', vessel: '', preheat: 90, phases: [['Backen', 250, 45]] },
+    brotofen: { name: 'Brotbackofen', vessel: '', preheat: 30, phases: [['Anbacken', 250, 10], ['Ausbacken', 200, 35]] },
+  };
+  function withMethod(data, key) {
+    const method = METHODS[key];
+    const bread = (x) => (x.product || 'Brot') === 'Brot';
+    if (!method || !(data.phases || []).some(bread)) return data;
+    const own = data.phases.find((x) => bread(x) && x.vessel)?.vessel || '';
+    const vessel = key === 'topf' && /petromax|topf/i.test(own) ? own : method.vessel;
+    const list = method.phases.map(([name, temp, min, lid], i) => phase({ name, temp, min, lid: !!lid, vessel, preheat: i ? '' : method.preheat }));
+    return { ...data, phases: [...list, ...data.phases.filter((x) => !bread(x))] };
+  }
+  // Backart eines laufenden Vorgangs ändern; geht nur, solange das Brot nicht im Ofen ist.
+  const canRebake = (steps) => { const l = steps.filter((s) => /^bake_Brot_/.test(s.key)); return l.length > 0 && l.every((s) => s.status === 'open'); };
+  function rebake(steps, data, key) {
+    if (!METHODS[key] || !canRebake(steps)) return null;
+    const old = steps.filter((s) => /^bake_Brot_/.test(s.key));
+    const next = withMethod(data, key);
+    const made = [];
+    let last = old[0].after, n = 0;
+    extendProcess({
+      add: (s, o) => {
+        const x = { id: `rb${Date.now().toString(36)}${n++}`, ext: 0, status: 'open', planStart: old[0].planStart, planEnd: old[0].planEnd, ...s, after: o?.chain === false ? null : last };
+        if (o?.chain !== false) last = x.id;
+        made.push(x);
+        return x;
+      },
+      tail: () => last, setTail: (v) => (last = v),
+    }, { ...next, pieces: [], parallel: false, phases: next.phases.filter((x) => (x.product || 'Brot') === 'Brot') });
+    const bake = made.filter((s) => s.role === 'bake');
+    const ids = new Set(old.map((s) => s.id));
+    const out = [];
+    for (const s of steps) {
+      if (s === old[0]) out.push(...bake);
+      if (ids.has(s.id)) continue;
+      const deps = [].concat(s.after || []);
+      if (deps.some((d) => ids.has(d))) {
+        const list = [...new Set(deps.map((d) => (ids.has(d) ? bake[bake.length - 1].id : d)))];
+        s.after = list.length > 1 ? list : list[0];
+      }
+      if (ids.has(s.lead)) s.lead = bake[0].id;
+      const pre = made.find((x) => x.key === 'preheat');
+      if (s.key === 'preheat' && s.status === 'open' && pre) Object.assign(s, { dur: pre.dur, ext: 0, title: pre.title, lead: bake[0].id });
+      out.push(s);
+    }
+    return { steps: out, data: next };
+  }
+
   function extendProcess(p, data) {
     const { add } = p;
     const skip = unusedProducts(data);
@@ -722,10 +776,12 @@ if (typeof module !== 'undefined') module.exports = Help;
       const list = d.phases.filter((x) => (x.product || 'Brot') === prod);
       list.forEach((ph, i) => {
         let title = i === 0 ? `Backbeginn ${prod}` : `${ph.name || 'Backphase'} ${prod}`;
+        const first = i === 0 && num(ph.temp) ? `: ${ph.temp} °C${ph.lid ? ', mit Deckel' : ''}` : '';
         const hints = [];
         if (i > 0 && list[i - 1].lid && !ph.lid) hints.push('Deckel abnehmen');
         if (i > 0 && prevTemp !== null && num(ph.temp) !== prevTemp) hints.push(`auf ${ph.temp} °C stellen`);
         if (hints.length) title += ': ' + hints.join(', ');
+        title += first;
         prevTemp = num(ph.temp);
         const s = add({ key: `bake_${prod}_${i}`, title, role: 'bake', track: prod, learn: false, dur: num(ph.min), src: 'std', phase: Core.clone(ph) });
         if (i === 0 && !preheatFor) preheatFor = s.id;
@@ -738,7 +794,8 @@ if (typeof module !== 'undefined') module.exports = Help;
     });
     if (preheatFor && preheatMin > 0) {
       const vessel = d.phases.find((x) => x.vessel)?.vessel;
-      add({ key: 'preheat', title: `Backofen${vessel ? ' und ' + vessel : ''} vorheizen`, lead: preheatFor, dur: preheatMin, learn: false, src: 'std' }, { chain: false });
+      const temp = num(d.phases.find((x) => num(x.temp))?.temp);
+      add({ key: 'preheat', title: `Backofen${vessel ? ' und ' + vessel : ''} vorheizen${temp ? ` (${temp} °C)` : ''}`, lead: preheatFor, dur: preheatMin, learn: false, src: 'std' }, { chain: false });
     }
   }
 
@@ -857,7 +914,7 @@ if (typeof module !== 'undefined') module.exports = Help;
   Modules.register({
     id: 'sourdough', templates: typeof TEMPLATES_SOURDOUGH === 'undefined' ? [] : TEMPLATES_SOURDOUGH,
     categories: ['Sauerteigstarter', 'Brot', 'Semmeln', 'Pizza', 'Pizzabrötchen', 'Sonstige Backwaren'],
-    process: PROCESS_SOURDOUGH, defaultData, defaultSteps, phase, extendProcess, ingredientRows, unusedProducts, facts, form, blankRow, applyCategory, pieceSum, PIZZA_SIZES, sizeOptions,
+    process: PROCESS_SOURDOUGH, defaultData, defaultSteps, phase, extendProcess, ingredientRows, unusedProducts, METHODS, withMethod, canRebake, rebake, facts, form, blankRow, applyCategory, pieceSum, PIZZA_SIZES, sizeOptions,
     buildSteps(d, exp = {}, feedStages = 1, flags = { cultureCold: true }) {
       const p = Process.build(d.steps, PROCESS_SOURDOUGH, { exp, flags, counts: { feedStages } });
       extendProcess(p, d);
@@ -1284,6 +1341,7 @@ const App = (() => {
       ${b.status === 'running' && !b.hold && /^fold\d/.test(s.key) && !waiting ? `<p><b>${t('Jetzt dehnen und falten, danach den Knopf antippen.')}</b></p>` : ''}
       ${b.status === 'planned' ? btn(startLabel(b), 'start', b.id, 'primary wide') : stepButtons(b, s)}
       ${btn('📅 ' + t('Termine & Wecker'), 'agenda', b.id, 'wide')}
+      ${modOf(b.recipeId).canRebake?.(b.steps) ? btn('🔥 ' + t('Wie backst du? – ändern'), 'rebake', b.id, 'wide') : ''}
       ${b.status === 'running' && !b.hold ? btn('🕐 ' + t('Fertig um {z} – ändern', { z: clock(Core.doneAt(b.steps, b.base, Date.now())) }), 'retime', b.id, 'wide') : ''}
       ${view.page === 'start' ? btn(t('Ganzen Ablauf ansehen'), 'open', b.id, 'wide') : ''}`, 'focus');
   }
@@ -1752,6 +1810,7 @@ const App = (() => {
     const f = feedInfo(dr.data);
     // Starter kommt in der Regel aus dem Kühlschrank und muss erst warm werden.
     let data = dr.warm ? warmData(dr) : dr.data;
+    data = modOf(dr.recipeId).withMethod?.(data, dr.method ?? settings().bakeMethod) || data;
     if (dr.tune) {
       data = Core.clone(data);
       data.steps = data.steps.filter((s) => !(s.key in dr.tune && !dr.tune[s.key]));
@@ -1781,9 +1840,30 @@ const App = (() => {
     const state = dr.starterReady ? 'ready' : dr.starterOut ? 'out' : 'cold';
     const starter = `<p class="small">${t('Wie ist dein Starter?')}</p><div class="seg">${[['cold', 'Im Kühlschrank'], ['out', 'Schon draußen'], ['ready', 'Schon gefüttert und bereit']]
       .map(([k, n]) => btn(t(n), 'starterState', k, k === state ? 'on' : '')).join('')}</div>`;
-    return card(starter +
+    const M = modOf(dr.recipeId);
+    const bread = M.METHODS && (dr.data.phases || []).some((x) => (x.product || 'Brot') === 'Brot') && (dr.data.pieces || []).some((x) => /brot/i.test(x.label) && !/pizza/i.test(x.label) && num(x.count) > 0);
+    const how = bread ? `<p class="small">${t('Wie backst du das Brot?')}</p><div class="choices">${[['', 'Wie im Rezept'], ...Object.entries(M.METHODS).map(([k, v]) => [k, v.name])]
+      .map(([k, n]) => btn(t(n), 'method', k, 'small ' + (k === (dr.method ?? settings().bakeMethod ?? '') ? 'on' : ''))).join('')}</div>` : '';
+    return card(starter + how +
       (dr.data.steps.some((s) => s.key === 'cold') ? row('Wo soll der Teig ruhen?', 'warm', 'Kühlschrank (mehr Geschmack)', 'Warm, 23–25 °C (schneller)') : ''));
   }
+  act.method = (k) => {
+    draft.method = k;
+    Store.put({ ...settings(), bakeMethod: k });
+    keepOpen();
+    if (view.page === 'quick') keepQuick();
+  };
+  act.rebake = async (id) => {
+    const b = Store.get(id);
+    const M = modOf(b.recipeId);
+    const k = await ask(t('Wie backst du das Brot?'), [...Object.entries(M.METHODS).map(([key, v]) => [t(v.name), key]), [t('Abbrechen'), null]]);
+    if (!k) return;
+    const res = M.rebake(b.steps, b.data, k);
+    if (!res) return toast(t('Das Brot ist schon im Ofen.'));
+    Store.put({ ...b, steps: res.steps, data: res.data });
+    Store.put({ ...settings(), bakeMethod: k });
+    render();
+  };
   act.starterState = (k) => {
     Object.assign(draft, { starterOut: k !== 'cold', starterReady: k === 'ready' });
     keepOpen();

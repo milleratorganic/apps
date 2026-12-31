@@ -1,5 +1,13 @@
 [
  {
+  "version": "1.5.18",
+  "date": "2026-12-31",
+  "changes": [
+   "Vor dem Start wählst du, wie du das Brot backst (Topf, Backstein, Form, Blech, Holzofen, Brotbackofen). Auch beim laufenden Brot änderbar.",
+   "Temperaturen stehen direkt beim Schritt."
+  ]
+ },
+ {
   "version": "1.5.17",
   "date": "2026-12-31",
   "changes": [

@@ -113,7 +113,7 @@ input[type=time]{-webkit-appearance:none;appearance:none;width:100%;min-width:0;
 <div id="modal" hidden></div>
 <div id="toast" role="status" hidden></div>
 <script>
-const APP_VERSION = "1.5.11";
+const APP_VERSION = "1.5.12";
 const BRAND = {"id": "bakemind", "storageId": "bakemind", "appName": "BakeMind", "description": "BakeMind ist eine deutschsprachige Sauerteig-App mit Rezeptversionen, Backplanung, Timern, Starterverwaltung und Backprotokoll.", "manufacturer": {"name": "", "about": "", "contact": "", "shopUrl": "", "legal": ""}, "modules": ["sourdough", "pizza"], "personalSeed": true};
 const CATALOG = {"recipes": [], "products": [], "guides": []};
 const MODULE_LIST = [{"id": "sourdough", "name": "Sauerteig und Brot", "status": "active"}, {"id": "pizza", "name": "Pizza und Semmeln", "status": "active", "sharedWith": "sourdough"}, {"id": "kombucha", "name": "Kombucha", "status": "planned"}, {"id": "milkkefir", "name": "Milchkefir", "status": "planned"}, {"id": "waterkefir", "name": "Wasserkefir", "status": "planned"}, {"id": "tempeh", "name": "Tempeh", "status": "planned"}, {"id": "miso", "name": "Miso", "status": "planned"}, {"id": "koji", "name": "Koji", "status": "planned"}, {"id": "yogurt", "name": "Joghurt", "status": "planned"}, {"id": "vegetables", "name": "Fermentiertes Gemüse", "status": "planned"}, {"id": "custom", "name": "Eigene Fermentationsprodukte", "status": "planned"}];
@@ -1209,6 +1209,7 @@ const App = (() => {
   }
   // Erinnerung nur für den nächsten Zeitpunkt: Kalender oder iPhone-Timer (Kurzbefehl).
   const SHORTCUT = 'BakeMind Timer';
+  const SHORTCUT_DEL = 'BakeMind Löschen';
   const isIOS = () => /iPhone|iPad/.test(navigator.userAgent);
   function currentCard(b, s, tm) {
     const now = Date.now();
@@ -1283,6 +1284,7 @@ const App = (() => {
       ${x.at - now > MIN ? btn('⏰', 'remindStep', `${x.b.id}|${x.s.id}|start`, 'icon') : ''}</div>`).join('');
     return `${h(one ? esc(one.name) : t('Zeitplan'))}
       ${items.length ? btn('📅 ' + t('Alle Termine in den Kalender'), 'icsAll', one ? one.id : '', 'primary wide') + `<p class="muted small">${t('Einzelnen Schritt: auf ⏰ tippen und Timer oder Kalender wählen. Nach Zeitänderungen die Termine neu eintragen.')}</p>` + card(rows) : empty(t('Keine offenen Termine.'))}
+      ${isIOS() && one ? btn('🗑 ' + t('Kalendertermine dieses Vorgangs löschen'), 'icsDelete', one.id, 'wide') + `<details><summary>${t('Löschen einmalig einrichten')}</summary><p class="small">${t('App „Kurzbefehle“ → + → Aktion „Kalenderereignisse suchen“ → Filter hinzufügen: „Titel“ „enthält“ „Kurzbefehleingabe“ → darunter Aktion „Kalenderereignisse entfernen“ → Kurzbefehl genau so nennen:')} <b>${SHORTCUT_DEL}</b></p></details>` : ''}
       ${isIOS() ? `<details><summary>${t('Timer einmalig einrichten')}</summary><p class="small">${t('App „Kurzbefehle“ öffnen → + → Aktion „Timer starten“ hinzufügen → bei der Zahl „Kurzbefehleingabe“ wählen, Einheit Minuten → Kurzbefehl genau so nennen:')} <b>${SHORTCUT}</b></p></details>` : ''}`;
   };
   act.agenda = (id) => go('agenda', { id });
@@ -1294,6 +1296,10 @@ const App = (() => {
     const c = await ask(t('{s} um {z} Uhr', { s: b.steps.find((x) => x.id === sid).title, z: clock(at) }), [['⏰ ' + t('Timer stellen'), 'timer', 'primary'], ['📅 ' + t('In den Kalender'), 'cal'], [t('Abbrechen'), null]]);
     if (c === 'timer') act.timerStep(a);
     if (c === 'cal') act.icsOne(a);
+  };
+  // Löschen übernimmt ein Kurzbefehl; gesucht wird nach dem Teignamen im Titel.
+  act.icsDelete = (id) => {
+    location.href = `shortcuts://run-shortcut?name=${encodeURIComponent(SHORTCUT_DEL)}&input=text&text=${encodeURIComponent(Store.get(id).name + ':')}`;
   };
   act.icsAll = (id) => {
     const now = Date.now();
@@ -2517,6 +2523,7 @@ const App = (() => {
     if (shape) lines.push(t('{s} um {z} Uhr.', { s: shape.title, z: clock(tm[shape.id].start) }));
     if (res.rest < 0) lines.push(t('Früher geht es nicht, die Gehzeiten sind schon auf dem Minimum.'));
     else if (res.rest > 0) lines.push(t('Später lässt sich nicht einplanen: Es gibt keine offene Gehzeit mehr.'));
+    lines.push(t('Stehen die Termine im Kalender: unter „Termine & Wecker“ erst löschen, dann neu eintragen.'));
     lines.push(t('Entscheidend ist der Teig: Prüfe vor dem Weitermachen, ob er genug aufgegangen ist.'));
     await ask(lines.join(' '), [['OK', 'ok', 'primary']]);
   };

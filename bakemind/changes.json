@@ -1,5 +1,12 @@
 [
  {
+  "version": "1.5.12",
+  "date": "2026-12-31",
+  "changes": [
+   "Unter „Termine & Wecker“: alle Kalendertermine eines Vorgangs löschen (über den Kurzbefehl „BakeMind Löschen“, einmal einrichten)."
+  ]
+ },
+ {
   "version": "1.5.11",
   "date": "2026-12-31",
   "changes": [

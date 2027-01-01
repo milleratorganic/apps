@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.16.1';
+  var APP_VERSION = '0.16.2';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -149,6 +149,16 @@
         sel('y', t('year_ph'), yrs, v ? String(yv) : '') + '</div><input type="hidden" id="' + id + '" name="' + o.name + '" value="' + esc(v) + '">';
       return '<div class="field"><label for="' + id + '_d">' + esc(o.label) + (o.required ? ' <span aria-hidden="true">*</span>' : '') + '</label>' + input + hint +
         '<p class="err" id="' + id + '_e" aria-live="polite"></p></div>';
+    } else if (o.type === 'num' && o.wheel) {
+      var cur = o.value === null || o.value === undefined ? '' : String(o.value).replace(',', '.'), vals = [];
+      if (o.wheelZero) vals.push(0);
+      for (var q = 0.5; q <= 10; q += 0.5) vals.push(q);
+      for (q = 11; q <= 100; q++) vals.push(q);
+      for (q = 110; q <= 500; q += 10) vals.push(q);
+      if (cur !== '' && isFinite(Number(cur)) && vals.indexOf(Number(cur)) < 0) { vals.push(Number(cur)); vals.sort(function (x, y) { return x - y; }); }
+      input = '<div class="wheels one" aria-hidden="true"></div><select class="numsel sr-only" id="' + id + '_w" data-num="' + id + '" tabindex="-1" aria-hidden="true">' +
+        '<option value="">–</option>' + vals.map(function (n) { var sv = String(n); return '<option value="' + sv + '"' + (cur !== '' && Number(cur) === n ? ' selected' : '') + '>' + esc(sv.replace('.', ',')) + '</option>'; }).join('') +
+        '</select><input class="sr-only" id="' + id + '" name="' + o.name + '" inputmode="decimal" autocomplete="off" ' + desc + (o.required ? ' required' : '') + ' value="' + esc(o.value === null || o.value === undefined ? '' : String(o.value)) + '">';
     } else if (o.type === 'select') {
       input = '<select id="' + id + '" name="' + o.name + '" ' + desc + '>' + o.options.map(function (op) {
         return '<option value="' + esc(op[0]) + '"' + (String(op[0]) === String(o.value === null || o.value === undefined ? '' : o.value) ? ' selected' : '') + '>' + esc(op[1]) + '</option>';
@@ -188,26 +198,71 @@
     sels[0].value = v ? String(Number(v.slice(8))) : ''; sels[1].value = v ? String(Number(v.slice(5, 7))) : ''; sels[2].value = v ? String(Number(v.slice(0, 4))) : '';
     syncWheels(hid.parentNode);
   }
+  document.addEventListener('change', function (ev) {
+    if (ev.target.classList && ev.target.classList.contains('numsel')) { var inp = document.getElementById(ev.target.dataset.num); if (inp) { inp.value = ev.target.value.replace('.', ','); inp.dispatchEvent(new Event('input', { bubbles: true })); } }
+  });
   document.addEventListener('change', function (ev) { var b = ev.target.closest && ev.target.closest('.datesel'); if (b) { dateFromParts(b, ev.target); syncWheels(b.parentNode); } });
   /* Drehräder für Tag/Monat/Jahr: direkt wischen, nichts öffnet sich. Die (unsichtbaren) Auswahllisten bleiben die Quelle der Werte. */
   var WH = 44; // Zeilenhöhe in px
+  /* Eigene Wisch-Physik statt nativem Scrollen: schneller Wisch läuft weit (ganzer Monat mit einem Wisch), langsames Ziehen bleibt genau. */
+  function wheelIndex(w, sl) { return Math.max(0, Math.min(sl.options.length - 1, Math.round(w.scrollTop / WH))); }
+  function wheelCommit(w, sl) {
+    var i = wheelIndex(w, sl); w.scrollTop = i * WH;
+    if (sl.value !== sl.options[i].value) { sl.value = sl.options[i].value; sl.dispatchEvent(new Event('change', { bubbles: true })); }
+    markWheel(w, sl);
+  }
+  function wheelAnim(w, sl, target) {
+    cancelAnimationFrame(w._raf);
+    var max = (sl.options.length - 1) * WH, from = w.scrollTop;
+    target = Math.max(0, Math.min(max, Math.round(target / WH) * WH));
+    var dist = target - from, dur = Math.min(900, 220 + Math.abs(dist) / 3), t0 = performance.now();
+    if (!dist) { wheelCommit(w, sl); return; }
+    (function step(now) {
+      var k = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - k, 3);
+      w.scrollTop = from + dist * e;
+      if (k < 1) w._raf = requestAnimationFrame(step); else { w._raf = 0; wheelCommit(w, sl); }
+    })(t0);
+  }
   function initWheels(root) {
     (root || document).querySelectorAll('.wheels').forEach(function (box) {
-      var field = box.parentNode, sels = field.querySelectorAll('.datesel select');
+      var field = box.parentNode, sels = field.querySelectorAll('.datesel select, select.numsel');
       if (!box.children.length) {
         box.innerHTML = Array.prototype.map.call(sels, function (sl) { return '<div class="wheel" data-for="' + sl.id + '"></div>'; }).join('');
         box.querySelectorAll('.wheel').forEach(function (w) {
-          var sl = document.getElementById(w.dataset.for), timer = null;
-          w.addEventListener('scroll', function () {
-            if (w._quiet) return;
-            clearTimeout(timer);
-            timer = setTimeout(function () {
-              var i = Math.max(0, Math.min(sl.options.length - 1, Math.round(w.scrollTop / WH)));
-              if (sl.value !== sl.options[i].value) { sl.value = sl.options[i].value; sl.dispatchEvent(new Event('change', { bubbles: true })); }
-              markWheel(w, sl);
-            }, 110);
+          var sl = document.getElementById(w.dataset.for), drag = null, wt = null;
+          w.addEventListener('pointerdown', function (ev) {
+            cancelAnimationFrame(w._raf); w._raf = 0;
+            drag = { y0: ev.clientY, s0: w.scrollTop, moved: 0, pts: [{ t: ev.timeStamp, y: ev.clientY }] };
+            try { w.setPointerCapture(ev.pointerId); } catch (e) { }
+            w._busy = true; ev.preventDefault();
           });
-          w.addEventListener('click', function (ev) { var it = ev.target.closest('.witem'); if (it) w.scrollTo({ top: Number(it.dataset.i) * WH, behavior: 'smooth' }); });
+          w.addEventListener('pointermove', function (ev) {
+            if (!drag) return;
+            var dy = ev.clientY - drag.y0; drag.moved = Math.max(drag.moved, Math.abs(dy));
+            w.scrollTop = drag.s0 - dy;
+            drag.pts.push({ t: ev.timeStamp, y: ev.clientY });
+            while (drag.pts.length > 2 && ev.timeStamp - drag.pts[0].t > 100) drag.pts.shift();
+            ev.preventDefault();
+          });
+          function end(ev) {
+            if (!drag) return;
+            var d = drag; drag = null; w._busy = false;
+            if (d.moved < 6) { // Tippen: zur angetippten Zeile
+              var r = w.getBoundingClientRect(), idx = Math.floor((ev.clientY - r.top + w.scrollTop) / WH) - 1;
+              wheelAnim(w, sl, Math.max(0, idx) * WH); return;
+            }
+            var p0 = d.pts[0], p1 = d.pts[d.pts.length - 1], dt = Math.max(1, p1.t - p0.t);
+            var v = (ev.timeStamp - p1.t > 80) ? 0 : (p1.y - p0.y) / dt; // px/ms, >0 = Finger nach unten
+            if (Math.abs(v) < 0.3) v = 0; // langsames Ziehen: genau dort stehen bleiben
+            wheelAnim(w, sl, w.scrollTop - v * 300 * (1 + Math.abs(v)));
+          }
+          w.addEventListener('pointerup', end);
+          w.addEventListener('pointercancel', function () { if (drag) { drag = null; w._busy = false; wheelAnim(w, sl, w.scrollTop); } });
+          w.addEventListener('wheel', function (ev) { // Maus/Trackpad
+            ev.preventDefault(); cancelAnimationFrame(w._raf);
+            w.scrollTop = Math.max(0, Math.min((sl.options.length - 1) * WH, w.scrollTop + ev.deltaY));
+            clearTimeout(wt); wt = setTimeout(function () { wheelAnim(w, sl, w.scrollTop); }, 120);
+          }, { passive: false });
         });
       }
       syncWheels(field);
@@ -218,11 +273,12 @@
     if (!field) return;
     field.querySelectorAll('.wheel').forEach(function (w) {
       var sl = document.getElementById(w.dataset.for); if (!sl) return;
-      if (w.childElementCount - 2 !== sl.options.length) {
+      if (w.childElementCount - 2 !== sl.options.length || w._sig !== sl.options.length + '|' + sl.options[sl.options.length - 1].value) {
+        w._sig = sl.options.length + '|' + sl.options[sl.options.length - 1].value;
         w.innerHTML = '<div class="wpad"></div>' + Array.prototype.map.call(sl.options, function (o, i) { return '<div class="witem" data-i="' + i + '">' + esc(o.value === '' ? '–' : o.textContent) + '</div>'; }).join('') + '<div class="wpad"></div>';
       }
-      var top = Math.max(0, sl.selectedIndex) * WH;
-      if (Math.abs(w.scrollTop - top) > 2) { w._quiet = true; w.scrollTop = top; setTimeout(function () { w._quiet = false; }, 80); }
+      if (w._busy || w._raf) return;
+      w.scrollTop = Math.max(0, sl.selectedIndex) * WH;
       markWheel(w, sl);
     });
   }
@@ -262,7 +318,7 @@
     if (o.onInit) o.onInit(form);
     dlg.showModal();
     initWheels(dlg);
-    var af = dlg.querySelector('[autofocus]') || dlg.querySelector('input,select,textarea,button[type=submit]');
+    var af = dlg.querySelector('[autofocus]') || dlg.querySelector('input:not(.sr-only):not([type=hidden]),select:not(.sr-only),textarea,button[type=submit]');
     if (af) af.focus();
     return new Promise(function (res) { dlgResolve = res; });
   }
@@ -894,7 +950,7 @@
       '<p class="hint" id="photoStatus" role="status" aria-live="polite"></p></fieldset>' : '') +
       field({ name: 'name', label: t('f_name'), required: true, value: g('name', ''), autofocus: !pre.focusQty, hint: t('hint_bls') }) +
       '<div id="blsBox" class="suggest"></div>' +
-      (isNew ? '<div class="pair qtydate">' + field({ name: 'qty', label: t('f_qty_short'), type: 'num', value: nv(pre.qty), autofocus: !!pre.focusQty }) +
+      (isNew ? '<div class="pair qtydate">' + field({ name: 'qty', label: t('f_qty_short'), type: 'num', wheel: true, value: nv(pre.qty) }) +
         field({ name: 'mhd', label: t('mhd_label'), type: 'date', value: pre.mhd || '' }) + '</div>'
         : (F(it, 'mhd', null) ? field({ name: 'mhd', label: t('f_mhd_legacy'), type: 'date', value: F(it, 'mhd', '') }) : '')) +
       field({ name: 'lid', label: t('f_location'), type: 'select', value: lastLid || g('lid', ''), options: [['', t('f_none')]].concat(locs) }) +
@@ -1166,7 +1222,7 @@
     var curLid = F(it, 'lid', null), inFreezer = freezers.some(function (l) { return l.id === curLid; });
     var body = '<p class="muted">' + esc(F(it, 'name')) + '</p>' +
       (bts.length > 1 ? field({ name: 'batch', label: t('f_freeze_batch'), type: 'select', value: '0', options: bts.map(function (bt, i) { return [String(i), batchLabel(bt, unit)]; }) }) : '') +
-      field({ name: 'qty', label: t('f_amount') + (unit ? ' (' + unit + ')' : ''), type: 'num', required: true, value: String(bts.length ? bts[0].qty : it.qty).replace('.', ',') }) +
+      field({ name: 'qty', label: t('f_amount') + (unit ? ' (' + unit + ')' : ''), type: 'num', wheel: true, required: true, value: String(bts.length ? bts[0].qty : it.qty).replace('.', ',') }) +
       field({ name: 'date', label: t('f_freeze_date'), type: 'date', value: today(), required: true }) +
       field({ name: 'months', label: t('freeze_months'), type: 'int', required: true, value: sug ? sug.months : '', hint: sug ? t('freeze_hint_src', { m: sug.months, s: sug.src }) : t('freeze_hint_none') }) +
       '<p class="calc" id="freezeNew" aria-live="polite"></p>' +
@@ -1203,7 +1259,7 @@
     var unit = F(it, 'unit', ''), bts = it.batches || [], frzGet = null, next = false, camPre = null;
     var batchOpts = bts.map(function (bt, i) { return [String(i), batchLabel(bt, unit)]; });
     var body = '<p class="muted">' + esc(F(it, 'name')) + ' – ' + esc(t('qty_label')) + ': ' + esc(num(it.qty) + ' ' + unit) + '</p>' +
-      field({ name: 'qty', label: (kind === 'correct' ? t('f_counted') : t('f_amount')) + (unit ? ' (' + unit + ')' : ''), type: 'num', required: true, value: preset ? String(preset).replace('.', ',') : '', autofocus: true }) +
+      field({ name: 'qty', label: (kind === 'correct' ? t('f_counted') : t('f_amount')) + (unit ? ' (' + unit + ')' : ''), type: 'num', wheel: true, wheelZero: kind === 'correct', required: true, value: preset ? String(preset).replace('.', ',') : '', autofocus: true }) +
       (kind === 'in' ? field({ name: 'lid', label: t('f_batch_loc'), type: 'select', value: F(it, 'lid', '') || '', options: [['', t('f_none')]].concat(locByUse().map(function (l) { return [l.id, F(l, 'name')]; })) }) +
         field({ name: 'mhd', label: t('f_mhd_new'), type: 'date', value: '', hint: t('hint_mhd_new') }) + freezeIntakeHtml() : '') +
       (kind === 'out' && bts.length > 1 ? field({ name: 'batch', label: t('f_batch_out'), type: 'select', value: 'auto', options: [['auto', t('batch_auto')]].concat(batchOpts) }) : '') +

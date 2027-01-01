@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.16.2",
+  "date": "2027-01-01",
+  "changes": [
+   "Menge ebenfalls per Drehrad.",
+   "Drehräder reagieren auf Schwung: ein schneller Wisch läuft durch den ganzen Monat, langsames Ziehen bleibt genau."
+  ]
+ },
+ {
   "version": "0.16.1",
   "date": "2027-01-01",
   "changes": [

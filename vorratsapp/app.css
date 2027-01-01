@@ -231,10 +231,11 @@ fieldset.shops legend { padding: 0 6px; font-weight: 600; }
 .wheels { position: relative; display: grid; grid-template-columns: 1fr 1.1fr 1.3fr; gap: 6px; }
 .wheels::after { content: ""; position: absolute; left: 0; right: 0; top: 44px; height: 44px; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line);
   background: rgba(127, 127, 127, .08); pointer-events: none; border-radius: 8px; }
-.wheel { height: 132px; overflow-y: scroll; scroll-snap-type: y mandatory; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none;
+.wheel { height: 132px; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; cursor: grab;
   border: 1px solid var(--line); border-radius: 12px; background: var(--surface);
   -webkit-mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent); mask-image: linear-gradient(transparent, #000 30%, #000 70%, transparent); }
 .wheel::-webkit-scrollbar { display: none; }
 .wpad { height: 44px; }
-.witem { height: 44px; display: flex; align-items: center; justify-content: center; scroll-snap-align: center; font-size: 1.1rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+.witem { height: 44px; display: flex; align-items: center; justify-content: center; font-size: 1.1rem; color: var(--muted); font-variant-numeric: tabular-nums; }
 .witem.sel { color: var(--text); font-weight: 700; }
+.wheels.one { grid-template-columns: 1fr; }

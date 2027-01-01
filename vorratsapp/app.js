@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.16.5';
+  var APP_VERSION = '0.16.6';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -1437,10 +1437,21 @@
   // Kamera nur im Browser des Geräts; Bilder werden lokal ausgewertet und nie übertragen
   function camRequest() { return navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } }); }
   function stopCam(pr) { if (pr) pr.then(function (s) { s.getTracks().forEach(function (tr) { tr.stop(); }); }, function () {}); }
+  /* iPhone-Pro-Hauptkameras stellen erst ab ca. 15–20 cm scharf: Dauerfokus und leichter Zoom (falls das Gerät es anbietet),
+     damit der Code aus scharfer Entfernung groß genug im Bild ist. */
+  function tuneTrack(s) {
+    try {
+      var tr = s.getVideoTracks()[0], caps = tr && tr.getCapabilities ? tr.getCapabilities() : null, adv = {};
+      if (!caps) return;
+      if (caps.focusMode && caps.focusMode.indexOf('continuous') >= 0) adv.focusMode = 'continuous';
+      if (caps.zoom && caps.zoom.max >= 1.5) adv.zoom = Math.min(2, caps.zoom.max);
+      if (Object.keys(adv).length) tr.applyConstraints({ advanced: [adv] }).catch(function () { });
+    } catch (e) { }
+  }
   function scanBarcode(camPre) {
     var sd = document.getElementById('scan');
     return new Promise(function (resolve) {
-      var stream = null, timer = null, done = false, last = null, detector = null, busy = false;
+      var stream = null, timer = null, done = false, last = null, detector = null, busy = false, t0 = 0, hinted = false;
       sd.innerHTML = '<h2 id="scan_t">' + esc(t('scan_title')) + '</h2>' +
         '<div class="scanview"><video id="scanVideo" playsinline muted autoplay></video><div class="scanframe" aria-hidden="true"></div></div>' +
         '<p id="scanStatus" role="status" aria-live="polite">' + esc(t('scan_starting')) + '</p>' +
@@ -1480,6 +1491,7 @@
             if (r) hit(r.code, r.hits);
           }
         }
+        if (!hinted && t0 && Date.now() - t0 > 6000) { hinted = true; status.textContent = t('scan_hint_slow'); }
         timer = setTimeout(loop, 140);
       }
       sd.oncancel = function (ev) { ev.preventDefault(); finish(null); };
@@ -1506,7 +1518,8 @@
         if (done) { s.getTracks().forEach(function (tr) { tr.stop(); }); return; }
         stream = s; video.srcObject = s;
         var p = video.play(); if (p && p.catch) p.catch(function () {});
-        status.textContent = t('scan_hint'); loop();
+        tuneTrack(s);
+        status.textContent = t('scan_hint'); t0 = Date.now(); loop();
       }).catch(function () { status.textContent = t('scan_nocam'); });
     });
   }

@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.16.6",
+  "date": "2027-01-01",
+  "changes": [
+   "Scanner: Dauerfokus und leichter Zoom, falls das Gerät es anbietet; Hinweis, wenn nach 6 s nichts erkannt wurde."
+  ]
+ },
+ {
   "version": "0.16.5",
   "date": "2027-01-01",
   "changes": [

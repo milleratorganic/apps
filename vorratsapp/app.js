@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.16.2';
+  var APP_VERSION = '0.16.3';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -1063,6 +1063,13 @@
           var nb = f.querySelector('#newUnitBox'); nb.hidden = el('unit').value !== '__newunit';
           if (!nb.hidden) el('newunit').focus(); preview();
         });
+        // kcal-Bezug folgt der Einheit: ml/l -> je 100 ml, g/kg -> je 100 g (beide Richtungen; von Hand weiter änderbar)
+        function basisFor(u) { u = String(u || '').trim().toLowerCase(); return /^(ml|l|liter|milliliter)$/.test(u) ? 'ml' : /^(g|kg|gramm|kilogramm|kilo)$/.test(u) ? 'g' : null; }
+        var lastU = { c: el('contentUnit').value, u: unitVal(f) };
+        function followBasis(k, u) { if (lastU[k] === u) return; lastU[k] = u; var b = basisFor(u); if (b && el('kcalBasis').value !== b) { el('kcalBasis').value = b; preview(); } }
+        el('contentUnit').addEventListener('change', function () { followBasis('c', el('contentUnit').value); });
+        el('unit').addEventListener('change', function () { followBasis('u', unitVal(f)); });
+        if (el('newunit')) el('newunit').addEventListener('change', function () { followBasis('u', unitVal(f)); });
         ['contentUnit', 'kcalBasis', 'category'].forEach(function (n) { el(n).addEventListener('change', preview); });
         function relevance() { // kcal nur bei Lebensmitteln/Getränken, Liter nur bei Trinkwasser/Getränken
           var c = el('category').value;

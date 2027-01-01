@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.16.3",
+  "date": "2027-01-01",
+  "changes": [
+   "kcal-Bezug stellt sich automatisch um: Einheit oder Inhalt in l/ml → je 100 ml, in g/kg → je 100 g."
+  ]
+ },
+ {
   "version": "0.16.2",
   "date": "2027-01-01",
   "changes": [

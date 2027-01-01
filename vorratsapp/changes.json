@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.16.0",
+  "date": "2027-01-01",
+  "changes": [
+   "Neu je Artikel: „Nach MHD noch verwendbar (Monate)“ – z. B. Kaba +24 Monate. Warnungen, Reichweite und „Rechtzeitig verbrauchen“ rechnen dann mit MHD + Toleranz; das MHD bleibt sichtbar."
+  ]
+ },
+ {
   "version": "0.15.4",
   "date": "2027-01-01",
   "changes": [

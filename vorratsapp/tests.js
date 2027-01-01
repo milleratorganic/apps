@@ -628,6 +628,16 @@
     eq(b.factor, 1); eq(by.grain.pct, 100); eq(by.fruit.pct, 40); deepEq(by.veg.missing, ['Erbsen']);
   });
 
+  test('G1 Toleranz nach MHD (graceMonths)', function () {
+    var st = Core.computeState([op('person.upsert', { pid: 'p', name: 'A', kcal: 2000, liter: 2 }),
+      op('item.upsert', { iid: 'k', name: 'Kaba', kcal: 1000, graceMonths: 24 }), op('stock.in', { iid: 'k', qty: 2, mhd: '2026-06-30' })]);
+    var it = st.items.k; eq(it.batches[0].useBy, '2028-06-30');
+    var s = Core.itemStatus(it, st.settings, '2027-01-01'); eq(s.expired, false); eq(Core.reach(st, '2027-01-01').kcal.supply, 2000);
+    eq(Core.itemStatus(it, st.settings, '2028-07-01').expired, true);
+    var st2 = Core.computeState([op('item.upsert', { iid: 'k', name: 'Kaba', kcal: 1000 }), op('stock.in', { iid: 'k', qty: 2, mhd: '2026-06-30' })]);
+    eq(Core.itemStatus(st2.items.k, st2.settings, '2027-01-01').expired, true);
+  });
+
   /* ---------- Open Food Facts / Mengen ---------- */
   test('O1 Mengenangaben', function () {
     deepEq(Core.parseQuantity('500 g'), { content: 500, unit: 'g', packs: 1 });

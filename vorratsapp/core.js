@@ -6,7 +6,7 @@
   'use strict';
 
   var FORMAT = 'notvorrat-backup';
-  var FORMAT_VERSION = 13; // 13: Lebensmittelgruppe je Artikel (Ausgewogenheit); // 12: Verbrauchsgruppen (group, item.gid); // 11: Läden je Artikel/Einkaufseintrag; // 10: Buchungen stornieren (op.void); // 9: Geburtsjahr/Geschlecht/PAL je Person, Einfrieren, Gefrierort; 8: eigene Kategorien; 7: Chargen mit eigenem MHD; 6: Verbrauch pro Monat, Lernhinweise; 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle; 4: eigenes Wasser-Ziel; 5: Aufgaben je Lagerort
+  var FORMAT_VERSION = 14; // 14: Toleranz nach MHD je Artikel (graceMonths); // 13: Lebensmittelgruppe je Artikel (Ausgewogenheit); // 12: Verbrauchsgruppen (group, item.gid); // 11: Läden je Artikel/Einkaufseintrag; // 10: Buchungen stornieren (op.void); // 9: Geburtsjahr/Geschlecht/PAL je Person, Einfrieren, Gefrierort; 8: eigene Kategorien; 7: Chargen mit eigenem MHD; 6: Verbrauch pro Monat, Lernhinweise; 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle; 4: eigenes Wasser-Ziel; 5: Aufgaben je Lagerort
   var EPS = 1e-9;
 
   var DEFAULT_SETTINGS = {
@@ -69,6 +69,7 @@
       kcal: function (v) { return isNullOr(v, isNonNeg); }, liter: function (v) { return isNullOr(v, isNonNeg); }, minStock: function (v) { return isNullOr(v, isNonNeg); },
       content: function (v) { return isNullOr(v, isPos); }, contentUnit: isCUnit, kcal100: function (v) { return isNullOr(v, isNonNeg); }, kcalBasis: isUnit,
       exchangeMonths: isMonths, cleanMonths: isMonths, usePerMonth: function (v) { return isNullOr(v, isPos); },
+      graceMonths: function (v) { return v === null || (Number.isInteger(v) && v >= 0 && v <= 240); },
       foodGroup: function (v) { return v === null || FG_KEYS.indexOf(v) >= 0; }, shops: isShops, gid: function (v) { return isNullOr(v, isId); },
       kcalSrc: function (v) { return isNullOr(v, function (x) { return isStr(x, 200); }); }, barcode: function (v) { return v === null || (typeof v === 'string' && /^\d{8,14}$/.test(v)); }
     },
@@ -261,6 +262,8 @@
         var km = keyMhd(k);
         return { key: k, mhd: km || null, lid: keyLid(k), effMhd: km || im || null, qty: s.batches[k], legacy: !km, frozenOn: (s.frozen && k && s.frozen[k]) || null, origMhd: (s.orig && s.orig[k]) || null };
       }).sort(function (a, b) { return (a.effMhd || '9999-99-99') < (b.effMhd || '9999-99-99') ? -1 : (a.effMhd || '9999-99-99') > (b.effMhd || '9999-99-99') ? 1 : 0; });
+      var grace = F(it, 'graceMonths', null) || 0; // Toleranz nach MHD: Warnungen/Reichweite rechnen mit „verwendbar bis“
+      it.batches.forEach(function (bt) { bt.useBy = bt.effMhd ? (grace ? addMonths(bt.effMhd, grace) : bt.effMhd) : null; });
       var at0 = F(it, 'lid', null), ats = {};
       it.batches.forEach(function (bt) { bt.at = bt.lid || at0; ats[bt.at] = 1; });
       it.batches.forEach(function (bt) { bt.showAt = Object.keys(ats).length > 1 && !!bt.at; }); // Lagerort nur zeigen, wenn Chargen verteilt liegen
@@ -351,8 +354,8 @@
       expiredQty: 0, expiredDays: null, expiringQty: 0, expiringDays: null };
     var min = F(it, 'minStock', null);
     (it.batches || []).forEach(function (bt) {
-      if (!bt.effMhd) return;
-      var dl = daysBetween(today, bt.effMhd);
+      var ub = bt.useBy || bt.effMhd; if (!ub) return;
+      var dl = daysBetween(today, ub);
       if (dl < 0) { s.expired = true; s.expiredQty = round9(s.expiredQty + bt.qty); if (s.expiredDays === null || dl < s.expiredDays) s.expiredDays = dl; }
       else if (dl <= settings.expiryWarnDays) { s.expiringSoon = true; s.expiringQty = round9(s.expiringQty + bt.qty); if (s.expiringDays === null || dl < s.expiringDays) s.expiringDays = dl; }
       if (s.daysLeft === null || dl < s.daysLeft) s.daysLeft = dl;
@@ -412,12 +415,13 @@
       var perMonth = set !== null ? set : u.longPerMonth; if (!perMonth || perMonth <= 0) return;
       var perDay = perMonth / MONTH_DAYS, cum = 0, worst = null;
       (it.batches || []).forEach(function (bt) {
-        if (!(bt.qty > EPS) || !bt.effMhd) return;
-        var left = daysBetween(today, bt.effMhd); if (left < 0) return; // Abgelaufenes meldet die Ablauf-Warnung
+        var ub = bt.useBy || bt.effMhd;
+        if (!(bt.qty > EPS) || !ub) return;
+        var left = daysBetween(today, ub); if (left < 0) return; // Abgelaufenes meldet die Ablauf-Warnung
         cum = round9(cum + bt.qty);
         var need = cum / perDay, surplus = round9(cum - perDay * left), slack = left - need;
         if (need + lead < left) return;
-        var c = { mhd: bt.effMhd, left: left, cum: cum, need: Math.ceil(need), surplus: surplus > EPS ? surplus : 0, slack: slack,
+        var c = { mhd: ub, left: left, cum: cum, need: Math.ceil(need), surplus: surplus > EPS ? surplus : 0, slack: slack,
           needPerMonth: left > 0 ? cum / left * MONTH_DAYS : null };
         if (!worst || c.surplus > worst.surplus || (c.surplus === worst.surplus && c.slack < worst.slack)) worst = c;
       });
@@ -633,7 +637,7 @@
       if (seen[g.id]) return; seen[g.id] = 1;
       var ms = groupMembers(st, g.id).sort(function (a, b) { return lastIn(b) - lastIn(a); }); // zuletzt eingelagertes Produkt zuerst
       var bs = []; ms.forEach(function (m) { (m.batches || []).forEach(function (b) { bs.push(Object.assign({ iid: m.id }, b)); }); });
-      bs.sort(function (a, b) { var x = a.effMhd || '9999', y = b.effMhd || '9999'; return x < y ? -1 : x > y ? 1 : 0; });
+      bs.sort(function (a, b) { var x = a.useBy || a.effMhd || '9999', y = b.useBy || b.effMhd || '9999'; return x < y ? -1 : x > y ? 1 : 0; });
       var sh = [], seenS = {}; ms.forEach(function (m) { (F(m, 'shops', null) || []).forEach(function (n) { if (!seenS[n.toLowerCase()]) { seenS[n.toLowerCase()] = 1; sh.push(n); } }); });
       out.push({ group: true, id: g.id, gid: g.id, rep: ms[0], members: ms, name: F(g, 'name', ''), unit: F(ms[0], 'unit', ''), qty: round9(ms.reduce(function (a, m) { return a + m.qty; }, 0)),
         conflict: ms.some(function (m) { return m.conflict; }), minStock: F(g, 'minStock', null), usePerMonth: F(g, 'usePerMonth', null), batches: bs, shops: sh,
@@ -1274,7 +1278,7 @@
       label_photo: 'Nährwerttabelle fotografieren', label_found: 'Erkannt: {k} kcal je {b} – bitte prüfen.', label_none: 'Kein kcal-Wert erkannt. Bitte von Hand eintragen.', basis_unknown: '100 g/ml (Bezug prüfen)',
       ocr_running: 'Texterkennung läuft … {p} %', ocr_failed: 'Texterkennung fehlgeschlagen. Beim ersten Mal ist eine Internetverbindung nötig.', ocr_first_hint: 'Beim ersten Mal werden die Erkennungsdaten (ca. 5 MB) geladen.',
       scan_btn: 'Scannen', scan_in: 'Scannen & einlagern', scan_out: 'Scannen & verbrauchen', quick_title: 'Buchen', q_in: 'Einlagern', q_out: 'Verbrauchen', scan_find: 'Per Strichcode suchen', scan_find_short: 'Scan', q_new: '+ Neuer Artikel', q_nobarcode: 'Ohne Strichcode: Artikel im Bestand wählen', fg_grain: 'Getreide, Brot, Kartoffeln', fg_veg: 'Gemüse, Hülsenfrüchte', fg_fruit: 'Obst, Nüsse', fg_dairy: 'Milch, Milchprodukte',
-      fg_protein: 'Fisch, Fleisch, Eier', fg_fat: 'Fette, Öle', fg_other: 'Sonstiges (zählt nicht)', f_foodGroup: 'Lebensmittelgruppe (Ausgewogenheit)', fg_auto: 'automatisch: {g}',
+      fg_protein: 'Fisch, Fleisch, Eier', fg_fat: 'Fette, Öle', fg_other: 'Sonstiges (zählt nicht)', f_foodGroup: 'Lebensmittelgruppe (Ausgewogenheit)', f_grace: 'Nach MHD noch verwendbar (Monate, optional)', hint_grace: 'Für Lange-Haltbares wie Kakaopulver, Zucker, Nudeln. Warnungen und Reichweite rechnen dann mit MHD + diesen Monaten. Selbst prüfen (Aussehen, Geruch, Geschmack).', use_by: 'verwendbar bis {d}', grace_label: 'Toleranz nach MHD', grace_val: '+{m} Monate', fg_auto: 'automatisch: {g}',
       hint_foodGroup: 'Für die Ausgewogenheits-Prüfung nach BBK. Bei Konserven, Fertiggerichten u. Ä. bei Bedarf selbst wählen.',
       bal_title: 'Ausgewogenheit', auto_short: 'automatisch', bal_ok: 'Alle Lebensmittelgruppen zu mindestens 80 % gedeckt.', bal_low: 'Zu wenig: {l}', bal_line: '{h} von {t} kg ({p} %)',
       bal_noneed: 'Erst Personen mit kcal-Bedarf anlegen.', bal_missing: 'Ohne Inhaltsangabe, nicht mitgezählt: {n}', bal_other: 'Keiner Gruppe zugeordnet (zählt nicht): {n}. Falls falsch: im Artikel unter „Bearbeiten“ die Lebensmittelgruppe wählen.', bal_basis: 'Ziel: {d} Tage für den Haushalt (Faktor {f} gegenüber 1 Person/10 Tage). Quelle: {s}. Gewicht aus „Inhalt je Einheit“, ml wie g gerechnet.', f_group: 'Gruppe (gemeinsamer Verbrauch)', group_none: 'keine', group_new: '+ Neue Gruppe …', group_new_label: 'Name der Gruppe',

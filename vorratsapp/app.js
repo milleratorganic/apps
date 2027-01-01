@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.15.4';
+  var APP_VERSION = '0.16.0';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -482,7 +482,7 @@
       '<div id="stocklist">' + stockList() + '</div>';
   }
   function stockSort() { return meta.stockSort || 'mhd'; } // Wahl wird je Gerät gemerkt
-  function nextMhd(it) { var b = (it.batches || []).filter(function (x) { return x.effMhd && x.qty > 0; })[0]; return b ? b.effMhd : null; }
+  function nextMhd(it) { var b = (it.batches || []).filter(function (x) { return x.effMhd && x.qty > 0; }).sort(function (a, c) { return (a.useBy || a.effMhd) < (c.useBy || c.effMhd) ? -1 : 1; })[0]; return b ? (b.useBy || b.effMhd) : null; }
   function byMhd(a, b) { // Bestand zuerst, dann nächstes MHD (ohne MHD danach), dann Name
     var qa = a.qty > 0 ? 0 : 1, qb = b.qty > 0 ? 0 : 1; if (qa !== qb) return qa - qb;
     var ma = nextMhd(a) || '9999', mb = nextMhd(b) || '9999'; if (ma !== mb) return ma < mb ? -1 : 1;
@@ -553,6 +553,7 @@
       '<dt>' + esc(t('f_barcode')) + '</dt><dd>' + (F(it, 'barcode', null) ? esc(F(it, 'barcode')) : '<span class="muted">–</span>') + '</dd>' +
       '<dt>' + esc(t('liter_label')) + '</dt><dd>' + v(C.literPerUnit(it)) + (F(it, 'liter', null) === null && C.literPerUnit(it) !== null ? ' <span class="muted small">(' + esc(t('liter_derived')) + ')</span>' : '') + '</dd>' +
       '<dt>' + esc(t('f_foodGroup').split(' (')[0]) + '</dt><dd>' + esc(t('fg_' + C.foodGroupOf(it).group)) + (C.foodGroupOf(it).auto ? ' <span class="muted small">(' + esc(t('auto_short')) + ')</span>' : '') + '</dd>' +
+      (F(it, 'graceMonths', null) ? '<dt>' + esc(t('grace_label')) + '</dt><dd>' + esc(t('grace_val', { m: F(it, 'graceMonths') })) + '</dd>' : '') +
       ((F(it, 'shops', null) || []).length ? '<dt>' + esc(t('shops_label')) + '</dt><dd>' + esc(F(it, 'shops').join(', ')) + '</dd>' : '') +
       groupFacts(it) + '<dt>' + esc(t('min_label')) + '</dt><dd>' + v(C.groupOfItem(state, it) ? F(C.groupOfItem(state, it), 'minStock', null) : F(it, 'minStock', null)) + '</dd>' + usageFacts(it) + '</dl></section>' +
       '<div class="btnrow"><button class="btn primary" data-act="book" data-kind="in" data-iid="' + esc(iid) + '">+ ' + esc(t('b_in')) + '</button>' +
@@ -574,7 +575,7 @@
     var bts = it.batches || [], unit = F(it, 'unit', ''), td = today();
     if (!bts.length) return '<span class="muted">–</span>';
     return '<ul class="batches">' + bts.map(function (bt) {
-      var dl = bt.effMhd ? C.daysBetween(td, bt.effMhd) : null;
+      var ub = bt.useBy || bt.effMhd, dl = ub ? C.daysBetween(td, ub) : null;
       var b = dl === null ? '' : dl < 0 ? ' ' + badge('b-bad', t('st_expired')) : dl <= state.settings.expiryWarnDays ? ' ' + badge('b-warn', t('st_expiring')) : '';
       return '<li>' + esc(batchLabel(bt, unit)) + b + '</li>';
     }).join('') + '</ul>';
@@ -884,7 +885,8 @@
       field({ name: 'minStock', label: curG ? t('f_minStock_group', { g: F(curG, 'name') }) : t('f_minStock'), type: 'num', value: nv(curG ? F(curG, 'minStock', null) : g('minStock', null)) }) +
       '<div class="grid2">' + field({ name: 'usePerMonth', label: curG ? t('f_use_group', { g: F(curG, 'name') }) : t('f_usePerMonth'), type: 'num', value: nv(curG ? F(curG, 'usePerMonth', null) : g('usePerMonth', null)) }) +
         field({ name: 'useBasis', label: t('f_useBasis'), type: 'select', value: 'm', options: [['m', t('basis_month')], ['w', t('basis_week')]] }) + '</div>' +
-        '<p class="hint">' + esc(t('hint_usePerMonth')) + '</p>' + shopsField(g('shops', null)) +
+        '<p class="hint">' + esc(t('hint_usePerMonth')) + '</p>' +
+        field({ name: 'graceMonths', label: t('f_grace'), type: 'int', value: g('graceMonths', null) === null ? '' : String(g('graceMonths')), hint: t('hint_grace') }) + shopsField(g('shops', null)) +
       // Austausch/Reinigung je Artikel (v0.4.0) nur noch anzeigen, wenn schon Werte gesetzt sind – neu über Lagerort-Aufgaben
       (g('exchangeMonths', null) !== null || g('cleanMonths', null) !== null ? '<fieldset><legend>' + esc(t('care_title')) + '</legend><p class="hint">' + esc(t('hint_care_legacy')) + '</p>' +
       field({ name: 'exchangeMonths', label: t('f_exchangeMonths'), type: 'int', value: g('exchangeMonths', null) }) +
@@ -1053,7 +1055,7 @@
         var kcalOn = C.kcalRelevant(cat), literOn = C.literRelevant(cat);
         var content = optNum(f, 'content', e, true), k100 = kcalOn ? optNum(f, 'kcal100', e) : null;
         var d = { iid: iid, name: name, category: cat === '__newcat' ? '' : cat, unit: unitVal(f), lid: val(f, 'lid') || null, mhd: isNew ? null : (f.elements.mhd ? mhd : F(it, 'mhd', null)),
-          kcal: kcalOn ? optNum(f, 'kcal', e) : null, liter: literOn ? optNum(f, 'liter', e) : null, minStock: optNum(f, 'minStock', e), shops: readShops(f), foodGroup: val(f, 'foodGroup') || null, usePerMonth: (function (v) { return v !== null && v !== undefined && val(f, 'useBasis') === 'w' ? Math.round(v * 365.25 / 12 / 7 * 1000) / 1000 : v; })(optNum(f, 'usePerMonth', e, true)),
+          kcal: kcalOn ? optNum(f, 'kcal', e) : null, liter: literOn ? optNum(f, 'liter', e) : null, minStock: optNum(f, 'minStock', e), shops: readShops(f), graceMonths: (function () { var v = optInt(f, 'graceMonths', e, 0, 240); return v === undefined ? null : v; })(), foodGroup: val(f, 'foodGroup') || null, usePerMonth: (function (v) { return v !== null && v !== undefined && val(f, 'useBasis') === 'w' ? Math.round(v * 365.25 / 12 / 7 * 1000) / 1000 : v; })(optNum(f, 'usePerMonth', e, true)),
           exchangeMonths: f.elements.exchangeMonths ? optInt(f, 'exchangeMonths', e, 1, 240) : g('exchangeMonths', null),
           cleanMonths: f.elements.cleanMonths ? optInt(f, 'cleanMonths', e, 1, 240) : g('cleanMonths', null),
           content: content, contentUnit: content === null ? null : val(f, 'contentUnit'), kcal100: k100,
@@ -1090,7 +1092,7 @@
   }
 
   function unitVal(f) { var u = f.elements.unit.value; return u === '__newunit' ? (f.elements.newunit.value || '').trim().replace(/\s+/g, ' ') : u; }
-  function batchLabel(bt, unit) { return num(bt.qty) + ' ' + unit + ' · ' + (bt.effMhd ? t('mhd_label') + ' ' + fmtDate(bt.effMhd) : t('no_mhd')) + (bt.showAt ? ' · ' + locName(bt.at) : '') + (bt.frozenOn ? ' · ❄ ' + t('frozen_on', { d: fmtDate(bt.frozenOn) }) : '') + (bt.origMhd ? ' (' + t('orig_mhd', { d: fmtDate(bt.origMhd) }) + ')' : ''); }
+  function batchLabel(bt, unit) { return num(bt.qty) + ' ' + unit + ' · ' + (bt.effMhd ? t('mhd_label') + ' ' + fmtDate(bt.effMhd) + (bt.useBy && bt.useBy !== bt.effMhd ? ' (' + t('use_by', { d: fmtDate(bt.useBy) }) + ')' : '') : t('no_mhd')) + (bt.showAt ? ' · ' + locName(bt.at) : '') + (bt.frozenOn ? ' · ❄ ' + t('frozen_on', { d: fmtDate(bt.frozenOn) }) : '') + (bt.origMhd ? ' (' + t('orig_mhd', { d: fmtDate(bt.origMhd) }) + ')' : ''); }
   function isFreezer(lid) { var l = lid && state.locations[lid]; return !!(l && !l.deleted && F(l, 'freezer', false)); }
   // Einlagern in einen Gefrierort: MHD-Feld ausblenden, Lagerdauer zeigen; liefert beim Speichern {mhd, frozen}
   function freezeIntakeHtml() {

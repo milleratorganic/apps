@@ -796,7 +796,7 @@
   /* ---------- Kategorien und BLS ---------- */
   var CATEGORIES = ['Trinkwasser', 'Getränke', 'Kaffee & Tee', 'Getreide, Mehl & Reis', 'Teigwaren & Eier', 'Brot & Backwaren', 'Kartoffeln, Pilze & Stärke',
     'Hülsenfrüchte, Nüsse & Samen', 'Gemüse', 'Obst', 'Milch & Käse', 'Fleisch', 'Wurst & Fleischwaren', 'Fisch', 'Fette & Öle',
-    'Zucker, Honig & Süßwaren', 'Würzmittel, Salz & Backzutaten', 'Fertiggerichte, Suppen & Saucen', 'Konserven & Eingelegtes', 'Alkoholische Getränke',
+    'Zucker, Honig & Süßwaren', 'Protein- & Sportnahrung', 'Würzmittel, Salz & Backzutaten', 'Fertiggerichte, Suppen & Saucen', 'Konserven & Eingelegtes', 'Alkoholische Getränke',
     'Babynahrung', 'Tiernahrung', 'Hygiene', 'Medizin & Erste Hilfe', 'Energie & Licht', 'Werkzeug & Sonstiges'];
   // Zuordnung der BLS-Hauptgruppe (erster Buchstabe des BLS-Codes) zu den App-Kategorien
   var BLS_GROUPS = { B: 'Brot & Backwaren', C: 'Getreide, Mehl & Reis', D: 'Brot & Backwaren', E: 'Teigwaren & Eier', F: 'Obst', G: 'Gemüse',
@@ -940,6 +940,9 @@
     ['Energie & Licht', /(batterie|baterij|akku|alkaline|mignon|\bmicro\b|\bmonozelle|\bbabyzelle|\bmah\b|\blr\s?6\b|\blr\s?03\b|\bkerze|teelicht|leuchtmittel|taschenlampe)/i],
     ['Hygiene', /(\baqua\b|\bparfum\b|ingredients|handcreme|hautcreme|duschgel|shampoo|spülung|seife|zahnpasta|zahncreme|deodorant|\bdeo\b|bodylotion|toilettenpapier|taschentücher|rasier|binden|tampons|windeln|kosmetik|kondom|feuchttücher|wattepads|wattestäbchen|zahnbürste|zahnseide|slipeinlage|menstruation)/i],
     // Kaffee, Tee und Kaffeeersatz (Malzkaffee, Caro, Zichorie): fast ohne Kalorien, zählen weder für kcal noch Trinkwasser
+    // Protein-/Fitnessprodukte vor allem anderen (sonst z. B. „Protein Pudding“ -> Backwaren)
+    ['Protein- & Sportnahrung', /(protein|whey|eiwei(ß|ss)pulver|casein|kasein|isolat|bcaa|kreatin|creatin|sportriegel|energy ?gel|cookie ?dough)/i],
+    ['Zucker, Honig & Süßwaren', /(s(ü|ue)(ß|ss)stoff|s(ü|ue)(ß|ss)ungsmittel|stevia|erythrit|xylit|birkenzucker|sucralose|fl(ü|ue)ssigs(ü|ue)(ß|ss)e|kokosbl(ü|ue)tenzucker|agavendicksaft|ahornsirup|reissirup|dattelsirup)/i],
     ['Getränke', /eistee/i],
     ['Kaffee & Tee', /(kaffee|espresso|cappuccino|caro\b|zichorie|tee\b|teebeutel|rooibos|\bmate\b)/i],
     ['Getränke', /(fruchtsaft|direktsaft|nektar|limonade|erfrischungsgetränk|\bsaft\b|eistee)/i],

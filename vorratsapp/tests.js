@@ -484,7 +484,9 @@
     eq(Core.guessCategory('Abtropfgewicht 285 g', 'Mais', BLS.items), K);
     eq(Core.guessCategory('', 'Peperoni mild eingelegt', BLS.items), K);
     ['Malzkaffee', 'Caro Malzkaffee', 'Kaffee gemahlen', 'Espresso Bohnen', 'Pfefferminztee', 'Schwarzer Tee'].forEach(function (n) { eq(Core.guessCategory('', n, BLS.items), 'Kaffee & Tee', n); });
-    eq(Core.guessCategory('', 'Eistee Pfirsich', BLS.items), 'Getränke'); ok(!Core.kcalRelevant('Kaffee & Tee')); ok(!Core.literRelevant('Kaffee & Tee'));
+    eq(Core.guessCategory('', 'Eistee Pfirsich', BLS.items), 'Getränke');
+    ['Süßstoff', 'Stevia', 'Erythrit', 'Birkenzucker', 'Agavendicksaft'].forEach(function (n) { eq(Core.guessCategory('', n, BLS.items), 'Zucker, Honig & Süßwaren', n); });
+    ['Protein Cookie Dough', 'Whey Protein Vanille', 'Proteinriegel', 'Protein Pudding'].forEach(function (n) { eq(Core.guessCategory('', n, BLS.items), 'Protein- & Sportnahrung', n); }); ok(!Core.kcalRelevant('Kaffee & Tee')); ok(!Core.literRelevant('Kaffee & Tee'));
     eq(Core.guessCategory('', 'Tomatensoße, Bolognese mit Linsen', BLS.items), 'Fertiggerichte, Suppen & Saucen');
     eq(Core.parseProductBack('Verwenden vor/\n09/2031 Mm', '2026-12-21').mhd, '2031-09-30');
     eq(Core.parseProductBack('Mindestens haltbar bis Ende: 02.2028', '2026-12-21').mhd, '2028-02-29');

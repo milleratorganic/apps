@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.15.3",
+  "date": "2027-01-01",
+  "changes": [
+   "Neue Kategorie „Protein- & Sportnahrung“ (Proteinpulver, -riegel, -pudding, Cookie Dough …).",
+   "Süßungsmittel (Süßstoff, Stevia, Erythrit, Birkenzucker, Sirupe) werden als „Zucker, Honig & Süßwaren“ erkannt."
+  ]
+ },
+ {
   "version": "0.15.2",
   "date": "2027-01-01",
   "changes": [

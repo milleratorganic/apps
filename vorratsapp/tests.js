@@ -631,6 +631,27 @@
     eq(b.factor, 1); eq(by.grain.pct, 100); eq(by.fruit.pct, 40); deepEq(by.veg.missing, ['Erbsen']);
   });
 
+  test('M1 Mindestbestand-Vorschläge: Tage je Kategorie, MHD-Obergrenze, Quittieren', function () {
+    var D = 86400000, t0 = Date.UTC(2026, 0, 1, 12);
+    var st = Core.computeState([
+      op('item.upsert', { iid: 'w', name: 'Waschmittel', category: 'Hygiene', usePerMonth: 1 }), op('stock.in', { iid: 'w', qty: 1 }),
+      op('item.upsert', { iid: 'r', name: 'Ravioli', category: 'Konserven & Eingelegtes', usePerMonth: 2, minStock: 3 }),
+      op('stock.in', { iid: 'r', qty: 4, mhd: '2028-01-01' }, 'D1', t0),
+      op('item.upsert', { iid: 'n', name: 'Nudeln', category: 'Teigwaren & Eier' })]);
+    var s = Core.minSuggestions(st, '2026-06-01'), by = {}; s.forEach(function (x) { by[x.iid] = x; });
+    eq(by.w.mode, 'days'); eq(by.w.days, 30); eq(by.w.sugg, 1); eq(by.w.extreme, false); // 1/Monat × 30 Tage = 0,99 -> 1
+    eq(by.r.mode, 'mhd'); eq(by.r.shelf, 730); eq(by.r.sugg, Math.floor(2 / Core.MONTH_DAYS * (730 - 30))); eq(by.r.extreme, true);
+    eq(by.n, undefined); // ohne Verbrauch kein Vorschlag
+    var st2 = Core.computeState(st.__ops || [].concat([
+      op('item.upsert', { iid: 'w', name: 'Waschmittel', category: 'Hygiene', usePerMonth: 1 }),
+      op('settings.set', { key: 'minDays', value: { Hygiene: 90 } })]));
+    eq(Core.minSuggestions(st2, '2026-06-01')[0].sugg, 3);
+    eq(Core.validateOp(op('settings.set', { key: 'minDays', value: { Hygiene: 1000 } })), false); eq(Core.validateOp(op('settings.set', { key: 'minDays', value: { Hygiene: 999 } })), true);
+    var st3 = Core.computeState([op('item.upsert', { iid: 'r', name: 'Ravioli', usePerMonth: 2, minStock: 3 }), op('stock.in', { iid: 'r', qty: 4, mhd: '2028-01-01' }, 'D1', t0),
+      op('advice.ack', { key: 'min:r', value: 45 })]);
+    eq(Core.minSuggestions(st3, '2026-06-01')[0].dismissed, true);
+  });
+
   test('G1 Toleranz nach MHD (graceMonths)', function () {
     var st = Core.computeState([op('person.upsert', { pid: 'p', name: 'A', kcal: 2000, liter: 2 }),
       op('item.upsert', { iid: 'k', name: 'Kaba', kcal: 1000, graceMonths: 24 }), op('stock.in', { iid: 'k', qty: 2, mhd: '2026-06-30' })]);

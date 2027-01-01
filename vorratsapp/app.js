@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.16.6';
+  var APP_VERSION = '0.17.0';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -151,12 +151,15 @@
         '<p class="err" id="' + id + '_e" aria-live="polite"></p></div>';
     } else if (o.type === 'num' && o.wheel) {
       var cur = o.value === null || o.value === undefined ? '' : String(o.value).replace(',', '.'), vals = [];
-      if (o.wheelZero) vals.push(0);
-      for (var q = 1; q <= 100; q++) vals.push(q);
-      for (q = 110; q <= 500; q += 10) vals.push(q);
+      if (o.wheelVals) vals = o.wheelVals.slice();
+      else {
+        if (o.wheelZero) vals.push(0);
+        for (var q = 1; q <= 100; q++) vals.push(q);
+        for (q = 110; q <= 500; q += 10) vals.push(q);
+      }
       if (cur !== '' && isFinite(Number(cur)) && vals.indexOf(Number(cur)) < 0) { vals.push(Number(cur)); vals.sort(function (x, y) { return x - y; }); }
       input = '<div class="wheels one" aria-hidden="true"></div><select class="numsel sr-only" id="' + id + '_w" data-num="' + id + '" tabindex="-1" aria-hidden="true">' +
-        '<option value="">–</option>' + vals.map(function (n) { var sv = String(n); return '<option value="' + sv + '"' + (cur !== '' && Number(cur) === n ? ' selected' : '') + '>' + esc(sv.replace('.', ',')) + '</option>'; }).join('') +
+        (o.noEmpty ? '' : '<option value="">–</option>') + vals.map(function (n) { var sv = String(n); return '<option value="' + sv + '"' + (cur !== '' && Number(cur) === n ? ' selected' : '') + '>' + esc(sv.replace('.', ',')) + '</option>'; }).join('') +
         '</select><input class="sr-only" id="' + id + '" name="' + o.name + '" inputmode="decimal" autocomplete="off" ' + desc + (o.required ? ' required' : '') + ' value="' + esc(o.value === null || o.value === undefined ? '' : String(o.value)) + '">';
     } else if (o.type === 'select') {
       input = '<select id="' + id + '" name="' + o.name + '" ' + desc + '>' + o.options.map(function (op) {
@@ -353,7 +356,7 @@
   function renderNav(active) {
     var nav = document.getElementById('nav');
     var icons = { overview: '◎', stock: '▤', shop: '☐', household: '☺', more: '⋯' };
-    var navActive = { item: 'stock', receipt: 'stock', locations: 'more', location: 'more', settings: 'more', usage: 'more' }[active] || active;
+    var navActive = { item: 'stock', receipt: 'stock', locations: 'more', location: 'more', settings: 'more', usage: 'more', minplan: 'shop', mindays: 'more' }[active] || active;
     nav.innerHTML = Object.keys(ROUTES).map(function (r) {
       return '<a href="#/' + r + '"' + (r === navActive ? ' aria-current="page"' : '') + '><span class="ic" aria-hidden="true">' + icons[r] + '</span><span>' + esc(t(ROUTES[r])) + '</span></a>';
     }).join('');
@@ -370,6 +373,8 @@
       case 'household': html = vHousehold(); break;
       case 'more': html = vMore(); break;
       case 'usage': html = vUsage(); break;
+      case 'minplan': html = vMinPlan(); break;
+      case 'mindays': html = vMinDays(); break;
       case 'locations': html = vLocations(); break;
       case 'location': html = vLocation(r.arg); break;
       case 'settings': html = vSettings(); break;
@@ -556,7 +561,7 @@
       '<button class="btn" data-act="item-new">' + esc(t('q_new')) + '</button></div>' +
       '<a class="quicklink" href="#/stock">' + esc(t('q_nobarcode')) + ' ›</a></section>';
     return '<p class="brand">' + esc(t('appName')) + '</p><h1 tabindex="-1" class="sr-only">' + esc(t('nav_overview')) + '</h1>' + quick + backupBanner() +
-      adviceCard() + (w.length ? warnCard : '') + '<h2 class="sr-only">' + esc(t('reach_title')) + '</h2>' + reachCard(r.kcal) + reachCard(r.liter) + balanceCard() + suppliesCard() + (w.length ? '' : warnCard);
+      adviceCard() + minCard() + (w.length ? warnCard : '') + '<h2 class="sr-only">' + esc(t('reach_title')) + '</h2>' + reachCard(r.kcal) + reachCard(r.liter) + balanceCard() + suppliesCard() + (w.length ? '' : warnCard);
   }
 
   function vStock() {
@@ -755,6 +760,7 @@
           (a.members ? '<br><span class="muted small">' + esc(a.members.filter(has).map(function (m) { return m.name + (sel === '' && m.shops.length ? ' (' + m.shops.join(', ') + ')' : ''); }).join(' · ')) + '</span>' : '') + '</span>' +
           '<button class="btn small" data-act="' + (a.gid ? 'group-in' : 'book') + '" data-kind="in" data-iid="' + esc(a.iid) + '" data-gid="' + esc(a.gid || '') + '" data-qty="' + a.qty + '" aria-label="' + esc(t('shop_book') + ': ' + a.name) + '">' + esc(t('shop_book')) + '</button></li>';
       }).join('') + '</ul>' : '<p class="muted">' + esc(t('shop_empty')) + '</p>') + '</section>' +
+      '<p><a class="btn wide" href="#/minplan">' + esc(t('mp_check')) + '</a></p>' +
       '<section class="card"><h2>' + esc(t('shop_manual')) + '</h2><button class="btn primary wide" data-act="shop-add">+ ' + esc(t('shop_add')) + '</button>' +
       (l.manual.length ? '<ul class="list">' + l.manual.map(function (m) {
         var id = 'sd_' + m.sid, detail = [m.qty !== null ? num(m.qty) + ' ' + m.unit : '', m.note, sel === '' ? m.shops.join(', ') : ''].filter(Boolean).join(' · ');
@@ -788,12 +794,60 @@
     return '<h1 tabindex="-1">' + esc(t('more_title')) + '</h1><ul class="list card">' +
       '<li><a class="row" href="#/locations"><span class="grow">' + esc(t('locations_title')) + '</span><span aria-hidden="true">›</span></a></li>' +
       '<li><a class="row" href="#/usage"><span class="grow">' + esc(t('usage_title')) + '</span><span aria-hidden="true">›</span></a></li>' +
+      '<li><a class="row" href="#/minplan"><span class="grow">' + esc(t('mp_check')) + '</span><span aria-hidden="true">›</span></a></li>' +
+      '<li><a class="row" href="#/mindays"><span class="grow">' + esc(t('md_title')) + '</span><span aria-hidden="true">›</span></a></li>' +
       '<li><a class="row" href="#/settings"><span class="grow">' + esc(t('settings_title')) + '</span><span aria-hidden="true">›</span></a></li>' +
       '<li><a class="row" href="tests.html"><span class="grow">' + esc(t('tests_link')) + '</span><span aria-hidden="true">›</span></a></li></ul>' +
       '<section class="card"><h2>' + esc(t('info_title')) + '</h2><p class="muted">' + esc(t('info_device', { d: device })) + '<br>' + esc(t('info_ops', { n: ops.length })) + '<br>' +
       esc(t('info_version', { v: C.FORMAT_VERSION })) + '<br>App ' + esc(APP_VERSION) + '</p><p class="muted small">' + esc(t('bls_source', { s: window.BLS ? BLS.source : '' })) + '</p></section>';
   }
 
+  /* ---------- Mindestbestand: Vorschläge und Tage je Kategorie ---------- */
+  function minCard() {
+    var n = C.minSuggestions(state, today()).filter(function (x) { return x.extreme && !x.dismissed; }).length;
+    if (!n) return '';
+    return '<section class="card advice"><p>' + esc(t('mp_card', { n: n })) + '</p><a class="btn small primary" href="#/minplan">' + esc(t('mp_card_btn')) + '</a></section>';
+  }
+  function mpBasis(x) {
+    var r = num(round2(x.perMonth)) + (x.unit ? ' ' + x.unit : ''), s = t(x.src === 'set' ? 'mp_src_set' : 'mp_src_learned');
+    return x.mode === 'mhd' ? t('mp_basis_mhd', { r: r, s: s, h: x.shelf, n: x.nShelf, e: x.nShelf === 1 ? 'Einlagerung' : 'Einlagerungen', l: x.lead }) : t('mp_basis_days', { r: r, s: s, d: x.days, c: x.category || '–' });
+  }
+  function vMinPlan() {
+    var sg = C.minSuggestions(state, today());
+    return '<p><a class="back" href="#/shop">‹ ' + esc(t('back')) + '</a></p><h1 tabindex="-1">' + esc(t('mp_title')) + '</h1>' +
+      '<p class="muted">' + esc(t('mp_intro')) + '</p><p><a href="#/mindays">' + esc(t('mp_days_link')) + ' ›</a></p>' +
+      (sg.length ? '<form id="minPlanForm" class="card" novalidate><div class="field check"><input type="checkbox" id="mpAll"> <label for="mpAll"><strong>' + esc(t('mp_all')) + '</strong></label></div><ul class="list">' +
+        sg.map(function (x, i) {
+          return '<li><div class="row mprow"><input type="checkbox" name="mp" value="' + i + '" id="mp' + i + '"><label class="grow" for="mp' + i + '"><strong>' + esc(x.name) + '</strong>' +
+            (x.extreme ? ' ' + badge('b-warn', t('mp_extreme')) : '') + '<br>' + esc(t('mp_row', { a: x.cur === null ? t('none_short') : num(x.cur), b: num(x.sugg), u: x.unit })) +
+            '<br><span class="muted small">' + esc(mpBasis(x)) + '</span></label></div></li>';
+        }).join('') + '</ul><div class="btnrow"><button class="btn primary" type="submit" id="mpApply" disabled>' + esc(t('mp_apply', { n: 0 })) + '</button>' +
+        '<button class="btn" type="button" data-act="mp-dismiss">' + esc(t('mp_dismiss')) + '</button></div></form>'
+        : '<p class="muted card">' + esc(t('mp_none', { d: state.settings.adviceMinDays })) + '</p>');
+  }
+  var MD_VALS = (function () { var v = [], i; for (i = 1; i <= 90; i++) v.push(i); for (i = 95; i <= 365; i += 5) v.push(i); for (i = 370; i <= 990; i += 10) v.push(i); v.push(999); return v; })();
+  function mdCats() { return C.CATEGORIES.concat(categories().filter(function (c) { return C.CATEGORIES.indexOf(c) < 0; })); }
+  function vMinDays() {
+    return '<p><a class="back" href="#/more">‹ ' + esc(t('back')) + '</a></p><h1 tabindex="-1">' + esc(t('md_title')) + '</h1>' +
+      '<p class="muted">' + esc(t('md_intro', { d: C.MIN_DAYS_DEFAULT })) + '</p><form id="minDaysForm" class="card mdlist" novalidate>' +
+      mdCats().map(function (c, i) { return field({ name: 'md' + i, label: c, type: 'num', wheel: true, noEmpty: true, wheelVals: MD_VALS, value: C.minDaysFor(state, c) }); }).join('') +
+      '<div class="btnrow mdsave"><button class="btn primary wide" type="submit">' + esc(t('md_save')) + '</button></div></form>';
+  }
+  function mpSelected(f) { return Array.prototype.filter.call(f.querySelectorAll('input[name=mp]'), function (c) { return c.checked; }).map(function (c) { return Number(c.value); }); }
+  document.addEventListener('change', function (ev) {
+    var f = ev.target.form; if (!f || f.id !== 'minPlanForm') return;
+    if (ev.target.id === 'mpAll') f.querySelectorAll('input[name=mp]').forEach(function (c) { c.checked = ev.target.checked; });
+    else { var all = f.querySelectorAll('input[name=mp]'); f.querySelector('#mpAll').checked = Array.prototype.every.call(all, function (c) { return c.checked; }); }
+    var n = mpSelected(f).length, b = f.querySelector('#mpApply'); b.disabled = !n; b.textContent = t('mp_apply', { n: n });
+  });
+  function mpCommit(sel) { // markierte übernehmen, übrige als gesehen merken (keine automatische Meldung mehr, bis sich der Vorschlag ändert)
+    var sg = C.minSuggestions(state, today()), list = [];
+    sg.forEach(function (x, i) {
+      if (sel.indexOf(i) >= 0) list.push(x.gid ? ['group.upsert', { gid: x.gid, minStock: x.sugg }] : ['item.upsert', { iid: x.iid, minStock: x.sugg }]);
+      else if (!x.dismissed) list.push(['advice.ack', { key: x.key, value: x.sugg }]);
+    });
+    if (list.length) commit(mkMany(list), sel.length ? t('mp_applied', { n: sel.length }) : t('saved_ok'));
+  }
   function vLocations() {
     var ls = activeSorted(state.locations);
     return '<p><a class="back" href="#/more">‹ ' + esc(t('back')) + '</a></p><h1 tabindex="-1">' + esc(t('locations_title')) + '</h1>' +
@@ -1916,6 +1970,7 @@
       case 'book': bookDialog(d.iid, d.kind, d.qty ? Number(d.qty) : null); break;
       case 'care': careDialog(d.iid, d.kind); break;
       case 'adv-yes': adviceAct(Number(d.i), true); break;
+      case 'mp-dismiss': mpCommit([]); break;
       case 'suspect-fix': var si = state.items[d.iid], sp = si && C.kcalSuspect(si);
         if (sp) commit([mk('item.upsert', { iid: d.iid, kcal: null, kcal100: sp.value, kcalBasis: sp.unit, kcalSrc: t('src_manual') })], t('saved_ok')); break;
       case 'adv-no': adviceAct(Number(d.i), false); break;
@@ -1958,6 +2013,16 @@
   });
   document.addEventListener('submit', function (ev) {
     var f = ev.target;
+    if (f.id === 'minPlanForm') { ev.preventDefault(); var sel = mpSelected(f); if (sel.length) mpCommit(sel); return; }
+    if (f.id === 'minDaysForm') {
+      ev.preventDefault();
+      var map = {}, cats = mdCats();
+      cats.forEach(function (c, i) { var v = Number(String(f.elements['md' + i].value).replace(',', '.')); if (Number.isInteger(v) && v >= 1 && v <= 999 && v !== C.MIN_DAYS_DEFAULT) map[c] = v; });
+      var old = state.settings.minDays || {}, val = Object.keys(map).length ? map : null;
+      if (JSON.stringify(old && Object.keys(old).length ? old : null) === JSON.stringify(val)) { toast(t('saved_ok')); return; }
+      commit(mkMany([['settings.set', { key: 'minDays', value: val }]]), t('saved_ok'));
+      return;
+    }
     if (f.id === 'targetForm') {
       ev.preventDefault();
       var e = {}, v = optInt(f, 'targetDays', e, 1, 3650), vw = optInt(f, 'targetDaysWater', e, 1, 3650), vm = optInt(f, 'targetMonthsUse', e, 1, 120);

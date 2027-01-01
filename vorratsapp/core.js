@@ -6,7 +6,7 @@
   'use strict';
 
   var FORMAT = 'notvorrat-backup';
-  var FORMAT_VERSION = 14; // 14: Toleranz nach MHD je Artikel (graceMonths); // 13: Lebensmittelgruppe je Artikel (Ausgewogenheit); // 12: Verbrauchsgruppen (group, item.gid); // 11: Läden je Artikel/Einkaufseintrag; // 10: Buchungen stornieren (op.void); // 9: Geburtsjahr/Geschlecht/PAL je Person, Einfrieren, Gefrierort; 8: eigene Kategorien; 7: Chargen mit eigenem MHD; 6: Verbrauch pro Monat, Lernhinweise; 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle; 4: eigenes Wasser-Ziel; 5: Aufgaben je Lagerort
+  var FORMAT_VERSION = 15; // 15: Mindestbestand-Tage je Kategorie (settings.minDays); // 14: Toleranz nach MHD je Artikel (graceMonths); // 13: Lebensmittelgruppe je Artikel (Ausgewogenheit); // 12: Verbrauchsgruppen (group, item.gid); // 11: Läden je Artikel/Einkaufseintrag; // 10: Buchungen stornieren (op.void); // 9: Geburtsjahr/Geschlecht/PAL je Person, Einfrieren, Gefrierort; 8: eigene Kategorien; 7: Chargen mit eigenem MHD; 6: Verbrauch pro Monat, Lernhinweise; 2: Packungsinhalt, kcal je 100, Quelle, Strichcode, Kassenbon; 3: Austausch-/Reinigungsintervalle; 4: eigenes Wasser-Ziel; 5: Aufgaben je Lagerort
   var EPS = 1e-9;
 
   var DEFAULT_SETTINGS = {
@@ -17,8 +17,11 @@
     backupReminderDays: 14,    // Backup-Hinweis nach X Tagen ohne Export
     targetMonthsUse: null,     // Ziel Verbrauchsartikel: Vorrat für … Monate
     adviceDeviation: 25,       // Hinweis ab Abweichung in % zwischen eingestelltem und erfasstem Verbrauch
-    adviceMinDays: 30          // Mindestzeitraum in Tagen, bevor erfasster Verbrauch bewertet wird
+    adviceMinDays: 30,         // Mindestzeitraum in Tagen, bevor erfasster Verbrauch bewertet wird
+    minDays: null              // Mindestbestand-Vorschlag: Tage je Kategorie { Kategorie: Tage }; fehlend = MIN_DAYS_DEFAULT
   };
+  /* Standard 30 Tage = 3 × die 10 Tage, für die das BBK einen Vorrat empfiehlt (Ratgeber für Notfallvorsorge). */
+  var MIN_DAYS_DEFAULT = 30, MIN_DAYS_SRC = 'BBK: Vorrat für 10 Tage empfohlen; Standard hier 3 × 10 = 30 Tage';
 
   /* ---------- Hilfsfunktionen ---------- */
   function isObj(v) { return v !== null && typeof v === 'object' && !Array.isArray(v); }
@@ -98,7 +101,8 @@
     targetMonthsUse: function (v) { return v === null || (Number.isInteger(v) && v >= 1 && v <= 120); },
     adviceDeviation: function (v) { return Number.isInteger(v) && v >= 5 && v <= 500; },
     adviceMinDays: function (v) { return Number.isInteger(v) && v >= 7 && v <= 365; },
-    backupReminderDays: function (v) { return Number.isInteger(v) && v >= 1 && v <= 365; }
+    backupReminderDays: function (v) { return Number.isInteger(v) && v >= 1 && v <= 365; },
+    minDays: function (v) { return v === null || (isObj(v) && Object.keys(v).length <= 300 && Object.keys(v).every(function (k) { return k.length > 0 && k.length <= 80 && Number.isInteger(v[k]) && v[k] >= 1 && v[k] <= 999; })); }
   };
   var ENT_KEY = { person: 'pid', item: 'iid', location: 'lid', shop: 'sid', task: 'tid', category: 'cid', group: 'gid' };
 
@@ -768,6 +772,39 @@
     }
     return out;
   }
+  /* ---------- Mindestbestand-Vorschläge (nie automatisch übernommen) ----------
+     Verbrauch je Tag aus eingestelltem oder erfasstem Verbrauch.
+     Ohne MHD: Mindestbestand = Verbrauch × Tage der Kategorie (aufgerundet).
+     Mit MHD (aus den Einlagerungen): so viel, wie bis zum MHD (+ Toleranz) abzüglich Vorlauf verbraucht wird (abgerundet),
+     denn die Einkaufsliste füllt genau bis zum Mindestbestand auf. */
+  function minDaysFor(st, cat) { var m = st.settings.minDays; return m && has(m, cat) ? m[cat] : MIN_DAYS_DEFAULT; }
+  function minSuggestions(st, today) {
+    var out = [], lead = st.settings.expiryWarnDays;
+    units(st).forEach(function (un) {
+      var u = usageStats(st, un.rep.id, today), set = un.usePerMonth, perMonth = set !== null ? set : u.longPerMonth;
+      if (!perMonth || perMonth <= 0) return;
+      var perDay = perMonth / MONTH_DAYS, cat = F(un.rep, 'category', ''), days = minDaysFor(st, cat), shelf = [], sugg, mode;
+      un.members.forEach(function (m) {
+        var grace = F(m, 'graceMonths', null) || 0;
+        (m.history || []).forEach(function (o) {
+          if (o.type !== 'stock.in' || !o.data.mhd) return;
+          var d0 = new Date(o.ts), iso = d0.getFullYear() + '-' + ('0' + (d0.getMonth() + 1)).slice(-2) + '-' + ('0' + d0.getDate()).slice(-2);
+          var dd = daysBetween(iso, grace ? addMonths(o.data.mhd, grace) : o.data.mhd); if (dd > 0) shelf.push(dd);
+        });
+      });
+      var avgShelf = shelf.length ? shelf.reduce(function (a, b) { return a + b; }, 0) / shelf.length : null;
+      if (avgShelf !== null) { mode = 'mhd'; sugg = Math.max(0, Math.floor(perDay * Math.max(0, avgShelf - lead) + 1e-6)); }
+      else { mode = 'days'; sugg = Math.ceil(perDay * days - 1e-6); }
+      var cur = un.minStock === null ? 0 : un.minStock;
+      if (Math.abs(sugg - cur) < EPS) return;
+      var hi = Math.max(sugg, cur), lo = Math.min(sugg, cur), key = 'min:' + (un.group ? 'g:' + un.gid : un.rep.id);
+      var extreme = hi - lo >= 2 && (lo === 0 || hi / lo >= 2);
+      out.push({ key: key, iid: un.rep.id, gid: un.group ? un.gid : null, name: un.name, unit: un.unit, category: cat, cur: un.minStock, sugg: sugg, perMonth: perMonth,
+        src: set !== null ? 'set' : 'learned', mode: mode, days: days, shelf: avgShelf === null ? null : Math.round(avgShelf), nShelf: shelf.length, lead: lead,
+        extreme: extreme, dismissed: has(st.acks, key) && st.acks[key] === sugg });
+    });
+    return out.sort(function (a, b) { return (b.extreme - a.extreme) || (a.name < b.name ? -1 : 1); });
+  }
   /* Verbrauchsartikel: Reichweite je Artikel in Monaten (eingestellter Verbrauch pro Monat) */
   function supplies(st) {
     var target = st.settings.targetMonthsUse;
@@ -1288,7 +1325,7 @@
       hint_group: 'Z. B. „Kakaopulver“ für Kaba und ein anderes Pulver: Verbrauch, Mindestbestand und üblicher Verbrauch gelten dann für alle zusammen – auch wenn ein Produkt ersetzt wird.',
       f_minStock_group: 'Mindestbestand der Gruppe {g}', f_use_group: 'Üblicher Verbrauch der Gruppe {g}', group_info: 'Gruppe „{g}“: {n} Produkte, zusammen {q}', group_mixed: 'Achtung: Die Produkte der Gruppe haben unterschiedliche Einheiten – Summen sind dann nur bedingt aussagekräftig.',
       group_pick_title: 'Welches Produkt?', next_step: 'Weiter', group_pick: 'Gekauft wurde', group_products: 'Produkte', f_shops: 'Laden (wo kaufen?)', shops_label: 'Läden', f_shop_new: 'Anderer Laden (nur einmal eintippen)', hint_shop_new: 'Steht danach immer oben zur Auswahl. Mehrere mit Komma trennen.',
-      shop_filter: 'Laden', shop_all: 'Alle Läden', shop_none: 'Ohne Laden', shop_count: '{n} ({c})', void_btn: 'Löschen', void_title: 'Buchung löschen', void_confirm: '„{b}“ vom {d} löschen?', void_effect: 'Bestand und Verbrauch werden ohne diese Buchung neu berechnet.', void_ok: 'Buchung gelöscht.', take_next: 'Entnehmen & nächster', book_next: 'Einlagern & nächster', take_title: 'Verbrauch buchen', take_unknown: 'Kein Artikel mit Strichcode {c} im Bestand.', take_empty: '{n} ist nicht mehr im Bestand.', take_store_instead: 'Stattdessen einlagern', scan_title: 'Strichcode scannen', scan_starting: 'Kamera wird gestartet …', scan_hint: 'Strichcode waagerecht ins Bild halten.', scan_hint_slow: 'Noch nichts erkannt: Abstand ca. 20 cm, gutes Licht, Code ruhig halten. Sonst „Foto aufnehmen“ oder Nummer eintippen.',
+      shop_filter: 'Laden', shop_all: 'Alle Läden', shop_none: 'Ohne Laden', shop_count: '{n} ({c})', void_btn: 'Löschen', void_title: 'Buchung löschen', void_confirm: '„{b}“ vom {d} löschen?', void_effect: 'Bestand und Verbrauch werden ohne diese Buchung neu berechnet.', void_ok: 'Buchung gelöscht.', take_next: 'Entnehmen & nächster', book_next: 'Einlagern & nächster', take_title: 'Verbrauch buchen', take_unknown: 'Kein Artikel mit Strichcode {c} im Bestand.', take_empty: '{n} ist nicht mehr im Bestand.', take_store_instead: 'Stattdessen einlagern', scan_title: 'Strichcode scannen', scan_starting: 'Kamera wird gestartet …', scan_hint: 'Strichcode waagerecht ins Bild halten.', mp_title: 'Mindestbestand anpassen', mp_intro: 'Vorschläge aus deinem Verbrauch. Ohne MHD: Verbrauch × Tage der Kategorie. Mit MHD: so viel, wie bis zum MHD verbraucht wird.', mp_days_link: 'Tage je Kategorie einstellen', mp_none: 'Keine Änderung vorgeschlagen. Artikel ohne üblichen oder erfassten Verbrauch (mind. 2 Entnahmen über {d} Tage) fehlen hier.', mp_all: 'Alle auswählen', mp_apply: 'Markierte übernehmen ({n})', mp_dismiss: 'Alle verwerfen', mp_row: 'Mindestbestand {a} → {b} {u}', mp_basis_days: '{r}/Monat ({s}) × {d} Tage ({c})', mp_basis_mhd: '{r}/Monat ({s}), haltbar Ø {h} Tage (aus {n} {e}) − {l} Tage Vorlauf', mp_src_set: 'eingestellt', mp_src_learned: 'erfasst', mp_extreme: 'starke Abweichung', mp_applied: '{n} übernommen', mp_card: 'Mindestbestand: {n} Vorschläge mit starker Abweichung', mp_card_btn: 'Ansehen', mp_check: 'Mindestbestand prüfen', md_title: 'Mindestbestand: Tage je Kategorie', md_intro: 'Für Artikel ohne MHD: Vorrat für so viele Tage. Standard {d} Tage = 3 × die 10 Tage, die das BBK empfiehlt. Artikel mit MHD richten sich nach der Haltbarkeit.', md_save: 'Speichern', md_days: 'Tage', none_short: 'keiner', scan_hint_slow: 'Noch nichts erkannt: Abstand ca. 20 cm, gutes Licht, Code ruhig halten. Sonst „Foto aufnehmen“ oder Nummer eintippen.',
       scan_nocam: 'Kamera nicht verfügbar. Foto aufnehmen oder Nummer eingeben.', scan_photo: 'Foto aufnehmen', scan_photo_running: 'Foto wird ausgewertet …',
       scan_photo_fail: 'Kein Strichcode erkannt. Näher heran, scharf und waagerecht fotografieren oder Nummer eingeben.', scan_manual: 'Nummer eingeben',
       lookup_running: 'Produkt wird gesucht …', lookup_local: 'Daten aus einem früheren Artikel übernommen.', lookup_off: 'Daten von {db} – bitte prüfen.',
@@ -1318,7 +1355,7 @@
     kcalPerUnit: kcalPerUnit, kcalExplain: kcalExplain, kcalSuspect: kcalSuspect, contentOf: contentOf, literPerUnit: literPerUnit, blsShortName: blsShortName, CATEGORIES: CATEGORIES, blsCategory: blsCategory, searchBls: searchBls, fold: fold, parseQuantity: parseQuantity,
     parseOffProduct: parseOffProduct, parseProductFront: parseProductFront, findQuantity: findQuantity, parseProductBack: parseProductBack, guessCategory: guessCategory, parseNutritionKcal: parseNutritionKcal, parseReceipt: parseReceipt, matchReceiptLine: matchReceiptLine, receiptKey: receiptKey,
     itemStatus: itemStatus, warnings: warnings, careStatus: careStatus, addMonths: addMonths, usageStats: usageStats, kcalUsage: kcalUsage, monthly: monthly, seasonFactors: seasonFactors, itemSeason: itemSeason, windowFactor: windowFactor,
-    seasonalDays: seasonalDays, foodGroupOf: foodGroupOf, balance: balance, FG_KEYS: FG_KEYS, BBK_SRC: BBK_SRC, units: units, groupOfItem: groupOfItem, groupMembers: groupMembers, allShops: allShops, eatPlan: eatPlan, personKcal: personKcal, itemLids: itemLids, personAge: personAge, DGE_SRC: DGE_SRC, freezeSuggest: freezeSuggest, advice: advice, supplies: supplies, MONTH_DAYS: MONTH_DAYS, taskList: taskList, kcalRelevant: kcalRelevant, literRelevant: literRelevant, reach: reach, floor1: floor1, shoppingList: shoppingList,
+    seasonalDays: seasonalDays, foodGroupOf: foodGroupOf, balance: balance, FG_KEYS: FG_KEYS, BBK_SRC: BBK_SRC, units: units, groupOfItem: groupOfItem, groupMembers: groupMembers, allShops: allShops, eatPlan: eatPlan, personKcal: personKcal, itemLids: itemLids, personAge: personAge, DGE_SRC: DGE_SRC, freezeSuggest: freezeSuggest, advice: advice, minSuggestions: minSuggestions, minDaysFor: minDaysFor, MIN_DAYS_DEFAULT: MIN_DAYS_DEFAULT, MIN_DAYS_SRC: MIN_DAYS_SRC, supplies: supplies, MONTH_DAYS: MONTH_DAYS, taskList: taskList, kcalRelevant: kcalRelevant, literRelevant: literRelevant, reach: reach, floor1: floor1, shoppingList: shoppingList,
     buildBackup: buildBackup, parseBackup: parseBackup, planImport: planImport, checksum: checksum, canonical: canonical,
     daysBetween: daysBetween, parseNumber: parseNumber, isDate: isDate, TEXT: TEXT, t: t
   };

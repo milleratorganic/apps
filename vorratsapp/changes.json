@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.17.0",
+  "date": "2027-01-01",
+  "changes": [
+   "Mindestbestand-Vorschläge aus dem Verbrauch: Liste mit Häkchen, einzeln oder alle übernehmen. Bei starker Abweichung meldet sich die Übersicht von selbst, sonst „Mindestbestand prüfen“ unter Einkauf oder Mehr.",
+   "Tage je Kategorie mit Drehrädern (bis 999), Standard 30 Tage = 3 × BBK-Empfehlung. Artikel mit MHD: so viel, wie bis zum MHD verbraucht wird."
+  ]
+ },
+ {
   "version": "0.16.6",
   "date": "2027-01-01",
   "changes": [

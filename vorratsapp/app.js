@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.17.0';
+  var APP_VERSION = '0.17.1';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -743,7 +743,7 @@
   }
 
   function vShop() {
-    var l = C.shoppingList(state), sel = ui.shop === undefined ? (meta.shopFilter || '') : ui.shop; ui.shop = sel;
+    var l = C.shoppingList(state, today()), sel = ui.shop === undefined ? (meta.shopFilter || '') : ui.shop; ui.shop = sel;
     var shops = shopsByUse(), has = function (x) { return sel === '' ? true : sel === '-' ? !x.shops.length : x.shops.some(function (n) { return n.toLowerCase() === sel.toLowerCase(); }); };
     var cnt = function (pred) { return l.auto.filter(pred).length + l.manual.filter(function (m) { return !m.done && pred(m); }).length; };
     if (sel && sel !== '-' && !shops.some(function (n) { return n.toLowerCase() === sel.toLowerCase(); })) { sel = ''; ui.shop = ''; }
@@ -757,6 +757,7 @@
         }).join('') + '</select></div>' : '') +
       '<section class="card"><h2>' + esc(t('shop_auto')) + '</h2>' + (l.auto.length ? '<ul class="list">' + l.auto.map(function (a) {
         return '<li class="row"><span class="grow"><strong>' + esc(a.name) + '</strong><br><span class="muted">' + esc(t(a.reason === 'target' ? 'shop_need_target' : 'shop_need', { q: num(a.qty) + ' ' + a.unit, m: state.settings.targetMonthsUse }) + (a.members ? '' : tag(a))) + '</span>' +
+          (a.mhd ? '<br><span class="small">' + esc(t('shop_mhd', { a: fmtDate(a.mhd.min), b: fmtDate(a.mhd.ideal) })) + '</span>' : '') +
           (a.members ? '<br><span class="muted small">' + esc(a.members.filter(has).map(function (m) { return m.name + (sel === '' && m.shops.length ? ' (' + m.shops.join(', ') + ')' : ''); }).join(' · ')) + '</span>' : '') + '</span>' +
           '<button class="btn small" data-act="' + (a.gid ? 'group-in' : 'book') + '" data-kind="in" data-iid="' + esc(a.iid) + '" data-gid="' + esc(a.gid || '') + '" data-qty="' + a.qty + '" aria-label="' + esc(t('shop_book') + ': ' + a.name) + '">' + esc(t('shop_book')) + '</button></li>';
       }).join('') + '</ul>' : '<p class="muted">' + esc(t('shop_empty')) + '</p>') + '</section>' +

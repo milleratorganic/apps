@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.17.1",
+  "date": "2027-01-01",
+  "changes": [
+   "Einkaufsliste: MHD mind. und ideal je Artikel, berechnet aus heutigem Bestand und Verbrauch."
+  ]
+ },
+ {
   "version": "0.17.0",
   "date": "2027-01-01",
   "changes": [

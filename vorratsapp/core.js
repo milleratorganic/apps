@@ -818,13 +818,31 @@
   function floor1(x) { return Math.floor(x * 10 + 1e-6) / 10; }
 
   /* ---------- Einkaufsliste ---------- */
-  function shoppingList(st) {
+  function addDays(iso, n) { var p = iso.split('-').map(Number), d = new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)); return d.toISOString().slice(0, 10); }
+  /* MHD beim Einkauf (nur Artikel mit MHD und bekanntem Verbrauch): die neue Ware wird nach dem vorhandenen, noch haltbaren Bestand verbraucht.
+     mind. = heute + (Bestand + Einkaufsmenge) / Verbrauch je Tag; ideal = mind. + Vorlauf (Warnschwelle), dann kommt keine Verbrauchs-Erinnerung.
+     Toleranz nach MHD wird abgezogen (das aufgedruckte MHD darf um die Toleranz früher liegen). */
+  function buyMhd(st, un, qty, today) {
+    if (!today) return null;
+    var withMhd = un.members.some(function (m) { return (m.history || []).some(function (o) { return o.type === 'stock.in' && o.data.mhd; }); });
+    if (!withMhd) return null;
+    var u = usageStats(st, un.rep.id, today), perMonth = un.usePerMonth !== null ? un.usePerMonth : u.longPerMonth;
+    if (!perMonth || perMonth <= 0) return null;
+    var stock = 0; (un.batches || []).forEach(function (bt) { var ub = bt.useBy || bt.effMhd; if (bt.qty > EPS && (!ub || ub >= today)) stock += bt.qty; });
+    var days = Math.ceil((stock + qty) / (perMonth / MONTH_DAYS) - 1e-6), grace = F(un.rep, 'graceMonths', null) || 0, lead = st.settings.expiryWarnDays;
+    var mn = addDays(today, days), id = addDays(today, days + lead);
+    if (grace) { mn = addMonths(mn, -grace); id = addMonths(id, -grace); }
+    if (mn < today) mn = today;
+    return { min: mn, ideal: id < mn ? mn : id, days: days, lead: lead, perMonth: perMonth, stock: round9(stock) };
+  }
+  function shoppingList(st, today) {
     var target = st.settings.targetMonthsUse;
     var auto = units(st).map(function (un) {
       var m = un.minStock, u = un.usePerMonth;
       var a = m !== null && m > 0 && un.qty < m - EPS ? round9(m - un.qty) : 0;
       var b = target !== null && u !== null && un.qty < target * u - EPS ? round9(target * u - un.qty) : 0;
-      return { auto: true, iid: un.rep.id, gid: un.group ? un.gid : null, name: un.name, qty: Math.max(a, b), unit: un.unit, reason: b > a ? 'target' : 'min', shops: un.shops,
+      var q = Math.max(a, b);
+      return { auto: true, iid: un.rep.id, gid: un.group ? un.gid : null, name: un.name, qty: q, unit: un.unit, reason: b > a ? 'target' : 'min', shops: un.shops, mhd: q > 0 ? buyMhd(st, un, q, today) : null,
         members: un.group ? un.members.map(function (x) { return { iid: x.id, name: F(x, 'name', ''), shops: F(x, 'shops', null) || [] }; }) : null };
     }).filter(function (x) { return x.qty > 0; }).sort(function (a, b) { return a.name < b.name ? -1 : 1; });
     var manual = active(st.shop).map(function (e) {
@@ -1325,7 +1343,7 @@
       hint_group: 'Z. B. „Kakaopulver“ für Kaba und ein anderes Pulver: Verbrauch, Mindestbestand und üblicher Verbrauch gelten dann für alle zusammen – auch wenn ein Produkt ersetzt wird.',
       f_minStock_group: 'Mindestbestand der Gruppe {g}', f_use_group: 'Üblicher Verbrauch der Gruppe {g}', group_info: 'Gruppe „{g}“: {n} Produkte, zusammen {q}', group_mixed: 'Achtung: Die Produkte der Gruppe haben unterschiedliche Einheiten – Summen sind dann nur bedingt aussagekräftig.',
       group_pick_title: 'Welches Produkt?', next_step: 'Weiter', group_pick: 'Gekauft wurde', group_products: 'Produkte', f_shops: 'Laden (wo kaufen?)', shops_label: 'Läden', f_shop_new: 'Anderer Laden (nur einmal eintippen)', hint_shop_new: 'Steht danach immer oben zur Auswahl. Mehrere mit Komma trennen.',
-      shop_filter: 'Laden', shop_all: 'Alle Läden', shop_none: 'Ohne Laden', shop_count: '{n} ({c})', void_btn: 'Löschen', void_title: 'Buchung löschen', void_confirm: '„{b}“ vom {d} löschen?', void_effect: 'Bestand und Verbrauch werden ohne diese Buchung neu berechnet.', void_ok: 'Buchung gelöscht.', take_next: 'Entnehmen & nächster', book_next: 'Einlagern & nächster', take_title: 'Verbrauch buchen', take_unknown: 'Kein Artikel mit Strichcode {c} im Bestand.', take_empty: '{n} ist nicht mehr im Bestand.', take_store_instead: 'Stattdessen einlagern', scan_title: 'Strichcode scannen', scan_starting: 'Kamera wird gestartet …', scan_hint: 'Strichcode waagerecht ins Bild halten.', mp_title: 'Mindestbestand anpassen', mp_intro: 'Vorschläge aus deinem Verbrauch. Ohne MHD: Verbrauch × Tage der Kategorie. Mit MHD: so viel, wie bis zum MHD verbraucht wird.', mp_days_link: 'Tage je Kategorie einstellen', mp_none: 'Keine Änderung vorgeschlagen. Artikel ohne üblichen oder erfassten Verbrauch (mind. 2 Entnahmen über {d} Tage) fehlen hier.', mp_all: 'Alle auswählen', mp_apply: 'Markierte übernehmen ({n})', mp_dismiss: 'Alle verwerfen', mp_row: 'Mindestbestand {a} → {b} {u}', mp_basis_days: '{r}/Monat ({s}) × {d} Tage ({c})', mp_basis_mhd: '{r}/Monat ({s}), haltbar Ø {h} Tage (aus {n} {e}) − {l} Tage Vorlauf', mp_src_set: 'eingestellt', mp_src_learned: 'erfasst', mp_extreme: 'starke Abweichung', mp_applied: '{n} übernommen', mp_card: 'Mindestbestand: {n} Vorschläge mit starker Abweichung', mp_card_btn: 'Ansehen', mp_check: 'Mindestbestand prüfen', md_title: 'Mindestbestand: Tage je Kategorie', md_intro: 'Für Artikel ohne MHD: Vorrat für so viele Tage. Standard {d} Tage = 3 × die 10 Tage, die das BBK empfiehlt. Artikel mit MHD richten sich nach der Haltbarkeit.', md_save: 'Speichern', md_days: 'Tage', none_short: 'keiner', scan_hint_slow: 'Noch nichts erkannt: Abstand ca. 20 cm, gutes Licht, Code ruhig halten. Sonst „Foto aufnehmen“ oder Nummer eintippen.',
+      shop_filter: 'Laden', shop_all: 'Alle Läden', shop_none: 'Ohne Laden', shop_count: '{n} ({c})', void_btn: 'Löschen', void_title: 'Buchung löschen', void_confirm: '„{b}“ vom {d} löschen?', void_effect: 'Bestand und Verbrauch werden ohne diese Buchung neu berechnet.', void_ok: 'Buchung gelöscht.', take_next: 'Entnehmen & nächster', book_next: 'Einlagern & nächster', take_title: 'Verbrauch buchen', take_unknown: 'Kein Artikel mit Strichcode {c} im Bestand.', take_empty: '{n} ist nicht mehr im Bestand.', take_store_instead: 'Stattdessen einlagern', scan_title: 'Strichcode scannen', scan_starting: 'Kamera wird gestartet …', scan_hint: 'Strichcode waagerecht ins Bild halten.', shop_mhd: 'MHD mind. {a} · ideal ab {b}', mp_title: 'Mindestbestand anpassen', mp_intro: 'Vorschläge aus deinem Verbrauch. Ohne MHD: Verbrauch × Tage der Kategorie. Mit MHD: so viel, wie bis zum MHD verbraucht wird.', mp_days_link: 'Tage je Kategorie einstellen', mp_none: 'Keine Änderung vorgeschlagen. Artikel ohne üblichen oder erfassten Verbrauch (mind. 2 Entnahmen über {d} Tage) fehlen hier.', mp_all: 'Alle auswählen', mp_apply: 'Markierte übernehmen ({n})', mp_dismiss: 'Alle verwerfen', mp_row: 'Mindestbestand {a} → {b} {u}', mp_basis_days: '{r}/Monat ({s}) × {d} Tage ({c})', mp_basis_mhd: '{r}/Monat ({s}), haltbar Ø {h} Tage (aus {n} {e}) − {l} Tage Vorlauf', mp_src_set: 'eingestellt', mp_src_learned: 'erfasst', mp_extreme: 'starke Abweichung', mp_applied: '{n} übernommen', mp_card: 'Mindestbestand: {n} Vorschläge mit starker Abweichung', mp_card_btn: 'Ansehen', mp_check: 'Mindestbestand prüfen', md_title: 'Mindestbestand: Tage je Kategorie', md_intro: 'Für Artikel ohne MHD: Vorrat für so viele Tage. Standard {d} Tage = 3 × die 10 Tage, die das BBK empfiehlt. Artikel mit MHD richten sich nach der Haltbarkeit.', md_save: 'Speichern', md_days: 'Tage', none_short: 'keiner', scan_hint_slow: 'Noch nichts erkannt: Abstand ca. 20 cm, gutes Licht, Code ruhig halten. Sonst „Foto aufnehmen“ oder Nummer eintippen.',
       scan_nocam: 'Kamera nicht verfügbar. Foto aufnehmen oder Nummer eingeben.', scan_photo: 'Foto aufnehmen', scan_photo_running: 'Foto wird ausgewertet …',
       scan_photo_fail: 'Kein Strichcode erkannt. Näher heran, scharf und waagerecht fotografieren oder Nummer eingeben.', scan_manual: 'Nummer eingeben',
       lookup_running: 'Produkt wird gesucht …', lookup_local: 'Daten aus einem früheren Artikel übernommen.', lookup_off: 'Daten von {db} – bitte prüfen.',

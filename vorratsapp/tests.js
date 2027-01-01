@@ -652,6 +652,17 @@
     eq(Core.minSuggestions(st3, '2026-06-01')[0].dismissed, true);
   });
 
+  test('E1 Einkaufsliste: MHD mind./ideal aus Bestand und Verbrauch', function () {
+    var st = Core.computeState([op('item.upsert', { iid: 'r', name: 'Ravioli', usePerMonth: 30.4375, minStock: 10 }),
+      op('stock.in', { iid: 'r', qty: 4, mhd: '2027-06-01' }), op('stock.in', { iid: 'r', qty: 1, mhd: '2026-01-01' }),
+      op('item.upsert', { iid: 'w', name: 'Seife', usePerMonth: 1, minStock: 2 })]);
+    var l = Core.shoppingList(st, '2027-01-01').auto, by = {}; l.forEach(function (x) { by[x.iid] = x; });
+    eq(by.r.qty, 5); // 10 − 5 (inkl. abgelaufener Packung im Bestand)
+    eq(by.r.mhd.stock, 4); eq(by.r.mhd.days, 9); eq(by.r.mhd.min, '2027-01-10'); eq(by.r.mhd.ideal, '2027-02-09'); // 1/Tag: 4 + 5 = 9 Tage, + 30 Tage Vorlauf
+    eq(by.w.mhd, null); // ohne MHD keine Angabe
+    eq(Core.shoppingList(st).auto[0].mhd, null);
+  });
+
   test('G1 Toleranz nach MHD (graceMonths)', function () {
     var st = Core.computeState([op('person.upsert', { pid: 'p', name: 'A', kcal: 2000, liter: 2 }),
       op('item.upsert', { iid: 'k', name: 'Kaba', kcal: 1000, graceMonths: 24 }), op('stock.in', { iid: 'k', qty: 2, mhd: '2026-06-30' })]);

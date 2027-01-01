@@ -619,6 +619,9 @@
     eq(Core.foodGroupOf(I({ name: 'Mais', category: 'Konserven & Eingelegtes' })).group, 'veg');
     eq(Core.foodGroupOf(I({ name: 'Thunfisch in Öl', category: 'Konserven & Eingelegtes' })).group, 'protein');
     eq(Core.foodGroupOf(I({ name: 'Ravioli', category: 'Fertiggerichte, Suppen & Saucen' })).group, 'other');
+    eq(Core.foodGroupOf(I({ name: 'Voelkel Birnensaft', category: 'Getränke', kcalSrc: 'BLS 4.0: Apfelsaft (F110600)' })).group, 'other'); // Saft = Getränk (BBK)
+    eq(Core.foodGroupOf(I({ name: 'Orangennektar', category: 'Getränke' })).group, 'other');
+    eq(Core.foodGroupOf(I({ name: 'Birnen in Saft', category: 'Konserven & Eingelegtes' })).group, 'fruit');
     eq(Core.foodGroupOf(I({ name: 'Ravioli', foodGroup: 'grain' })).auto, false);
     var st = Core.computeState([op('person.upsert', { pid: 'p', name: 'A', kcal: 2200, liter: 2 }), op('settings.set', { key: 'targetDays', value: 10 }),
       op('item.upsert', { iid: 'a', name: 'Reis', category: 'Getreide, Mehl & Reis', content: 1, contentUnit: 'kg', kcal100: 350, kcalBasis: 'g' }), op('stock.in', { iid: 'a', qty: 3.5 }),

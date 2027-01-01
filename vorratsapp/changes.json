@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.16.4",
+  "date": "2027-01-01",
+  "changes": [
+   "Säfte, Nektare, Schorlen und Smoothies zählen nicht mehr als Obst/Gemüse (BBK: Getränke). Obst in Saft bleibt Obst."
+  ]
+ },
+ {
   "version": "0.16.3",
   "date": "2027-01-01",
   "changes": [

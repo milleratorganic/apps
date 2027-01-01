@@ -527,9 +527,12 @@
   ];
   var FG_CAT = { 'Getreide, Mehl & Reis': 'grain', 'Brot & Backwaren': 'grain', 'Kartoffeln, Pilze & Stärke': 'grain', 'Teigwaren & Eier': 'grain', 'Gemüse': 'veg',
     'Hülsenfrüchte, Nüsse & Samen': 'veg', 'Obst': 'fruit', 'Milch & Käse': 'dairy', 'Fleisch': 'protein', 'Wurst & Fleischwaren': 'protein', 'Fisch': 'protein', 'Fette & Öle': 'fat' };
+  var FG_DRINK = /(saft|säfte|nektar|schorle|smoothie)(\b|[^a-zäöüß])/i, FG_NODRINK = /(eigenen saft|dicksaft|saftschinken|saftkorn|nektarine|nektarhonig|im saft|in saft)/i;
   function foodGroupOf(it) { // { group, auto } – eigener Wert vor BLS-Code vor Name vor Kategorie
     var own = F(it, 'foodGroup', null); if (own) return { group: own, auto: false };
     var name = F(it, 'name', ''), src = F(it, 'kcalSrc', '') || '', m = src.match(/\(([A-Z])\d{6}\)/);
+    // Säfte, Nektare, Schorlen, Smoothies zählen laut BBK-Checkliste zu den Getränken, nicht zu Obst/Gemüse
+    if (FG_DRINK.test(name) && !FG_NODRINK.test(name)) return { group: 'other', auto: true };
     if (m) {
       var c = m[1];
       if (c === 'E') return { group: /\bei/i.test(src) && !/teigwar|nudel/i.test(src) ? 'protein' : 'grain', auto: true };

@@ -1,4 +1,4 @@
-# Vorratsfuchs – PWA-Prototyp (v0.15.1)
+# Vorratsfuchs – PWA-Prototyp (v0.15.2)
 
 ## Öffnen
 https://milleratorganic.github.io/apps/vorratsapp/

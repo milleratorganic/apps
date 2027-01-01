@@ -339,7 +339,7 @@
   var DRINK_CATEGORIES = ['Trinkwasser', 'Getränke'];
   function isDrink(it) { return DRINK_CATEGORIES.indexOf(F(it, 'category', '')) >= 0; }
   // Kategorien ohne Kalorienbezug für Menschen: kcal wird dort nicht abgefragt und zählt nicht
-  var NO_KCAL_CATEGORIES = ['Trinkwasser', 'Tiernahrung', 'Hygiene', 'Medizin & Erste Hilfe', 'Energie & Licht', 'Werkzeug & Sonstiges'];
+  var NO_KCAL_CATEGORIES = ['Trinkwasser', 'Kaffee & Tee', 'Tiernahrung', 'Hygiene', 'Medizin & Erste Hilfe', 'Energie & Licht', 'Werkzeug & Sonstiges'];
   function kcalRelevant(category) { return NO_KCAL_CATEGORIES.indexOf(category || '') < 0; }
   function literRelevant(category) { return !category || DRINK_CATEGORIES.indexOf(category) >= 0; }
 
@@ -794,7 +794,7 @@
   }
 
   /* ---------- Kategorien und BLS ---------- */
-  var CATEGORIES = ['Trinkwasser', 'Getränke', 'Getreide, Mehl & Reis', 'Teigwaren & Eier', 'Brot & Backwaren', 'Kartoffeln, Pilze & Stärke',
+  var CATEGORIES = ['Trinkwasser', 'Getränke', 'Kaffee & Tee', 'Getreide, Mehl & Reis', 'Teigwaren & Eier', 'Brot & Backwaren', 'Kartoffeln, Pilze & Stärke',
     'Hülsenfrüchte, Nüsse & Samen', 'Gemüse', 'Obst', 'Milch & Käse', 'Fleisch', 'Wurst & Fleischwaren', 'Fisch', 'Fette & Öle',
     'Zucker, Honig & Süßwaren', 'Würzmittel, Salz & Backzutaten', 'Fertiggerichte, Suppen & Saucen', 'Konserven & Eingelegtes', 'Alkoholische Getränke',
     'Babynahrung', 'Tiernahrung', 'Hygiene', 'Medizin & Erste Hilfe', 'Energie & Licht', 'Werkzeug & Sonstiges'];
@@ -805,6 +805,7 @@
     X: 'Fertiggerichte, Suppen & Saucen', Y: 'Fertiggerichte, Suppen & Saucen' };
   function blsCategory(code, name) {
     if (code[0] === 'N' && /wasser/i.test(name) && !/(tonic|zucker|gesüßt|aroma)/i.test(name)) return 'Trinkwasser';
+    if (code[0] === 'N' && /(kaffee|espresso|tee\b|zichorie)/i.test(name) && !/eistee/i.test(name)) return 'Kaffee & Tee';
     if (/(konserve|gesäuert|eingelegt|milchsauer fermentiert)/i.test(name)) return 'Konserven & Eingelegtes'; // Dose oder Glas
     return BLS_GROUPS[code[0]] || '';
   }
@@ -812,7 +813,7 @@
   function fold(s) {
     return String(s || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, ' ').trim();
   }
-  var BLS_SYN = { kaba: ['getraenkepulver'], nesquik: ['getraenkepulver'], kakao: ['kakaopulver', 'getraenkepulver'], nudeln: ['teigwaren'], pasta: ['teigwaren'], spaghetti: ['teigwaren'], dosenbrot: ['konserve'], konserve: ['konserve'], wasser: ['mineralwasser', 'trinkwasser'] };
+  var BLS_SYN = { malzkaffee: ['kaffeeersatzpulver'], caro: ['kaffeeersatzpulver'], getreidekaffee: ['kaffeeersatzpulver'], kaba: ['getraenkepulver'], nesquik: ['getraenkepulver'], kakao: ['kakaopulver', 'getraenkepulver'], nudeln: ['teigwaren'], pasta: ['teigwaren'], spaghetti: ['teigwaren'], dosenbrot: ['konserve'], konserve: ['konserve'], wasser: ['mineralwasser', 'trinkwasser'] };
   var PREPARED = /\b(gebraten|gekocht|frittiert|gebacken|geduenstet|gegrillt|pochiert|zubereitet|gedaempft|geschmort)\b/;
   function tokenHit(words, tok) {
     var best = 0;
@@ -938,6 +939,9 @@
     ['Medizin & Erste Hilfe', /(arzneimittel|packungsbeilage|wirkstoff|tabletten|kapseln|pflaster|verband|apotheke|schmerz)/i],
     ['Energie & Licht', /(batterie|baterij|akku|alkaline|mignon|\bmicro\b|\bmonozelle|\bbabyzelle|\bmah\b|\blr\s?6\b|\blr\s?03\b|\bkerze|teelicht|leuchtmittel|taschenlampe)/i],
     ['Hygiene', /(\baqua\b|\bparfum\b|ingredients|handcreme|hautcreme|duschgel|shampoo|spülung|seife|zahnpasta|zahncreme|deodorant|\bdeo\b|bodylotion|toilettenpapier|taschentücher|rasier|binden|tampons|windeln|kosmetik|kondom|feuchttücher|wattepads|wattestäbchen|zahnbürste|zahnseide|slipeinlage|menstruation)/i],
+    // Kaffee, Tee und Kaffeeersatz (Malzkaffee, Caro, Zichorie): fast ohne Kalorien, zählen weder für kcal noch Trinkwasser
+    ['Getränke', /eistee/i],
+    ['Kaffee & Tee', /(kaffee|espresso|cappuccino|caro\b|zichorie|tee\b|teebeutel|rooibos|\bmate\b)/i],
     ['Getränke', /(fruchtsaft|direktsaft|nektar|limonade|erfrischungsgetränk|\bsaft\b|eistee)/i],
     ['Milch & Käse', /(\bh-?milch|haltbare (voll)?milch|\bmilch\b|milchpulver|kondensmilch|(hafer|soja|mandel|reis|dinkel|erbsen)-?(milch|drink))/i],
     ['Konserven & Eingelegtes', /(konserve|\bdose\b|\bdosen|abtropfgewicht|eingelegt|essiggurke|gewürzgurke|gurken|peperoni|pfefferoni|sauerkraut|rote bete|\bin lake\b|aufguss|süß-?sauer|sauer eingelegt)/i],

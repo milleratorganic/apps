@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.15.2",
+  "date": "2027-01-01",
+  "changes": [
+   "Neue Kategorie „Kaffee & Tee“ (auch Malzkaffee, Caro, Kaffeeersatz). Zählt nicht für Kalorien und Trinkwasser."
+  ]
+ },
+ {
   "version": "0.15.1",
   "date": "2026-12-31",
   "changes": [

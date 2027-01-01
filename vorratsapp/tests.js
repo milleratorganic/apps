@@ -486,7 +486,11 @@
     ['Malzkaffee', 'Caro Malzkaffee', 'Kaffee gemahlen', 'Espresso Bohnen', 'Pfefferminztee', 'Schwarzer Tee'].forEach(function (n) { eq(Core.guessCategory('', n, BLS.items), 'Kaffee & Tee', n); });
     eq(Core.guessCategory('', 'Eistee Pfirsich', BLS.items), 'Getränke');
     ['Süßstoff', 'Stevia', 'Erythrit', 'Birkenzucker', 'Agavendicksaft'].forEach(function (n) { eq(Core.guessCategory('', n, BLS.items), 'Zucker, Honig & Süßwaren', n); });
-    ['Protein Cookie Dough', 'Whey Protein Vanille', 'Proteinriegel', 'Protein Pudding'].forEach(function (n) { eq(Core.guessCategory('', n, BLS.items), 'Protein- & Sportnahrung', n); }); ok(!Core.kcalRelevant('Kaffee & Tee')); ok(!Core.literRelevant('Kaffee & Tee'));
+    ['Protein Cookie Dough', 'Whey Protein Vanille', 'Proteinriegel', 'Protein Pudding'].forEach(function (n) { eq(Core.guessCategory('', n, BLS.items), 'Protein- & Sportnahrung', n); }); ok(Core.kcalRelevant('Kaffee & Tee')); ok(!Core.literRelevant('Kaffee & Tee'));
+    var stK = Core.computeState([op('person.upsert', { pid: 'p', name: 'A', kcal: 2000, liter: 2 }),
+      op('item.upsert', { iid: 'm', name: 'Malzkaffee', category: 'Kaffee & Tee', content: 200, contentUnit: 'g', kcal100: 362, kcalBasis: 'g' }), op('stock.in', { iid: 'm', qty: 1 }),
+      op('item.upsert', { iid: 'k', name: 'Kaffee gemahlen', category: 'Kaffee & Tee' }), op('stock.in', { iid: 'k', qty: 2 })]);
+    var rK = Core.reach(stK, '2027-01-01').kcal; eq(rK.supply, 724); deepEq(rK.unrated, []); // Malzkaffee zählt, Kaffee ohne Angabe wird still übergangen
     eq(Core.guessCategory('', 'Tomatensoße, Bolognese mit Linsen', BLS.items), 'Fertiggerichte, Suppen & Saucen');
     eq(Core.parseProductBack('Verwenden vor/\n09/2031 Mm', '2026-12-21').mhd, '2031-09-30');
     eq(Core.parseProductBack('Mindestens haltbar bis Ende: 02.2028', '2026-12-21').mhd, '2028-02-29');

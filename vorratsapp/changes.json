@@ -1,5 +1,13 @@
 [
  {
+  "version": "0.15.4",
+  "date": "2027-01-01",
+  "changes": [
+   "Kaffee & Tee: Kalorien zählen, wenn angegeben (z. B. Malzkaffee, Instantpulver); ohne Angabe wird der Artikel still übergangen.",
+   "Vorschläge bei „Malzkaffee“/„Caro“: Kaffeeersatzpulver und Getränkepulver malzhaltig."
+  ]
+ },
+ {
   "version": "0.15.3",
   "date": "2027-01-01",
   "changes": [

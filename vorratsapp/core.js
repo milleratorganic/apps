@@ -339,7 +339,9 @@
   var DRINK_CATEGORIES = ['Trinkwasser', 'Getränke'];
   function isDrink(it) { return DRINK_CATEGORIES.indexOf(F(it, 'category', '')) >= 0; }
   // Kategorien ohne Kalorienbezug für Menschen: kcal wird dort nicht abgefragt und zählt nicht
-  var NO_KCAL_CATEGORIES = ['Trinkwasser', 'Kaffee & Tee', 'Tiernahrung', 'Hygiene', 'Medizin & Erste Hilfe', 'Energie & Licht', 'Werkzeug & Sonstiges'];
+  var NO_KCAL_CATEGORIES = ['Trinkwasser', 'Tiernahrung', 'Hygiene', 'Medizin & Erste Hilfe', 'Energie & Licht', 'Werkzeug & Sonstiges'];
+  // Kaffee & Tee: zählt nur, wenn kcal angegeben sind (z. B. Malzkaffee, Instantpulver); sonst still übergehen, nicht als „ohne Angabe“ melden
+  var OPTIONAL_KCAL = ['Kaffee & Tee'];
   function kcalRelevant(category) { return NO_KCAL_CATEGORIES.indexOf(category || '') < 0; }
   function literRelevant(category) { return !category || DRINK_CATEGORIES.indexOf(category) >= 0; }
 
@@ -579,7 +581,7 @@
         var v = dim === 'kcal' ? kcalPerUnit(it) : literPerUnit(it);
         // Trinkwasser: nur Trinkwasser/Getränke und Artikel mit Literangabe zählen; Lebensmittel sind dafür nicht relevant
         if (v === null && dim === 'liter' && !isDrink(it)) return;
-        if (v === null && dim === 'kcal' && !kcalRelevant(F(it, 'category', ''))) return; // z. B. Trinkwasser, Hygiene: für Kalorien nicht relevant
+        if (v === null && dim === 'kcal' && (!kcalRelevant(F(it, 'category', '')) || OPTIONAL_KCAL.indexOf(F(it, 'category', '')) >= 0)) return; // z. B. Trinkwasser, Hygiene; Kaffee ohne Angabe
         if (v === 0) return; // zählt für diese Reichweite nicht (z. B. 0 l bei Lebensmitteln)
         var usable = it.qty;
         if (!st.settings.countExpired) { // abgelaufene Chargen nicht einrechnen (nur bei Artikeln, die hier zählen)
@@ -813,14 +815,14 @@
   function fold(s) {
     return String(s || '').toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, ' ').trim();
   }
-  var BLS_SYN = { malzkaffee: ['kaffeeersatzpulver'], caro: ['kaffeeersatzpulver'], getreidekaffee: ['kaffeeersatzpulver'], kaba: ['getraenkepulver'], nesquik: ['getraenkepulver'], kakao: ['kakaopulver', 'getraenkepulver'], nudeln: ['teigwaren'], pasta: ['teigwaren'], spaghetti: ['teigwaren'], dosenbrot: ['konserve'], konserve: ['konserve'], wasser: ['mineralwasser', 'trinkwasser'] };
+  var BLS_SYN = { malzkaffee: ['kaffeeersatzpulver', 'malzhaltig'], caro: ['kaffeeersatzpulver', 'malzhaltig'], malzgetraenk: ['malzhaltig', 'malzgetraenk'], getreidekaffee: ['kaffeeersatzpulver'], kaba: ['getraenkepulver'], nesquik: ['getraenkepulver'], kakao: ['kakaopulver', 'getraenkepulver'], nudeln: ['teigwaren'], pasta: ['teigwaren'], spaghetti: ['teigwaren'], dosenbrot: ['konserve'], konserve: ['konserve'], wasser: ['mineralwasser', 'trinkwasser'] };
   var PREPARED = /\b(gebraten|gekocht|frittiert|gebacken|geduenstet|gegrillt|pochiert|zubereitet|gedaempft|geschmort)\b/;
   function tokenHit(words, tok) {
     var best = 0;
     for (var w = 0; w < words.length; w++) {
       var x = words[w], first = w === 0, sc = 0;
       if (x === tok) sc = first ? 70 : 30;
-      else if (x.length > tok.length && x.lastIndexOf(tok) === x.length - tok.length) sc = first ? 40 : 8; // Kompositum: Rapsöl, Speisesalz
+      else if (x.length >= tok.length + 4 && x.lastIndexOf(tok) === x.length - tok.length) sc = first ? 40 : 8; // Kompositum: Rapsöl, Speisesalz (nicht „Schmalz“ für „Malz“)
       else if (x.indexOf(tok) === 0) sc = first ? 25 : 10;
       else if (x.indexOf(tok) > 0) sc = 2;
       if (sc > best) best = sc;

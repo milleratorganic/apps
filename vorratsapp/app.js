@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.16.4';
+  var APP_VERSION = '0.16.5';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -152,8 +152,7 @@
     } else if (o.type === 'num' && o.wheel) {
       var cur = o.value === null || o.value === undefined ? '' : String(o.value).replace(',', '.'), vals = [];
       if (o.wheelZero) vals.push(0);
-      for (var q = 0.5; q <= 10; q += 0.5) vals.push(q);
-      for (q = 11; q <= 100; q++) vals.push(q);
+      for (var q = 1; q <= 100; q++) vals.push(q);
       for (q = 110; q <= 500; q += 10) vals.push(q);
       if (cur !== '' && isFinite(Number(cur)) && vals.indexOf(Number(cur)) < 0) { vals.push(Number(cur)); vals.sort(function (x, y) { return x - y; }); }
       input = '<div class="wheels one" aria-hidden="true"></div><select class="numsel sr-only" id="' + id + '_w" data-num="' + id + '" tabindex="-1" aria-hidden="true">' +

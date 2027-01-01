@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.16.5",
+  "date": "2027-01-01",
+  "changes": [
+   "Mengen-Drehrad nur noch ganze Zahlen (1, 2, 3 …)."
+  ]
+ },
+ {
   "version": "0.16.4",
   "date": "2027-01-01",
   "changes": [

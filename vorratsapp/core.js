@@ -333,7 +333,7 @@
   function literPerUnit(it) {
     var direct = F(it, 'liter', null);
     if (direct !== null) return direct;
-    if (F(it, 'category', '') !== 'Trinkwasser') return null;
+    if (!isDrink(it)) return null; // Trinkwasser und Getränke (Säfte usw., BBK: Getränke): Liter aus Einheit oder Inhalt
     var u = String(F(it, 'unit', '')).trim().toLowerCase();
     if (u === 'l' || u === 'liter' || u === 'ltr') return 1;
     if (u === 'ml' || u === 'milliliter') return 0.001;

@@ -337,9 +337,11 @@
 
   test('K4 Trinkwasser: Liter je Einheit aus Einheit „Liter“/ml oder Inhalt; sonst unbekannt', function () {
     var st = Core.computeState(household().concat(item('t', 'Trinkwasser', 400, { unit: 'Liter', category: 'Trinkwasser', kcal100: 0, kcalBasis: 'g' }),
-      item('f', 'Flaschen', 6, { unit: 'Flasche', category: 'Trinkwasser', content: 1500, contentUnit: 'ml' }), item('s', 'Saft', 4, { unit: 'Liter', category: 'Getränke' })));
-    eq(Core.literPerUnit(st.items.t), 1); eq(Core.literPerUnit(st.items.f), 1.5); eq(Core.literPerUnit(st.items.s), null);
-    var r = Core.reach(st, TODAY); near(r.liter.supply, 409); deepEq(r.liter.unrated, ['Saft']); // 400 + 9 l; Saft ohne Angabe
+      item('f', 'Flaschen', 6, { unit: 'Flasche', category: 'Trinkwasser', content: 1500, contentUnit: 'ml' }), item('s', 'Saft', 4, { unit: 'Liter', category: 'Getränke' }),
+      item('g', 'Birnensaft', 3, { unit: 'Flasche', category: 'Getränke', content: 750, contentUnit: 'ml' }), item('x', 'Cola', 2, { unit: 'Flasche', category: 'Getränke' }), item('k', 'Kaffee', 2, { unit: 'Packung', category: 'Kaffee & Tee', content: 500, contentUnit: 'g' })));
+    eq(Core.literPerUnit(st.items.t), 1); eq(Core.literPerUnit(st.items.f), 1.5); eq(Core.literPerUnit(st.items.s), 1); // Säfte zählen als Getränk (BBK)
+    eq(Core.literPerUnit(st.items.g), 0.75); eq(Core.literPerUnit(st.items.x), null); eq(Core.literPerUnit(st.items.k), null);
+    var r = Core.reach(st, TODAY); near(r.liter.supply, 415.25); deepEq(r.liter.unrated, ['Cola']); // 400 + 9 + 4 + 2,25 l; Cola ohne Angabe
     eq(Core.blsShortName('Zucker weiß (Raffinadezucker/Weißzucker)'), 'Zucker weiß');
   });
   test('R8 Getrennte Ziel-Tage für Lebensmittel und Trinkwasser: 400 l / 10,5 l = 38,1 Tage, Wasser-Ziel 30 erreicht, kcal-Ziel 180 nicht', function () {

@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.17.2",
+  "date": "2027-01-01",
+  "changes": [
+   "Getränke (Säfte, Limo usw.) zählen zum Trinkwasser-Vorrat: Liter aus Einheit (l/ml) oder Inhalt je Packung."
+  ]
+ },
+ {
   "version": "0.17.1",
   "date": "2027-01-01",
   "changes": [

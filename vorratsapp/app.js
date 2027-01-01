@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var C = window.Core;
-  var APP_VERSION = '0.16.0';
+  var APP_VERSION = '0.16.1';
   function t(k, p) { return C.t(k, p); }
 
   /* ================= Speicher: IndexedDB ================= */
@@ -145,7 +145,7 @@
       for (var di = 1; di <= 31; di++) days.push([String(di), String(di)]);
       t('months_short').split(' ').forEach(function (mn, mi) { mons.push([String(mi + 1), mn]); });
       for (var yi = Math.min(y0 - 5, yv || y0); yi <= Math.max(y0 + 15, yv || y0); yi++) yrs.push([String(yi), String(yi)]);
-      input = '<div class="datesel">' + sel('d', t('day_ph'), days, v ? String(Number(v.slice(8))) : '') + sel('m', t('month_ph'), mons, v ? String(Number(v.slice(5, 7))) : '') +
+      input = '<div class="wheels" aria-hidden="true"></div><div class="datesel sr-only">' + sel('d', t('day_ph'), days, v ? String(Number(v.slice(8))) : '') + sel('m', t('month_ph'), mons, v ? String(Number(v.slice(5, 7))) : '') +
         sel('y', t('year_ph'), yrs, v ? String(yv) : '') + '</div><input type="hidden" id="' + id + '" name="' + o.name + '" value="' + esc(v) + '">';
       return '<div class="field"><label for="' + id + '_d">' + esc(o.label) + (o.required ? ' <span aria-hidden="true">*</span>' : '') + '</label>' + input + hint +
         '<p class="err" id="' + id + '_e" aria-live="polite"></p></div>';
@@ -186,8 +186,46 @@
     var v = C.isDate(hid.value) ? hid.value : '', sels = box.querySelectorAll('select');
     if (v && !sels[2].querySelector('option[value="' + Number(v.slice(0, 4)) + '"]')) sels[2].insertAdjacentHTML('beforeend', '<option value="' + Number(v.slice(0, 4)) + '">' + Number(v.slice(0, 4)) + '</option>');
     sels[0].value = v ? String(Number(v.slice(8))) : ''; sels[1].value = v ? String(Number(v.slice(5, 7))) : ''; sels[2].value = v ? String(Number(v.slice(0, 4))) : '';
+    syncWheels(hid.parentNode);
   }
-  document.addEventListener('change', function (ev) { var b = ev.target.closest && ev.target.closest('.datesel'); if (b) dateFromParts(b, ev.target); });
+  document.addEventListener('change', function (ev) { var b = ev.target.closest && ev.target.closest('.datesel'); if (b) { dateFromParts(b, ev.target); syncWheels(b.parentNode); } });
+  /* Drehräder für Tag/Monat/Jahr: direkt wischen, nichts öffnet sich. Die (unsichtbaren) Auswahllisten bleiben die Quelle der Werte. */
+  var WH = 44; // Zeilenhöhe in px
+  function initWheels(root) {
+    (root || document).querySelectorAll('.wheels').forEach(function (box) {
+      var field = box.parentNode, sels = field.querySelectorAll('.datesel select');
+      if (!box.children.length) {
+        box.innerHTML = Array.prototype.map.call(sels, function (sl) { return '<div class="wheel" data-for="' + sl.id + '"></div>'; }).join('');
+        box.querySelectorAll('.wheel').forEach(function (w) {
+          var sl = document.getElementById(w.dataset.for), timer = null;
+          w.addEventListener('scroll', function () {
+            if (w._quiet) return;
+            clearTimeout(timer);
+            timer = setTimeout(function () {
+              var i = Math.max(0, Math.min(sl.options.length - 1, Math.round(w.scrollTop / WH)));
+              if (sl.value !== sl.options[i].value) { sl.value = sl.options[i].value; sl.dispatchEvent(new Event('change', { bubbles: true })); }
+              markWheel(w, sl);
+            }, 110);
+          });
+          w.addEventListener('click', function (ev) { var it = ev.target.closest('.witem'); if (it) w.scrollTo({ top: Number(it.dataset.i) * WH, behavior: 'smooth' }); });
+        });
+      }
+      syncWheels(field);
+    });
+  }
+  function markWheel(w, sl) { w.querySelectorAll('.witem').forEach(function (x) { x.classList.toggle('sel', Number(x.dataset.i) === sl.selectedIndex); }); }
+  function syncWheels(field) { // Räder an die Auswahllisten angleichen (nach Eingabe, Foto-Übernahme, Auffüllen mit heute)
+    if (!field) return;
+    field.querySelectorAll('.wheel').forEach(function (w) {
+      var sl = document.getElementById(w.dataset.for); if (!sl) return;
+      if (w.childElementCount - 2 !== sl.options.length) {
+        w.innerHTML = '<div class="wpad"></div>' + Array.prototype.map.call(sl.options, function (o, i) { return '<div class="witem" data-i="' + i + '">' + esc(o.value === '' ? '–' : o.textContent) + '</div>'; }).join('') + '<div class="wpad"></div>';
+      }
+      var top = Math.max(0, sl.selectedIndex) * WH;
+      if (Math.abs(w.scrollTop - top) > 2) { w._quiet = true; w.scrollTop = top; setTimeout(function () { w._quiet = false; }, 80); }
+      markWheel(w, sl);
+    });
+  }
   function datalist(id, values) { return '<datalist id="' + id + '">' + values.map(function (v) { return '<option value="' + esc(v) + '">'; }).join('') + '</datalist>'; }
 
   /* openDialog: onSubmit(form) liefert {fehlerobjekt} oder Promise/true zum Schließen */
@@ -223,6 +261,7 @@
     if (o.extraLabel) dlg.querySelector('[data-dlg=extra]').addEventListener('click', function () { if (o.onExtra) o.onExtra(); form.querySelector('button[type=submit]').click(); });
     if (o.onInit) o.onInit(form);
     dlg.showModal();
+    initWheels(dlg);
     var af = dlg.querySelector('[autofocus]') || dlg.querySelector('input,select,textarea,button[type=submit]');
     if (af) af.focus();
     return new Promise(function (res) { dlgResolve = res; });
@@ -283,7 +322,7 @@
       default: html = vOverview();
     }
     var keepFocusId = document.activeElement && document.activeElement.id && view.contains(document.activeElement) ? document.activeElement.id : null;
-    view.innerHTML = html;
+    view.innerHTML = html; initWheels(view);
     renderNav(r.name);
     view.querySelectorAll('[data-w]').forEach(function (el) { el.style.width = el.getAttribute('data-w') + '%'; }); // CSP-konform (kein Inline-Style)
     var key = r.name + '/' + (r.arg || '');

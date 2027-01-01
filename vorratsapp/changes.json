@@ -1,5 +1,12 @@
 [
  {
+  "version": "0.16.1",
+  "date": "2027-01-01",
+  "changes": [
+   "Datum (MHD u. a.) mit Drehrädern für Tag, Monat, Jahr: direkt wischen, es öffnet sich nichts mehr."
+  ]
+ },
+ {
   "version": "0.16.0",
   "date": "2027-01-01",
   "changes": [
